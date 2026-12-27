@@ -903,6 +903,11 @@
             "title": "As Of",
             "type": "string"
           },
+          "can_attach": {
+            "description": "Puo aprire i file allegati (PER-051)",
+            "title": "Can Attach",
+            "type": "boolean"
+          },
           "has_more": {
             "title": "Has More",
             "type": "boolean"
@@ -934,6 +939,7 @@
           "items",
           "has_more",
           "unread_count",
+          "can_attach",
           "as_of"
         ],
         "title": "AnnMiei",

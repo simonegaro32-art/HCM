@@ -197,7 +197,7 @@ function Nuovo({ ctx, sede, puoAllegare, suPubblicato, suChiudi, suForse }: { ct
         <input id={`${uid}-g`} type="date" value={b.giorno} readOnly={invio} aria-describedby={`${uid}-ga`} onChange={(e) => cambia({ giorno: e.target.value })} />
         <p id={`${uid}-ga`} className="aiuto">A fine giornata passa da solo in archivio. Senza una data resta attivo finché non lo archivi.</p>
       </div>
-      {puoAllegare && <ScegliFile a={allegati} fermo={invio} />}
+      <ScegliFile a={allegati} fermo={invio} puo={puoAllegare} />
       <p>Lo leggeranno tutti gli operatori che lavorano nella sede {sede}. Dopo la pubblicazione non si modifica.</p>
       <Messaggio testo={b.errore} />
       <div className="azioni">

@@ -28,7 +28,7 @@ export function useAllegati(ctx: ContestoHub, nome: string): Allegati {
     if (e.tipo === "ok") segna(id, e.dati.state === "pronto" ? { stato: "pronto" } : e.dati.state === "in_verifica" ? { stato: "verifica" } : { stato: "errore", errore: TESTO_RIFIUTATO });
     else {
       const errore = ctx.fallimento(e, "Il caricamento", testoErroreFile);
-      if (e.tipo !== "scaduta") segna(id, { stato: "errore", errore, riprova: e.tipo === "rete" || e.problema.stato >= 500 });
+      if (e.tipo !== "scaduta") segna(id, { stato: "errore", errore, riprova: e.tipo === "rete" || e.problema.stato >= 500 || e.problema.stato === 400 || e.problema.code === "troppi_file_in_attesa" });
     }
   }, [ctx, segna]);
   const manda = useCallback((id: string, file: File) => {
@@ -39,8 +39,9 @@ export function useAllegati(ctx: ContestoHub, nome: string): Allegati {
     if (segnale?.aborted) return;
     // non c'è, o è scaduto perché mai mandato: il contenuto non l'abbiamo più, va scelto di nuovo
     if (e.tipo === "problema" && e.problema.stato === 404) segna(id, { stato: "errore", errore: "Errore: il file non è arrivato, o è passato troppo tempo. Toglilo e aggiungilo di nuovo." });
-    else if (e.tipo !== "rete") arrivato(id, e); // senza rete resta com'è e si richiede fra poco
-  }, () => undefined), [ctx, segna, arrivato]);
+    // senza rete: uno in controllo resta com'è e si richiede fra poco; uno «in caricamento» non lo richiederebbe nessuno
+    else if (e.tipo !== "rete" || leggiVoci(leggiBozza(nome)).find((v) => v.id === id)?.stato === "carico") arrivato(id, e);
+  }, () => undefined), [ctx, segna, arrivato, leggiBozza, nome]);
 
   useEffect(() => {
     viva.current = true;
@@ -89,14 +90,15 @@ export function useAllegati(ctx: ContestoHub, nome: string): Allegati {
 
 const STATO: Record<Exclude<Voce["stato"], "errore">, string> = { carico: "Caricamento in corso…", verifica: "Controllo antivirus in corso: si può mandare quando finisce.", pronto: "Pronto" };
 
-export function ScegliFile({ a, fermo }: { a: Allegati; /** Durante l'invio. */ fermo: boolean }) {
+export function ScegliFile({ a, fermo, puo }: { a: Allegati; /** Durante l'invio. */ fermo: boolean; /** PER-051. Senza, si possono solo togliere quelli già scelti. */ puo: boolean }) {
   const uid = useId();
   const scelta = useRef<HTMLInputElement>(null);
   const [troppi, setTroppi] = useState(false);
+  if (!puo && !a.voci.length) return null;
   return (
     <div className="campo">
       <label htmlFor={`${uid}-f`}>Allegati (facoltativi)</label>
-      <input id={`${uid}-f`} ref={scelta} type="file" multiple accept={ACCETTA} disabled={fermo || a.voci.length >= MASSIMI} aria-describedby={`${uid}-a`}
+      <input id={`${uid}-f`} ref={scelta} type="file" multiple accept={ACCETTA} disabled={!puo || fermo || a.voci.length >= MASSIMI} aria-describedby={`${uid}-a`}
         onChange={(e) => {
           const file = [...(e.target.files ?? [])];
           e.target.value = ""; // lo stesso file si può scegliere di nuovo
@@ -105,6 +107,7 @@ export function ScegliFile({ a, fermo }: { a: Allegati; /** Durante l'invio. */ 
           if (file.length) a.aggiungi(file.slice(0, posti));
         }} />
       <p id={`${uid}-a`} className="aiuto">{AIUTO_FILE}</p>
+      <Messaggio testo={puo ? undefined : "Attenzione: non puoi più allegare file. Togli quelli scelti per inviare il testo."} />
       <Messaggio testo={troppi ? "Attenzione: al più 5 allegati. Gli altri non sono stati aggiunti." : undefined} />
       {a.voci.length > 0 && (
         <ul className="allegati" aria-label="File da mandare">

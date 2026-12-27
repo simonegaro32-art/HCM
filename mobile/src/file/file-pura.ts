@@ -66,8 +66,25 @@ export function tipoDi(nome: string, dichiarato: string | null | undefined): str
   if (dichiarato && TIPI_DOCUMENTO.includes(dichiarato)) return dichiarato;
   return ESTENSIONI[/\.([a-z0-9]+)$/i.exec(nome)?.[1]?.toLowerCase() ?? ""] ?? null;
 }
+/** Le foto prese dalla raccolta escono in JPEG anche se il telefono le dichiara ancora HEIC o WebP: valgono i primi byte. */
+export function tipoVero(nome: string, dichiarato: string | null | undefined, dati: Uint8Array): string | null {
+  if (dati[0] === 0xff && dati[1] === 0xd8 && dati[2] === 0xff) return JPEG;
+  if (dati[0] === 0x89 && dati[1] === 0x50 && dati[2] === 0x4e && dati[3] === 0x47) return PNG;
+  return tipoDi(nome, dichiarato);
+}
+const estensione = (tipo: string): string => Object.entries(ESTENSIONI).find(([, t]) => t === tipo)?.[0] ?? "";
 /** Il nome di una foto fatta adesso: quello del telefono non dice niente. */
-export const nomeFoto = (adesso: number, fuso: string, tipo: string): string => `Foto ${oggiIn(fuso, adesso)} ${ora(adesso, fuso).replace(":", ".")}${tipo === PNG ? ".png" : ".jpg"}`;
+export const nomeFoto = (adesso: number, fuso: string, tipo: string): string => nomeNuovo("Foto", adesso, fuso, tipo);
+const nomeNuovo = (cosa: string, adesso: number, fuso: string, tipo: string): string => `${cosa} ${oggiIn(fuso, adesso)} ${ora(adesso, fuso).replace(":", ".")}.${estensione(tipo)}`;
+/**
+ * Il nome con cui parte. `IMG_1.heic` diventata JPEG si chiama `IMG_1.jpg`; un documento che il telefono indica solo con un numero prende
+ * il giorno e l'ora.
+ */
+export function nomePer(nome: string, tipo: string, adesso: number, fuso: string): string {
+  if (tipoDi(nome, null) === tipo) return nome;
+  const senza = eFoto(tipo) ? /^(.+)\.[a-z0-9]{1,5}$/i.exec(nome)?.[1] : undefined;
+  return senza !== undefined ? `${senza}.${estensione(tipo)}` : nomeNuovo(eFoto(tipo) ? "Foto" : "Documento", adesso, fuso, tipo);
+}
 
 export const testoRifiuto = (codice: string): string => TESTI[codice] ?? TESTI["file_non_valido"]!;
 const TESTI: Record<string, string> = {
@@ -99,7 +116,15 @@ const CLIENT = { "X-HCM-Client": "android" };
 const oggetto = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const RADICE = "/api/v1/me/files";
 /** `rete` e `attesa`: si riprova più tardi. `assente`: la sede non ce l'ha. */
-export type EsitoFile = { tipo: "stato"; stato: "pronto" | "in_verifica" } | { tipo: "rifiutato"; codice: string } | { tipo: "assente" } | { tipo: "rete" } | { tipo: "attesa"; http: number };
+export type EsitoFile = { tipo: "stato"; stato: "pronto" | "in_verifica" } | { tipo: "rifiutato"; codice: string } | { tipo: "assente" } | { tipo: "rete" } | { tipo: "attesa"; http: number; codice?: unknown };
+/** Perché i file non partono anche se c'è rete. */
+export type ProblemaFile = "sede" | "troppi" | "lento" | "telefono";
+export const TESTO_PROBLEMA: Record<ProblemaFile, string> = {
+  sede: "la sede ha un problema tecnico. È al sicuro sul telefono e riparte da solo.",
+  troppi: "hai già troppi file mandati a metà. Riparte da solo, al più tardi domani.",
+  lento: "la rete è troppo lenta per il file. Riprova da solo fra qualche minuto.",
+  telefono: "il telefono non riesce a leggere il file. Riprova da solo.",
+};
 
 function esito(x: { r: Response; corpo: unknown } | null): EsitoFile {
   if (x === null) return { tipo: "rete" };
@@ -113,7 +138,7 @@ function esito(x: { r: Response; corpo: unknown } | null): EsitoFile {
   if (status === 422) return { tipo: "rifiutato", codice: String(c.field_errors?.[0]?.code ?? "file_non_valido") };
   if (status === 409 && c.code === "evento_duplicato") return { tipo: "rifiutato", codice: "evento_duplicato" };
   if (status === 403 && c.code === "non_consentito") return { tipo: "rifiutato", codice: "permesso_negato" };
-  return { tipo: "attesa", http: status };
+  return { tipo: "attesa", http: status, codice: c.code };
 }
 export const chiediFile = async (fetch: Fetch, base: string, id: string): Promise<EsitoFile> => esito(await chiama(fetch, `${base}${RADICE}/${encodeURIComponent(id)}/check`, { method: "POST", headers: CLIENT }));
 /** Il nome va in un'intestazione, non nell'indirizzo: gli indirizzi finiscono nei registri. */

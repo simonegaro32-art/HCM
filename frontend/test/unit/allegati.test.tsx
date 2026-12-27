@@ -211,6 +211,44 @@ test("senza permesso si vede che un file c'è, ma non si apre e non se ne mandan
   expect(screen.queryByLabelText(/^Allegati \(/)).toBeNull();
 });
 
+test("perso il permesso, i file già scelti si vedono e si possono togliere", async () => {
+  const dati: Partial<{ can_attach: boolean }> = {};
+  avvia({ chat: [chat()], chatA: dati });
+  await apri(/^Messaggi/);
+  await apri(/Neri Anna/);
+  scegli(pdf("a.pdf"));
+  await daMandare().findByText("Pronto");
+  dati.can_attach = false;
+  await apri(/^Annunci/);
+  await apri(/^Messaggi/);
+  await apri(/Neri Anna/);
+  await screen.findByText(/non puoi più allegare/);
+  expect((screen.getByLabelText(/^Allegati \(/) as HTMLInputElement).disabled).toBe(true);
+  clic("Togli a.pdf");
+  await waitFor(() => expect(screen.queryByLabelText(/^Allegati \(/)).toBeNull());
+});
+
+test("senza rete dopo una risposta persa si può riprovare", async () => {
+  avvia({ chat: [chat()], forza: { "POST /files": [rete], "POST /files/check": [rete] } });
+  await apri(/^Messaggi/);
+  await apri(/Neri Anna/);
+  scegli(pdf("a.pdf"));
+  fireEvent.click(await screen.findByRole("button", { name: "Riprova a.pdf" }));
+  await daMandare().findByText("Pronto");
+});
+
+test("troppi file in attesa o corpo arrivato a metà: si può riprovare", async () => {
+  avvia({ chat: [chat()], forza: { "POST /files": [() => Promise.resolve(problema(409, "troppi_file_in_attesa")), () => Promise.resolve(problema(400, "richiesta_interrotta"))] } });
+  await apri(/^Messaggi/);
+  await apri(/Neri Anna/);
+  scegli(pdf("a.pdf"));
+  await daMandare().findByText(/riprova domani/);
+  clic("Riprova a.pdf");
+  await daMandare().findByText(/non è riuscito. Riprova/);
+  clic("Riprova a.pdf");
+  await daMandare().findByText("Pronto");
+});
+
 test("testi", () => {
   expect(dimensione(10)).toBe("1 KB");
   expect(dimensione(1.5 * 1024 * 1024)).toBe("1,5 MB");

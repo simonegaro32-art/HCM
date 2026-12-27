@@ -5,6 +5,7 @@ spariscono posizione e altri dati nascosti, i pixel no. File SINTETICI."""
 from __future__ import annotations
 
 import io
+import time
 import zipfile
 
 import pytest
@@ -65,6 +66,15 @@ def test_foto_rotte_o_enormi() -> None:
     for storto in (buono[:-60], buono.replace(b"IDAT", b"IDAX"), b"\x89PNG\r\n\x1a\n" + blocco(b"IDAT", b"")):
         assert rifiuto(ff.PNG, storto) == ff.E_DANNEGGIATO
     assert rifiuto(ff.PNG, png(60000, 60000)) == ff.E_GRANDE
+
+
+def test_una_foto_di_soli_ff_costa_poco() -> None:
+    buona = jpeg()
+    fine = buona.index(b"\xff\xd9")
+    da = time.perf_counter()
+    assert rifiuto(ff.JPEG, buona[:fine] + b"\xff" * 9_000_000 + b"\x00") == ff.E_DANNEGGIATO
+    ff.prepara(ff.JPEG, buona[:fine] + b"\xff" * 9_000_000 + b"\xd9")
+    assert time.perf_counter() - da < 5  # al quadrato sarebbero ore
 
 
 def test_vale_il_contenuto_non_il_tipo_dichiarato() -> None:

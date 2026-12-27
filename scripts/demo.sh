@@ -74,7 +74,7 @@ print(totp.codice(base64.b32decode(s + "=" * (-len(s) % 8)), datetime.now(UTC)))
 
 # Foto e file dei messaggi (M09): archivio e antivirus, tutto sul computer. Se non partono il resto della demo funziona lo stesso.
 accendi_file() {
-  if dc up -d storage antivirus && dc exec -T api python -c '
+  if dc up -d storage && dc exec -T api python -c '
 import time
 from hcm_backend.allegati import ArchivioS3
 from hcm_backend.config import Settings
@@ -86,8 +86,12 @@ for i in range(30):
     except Exception:
         if i == 29:
             raise
-        time.sleep(2)' 2>/dev/null; then
-    echo "        L'antivirus è pronto fra un minuto circa: fino ad allora gli allegati restano «in controllo»."
+        time.sleep(2)' >/dev/null; then
+    if dc up -d antivirus; then
+      echo "        L'antivirus è pronto fra un minuto circa: fino ad allora gli allegati restano «in controllo»."
+    else
+      echo "        Attenzione: l'antivirus non è partito. Gli allegati restano «in controllo» e non si mandano. Mandami: docker logs hcm-demo-antivirus-1"
+    fi
   else
     echo "        Attenzione: l'archivio dei file non è partito. Messaggi e annunci funzionano, gli allegati no. Mandami: docker logs hcm-demo-storage-1"
   fi
@@ -150,6 +154,9 @@ avvia() {
   for s in worker worker-urgente programmatore; do
     [ "$s" != programmatore ] || grep -q '^HCM_DB_MAINT_PASSWORD=' "$ENV_FILE" || continue
     printf '%s\n' "$accesi" | grep -qx "$s" || { echo "Un lavoro in sottofondo non è partito. Mandami quello che vedi con: docker logs hcm-demo-$s-1"; exit 1; }
+  done
+  for s in storage antivirus; do   # senza, gli allegati non vanno ma il resto sì
+    printf '%s\n' "$accesi" | grep -qx "$s" || echo "Attenzione: gli allegati non funzionano. Mandami quello che vedi con: docker logs hcm-demo-$s-1"
   done
   echo "Pronta."
   credenziali

@@ -171,6 +171,7 @@ class AnnMiei(BaseModel):
     items: list[AnnMio]
     has_more: bool
     unread_count: int
+    can_attach: bool = Field(description="Puo aprire i file allegati (PER-051)")
     as_of: datetime
 
 
@@ -416,14 +417,18 @@ class ServizioAnnunci:
         if op is None:
             return None
         # un operatore collegato lavora in una sede sola per volta
-        return {"t": attore.tenant_id, "a": attore.account_id, "op": op, "s": ammesse[0], "ora": ora}
+        s = ammesse[0]
+        puo_file = permessi.consentito(attore, file_comunicazioni.CH_ALLEGATI, s)
+        return {"t": attore.tenant_id, "a": attore.account_id, "op": op, "s": s, "ora": ora, "file": puo_file}
 
     async def miei(self, sessione: Sessione, stato: Stato, prima: uuid.UUID | None) -> AnnMiei:
         async with self.visite.scrittura(sessione, A_MIEI, TIPO) as conn:
             ora = self.orologio()
             valori = await self._io(conn, sessione, ora)
             if valori is None:
-                return AnnMiei(site=None, items=[], has_more=False, unread_count=0, as_of=ora)
+                return AnnMiei(
+                    site=None, items=[], has_more=False, unread_count=0, can_attach=False, as_of=ora
+                )
             nome, fuso = (await conn.execute(messaggi.SEDE, valori)).one()
             righe = (await conn.execute(_MIEI[stato], {**valori, "prima": prima, "lim": PAGINA + 1})).all()
             nuovi = (await conn.execute(_DA_APRIRE, valori)).scalar_one()
@@ -433,6 +438,7 @@ class ServizioAnnunci:
             items=[AnnMio(**_mio(r)) for r in (righe[:PAGINA] if altri else righe)],
             has_more=altri,
             unread_count=nuovi,
+            can_attach=valori["file"],
             as_of=ora,
         )
 

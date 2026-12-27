@@ -4904,6 +4904,11 @@ export interface components {
              * Format: date-time
              */
             as_of: string;
+            /**
+             * Can Attach
+             * @description Puo aprire i file allegati (PER-051)
+             */
+            can_attach: boolean;
             /** Has More */
             has_more: boolean;
             /** Items */

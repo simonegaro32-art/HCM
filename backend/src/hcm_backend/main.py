@@ -3398,9 +3398,13 @@ def create_app(
         operation_id="messaggi_file_apri",
         responses={**CONTENUTO_FILE, **erroriconf(401, 403, 404, 409, 422, 503)},
     )
-    async def messaggi_file_apri(file_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede) -> Response:
+    async def messaggi_file_apri(
+        file_id: uuid.UUID, background: BackgroundTasks, sede: sedi.SedeAttiva = guardia_sede
+    ) -> Response:
         """Il contenuto, a chi puo leggere il messaggio o l'annuncio che lo contiene, ogni volta."""
-        return risposta_file(await file_o_503().apri(sede, file_id))
+        x = await file_o_503().apri(sede, file_id)
+        background.add_task(file_o_503().pulisci_in_sottofondo, sede.sessione)
+        return risposta_file(x)
 
     def annunci_o_503() -> annunci.ServizioAnnunci:
         if servizio_annunci is None:
@@ -6316,9 +6320,13 @@ def create_app(
         operation_id="me_file_apri",
         responses={**CONTENUTO_FILE, **ERRORI_FILE},
     )
-    async def me_file_apri(file_id: uuid.UUID, sessione: realtime.Sessione = identita_me) -> Response:
+    async def me_file_apri(
+        file_id: uuid.UUID, background: BackgroundTasks, sessione: realtime.Sessione = identita_me
+    ) -> Response:
         """Il contenuto, se il messaggio o l'annuncio si puo leggere ADESSO."""
-        return risposta_file(await file_o_503().apri_mio(sessione, file_id))
+        x = await file_o_503().apri_mio(sessione, file_id)
+        background.add_task(file_o_503().pulisci_in_sottofondo, sessione)
+        return risposta_file(x)
 
     ERRORI_ANNUNCIO: dict[int | str, dict[str, Any]] = {
         **ERRORI_OPERATORE,

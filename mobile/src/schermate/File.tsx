@@ -4,6 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { eFoto, FILE_MASSIMI, genere, peso, statoInUscita, testoRifiuto, type FileLetto, type FileScelto } from "../file/file-pura";
 import { apriDocumento, apriFoto, chiudiFoto, scatta, scegliDocumento, scegliFoto, type Scelti } from "../file/telefono";
+import { fileVietati } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
 import type { FileDiRiga } from "../messaggi/messaggi-pura";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
@@ -15,12 +16,14 @@ const NON_LETTO: Record<Exclude<FileLetto["tipo"], "ok">, string> = {
   errore: "Non riesco ad aprire il file. Riprova.",
 };
 
+const NON_CONSENTITO = "Il tuo accesso non consente gli allegati.";
+
 /** I file di un messaggio o di un annuncio. Le foto si vedono qui; gli altri con l'app del telefono che li sa aprire. */
 export function ElencoFile({ file }: { file: readonly FileDiRiga[] }) {
   const { lavoro, s } = useLavoro();
   const [apre, setApre] = useState<string | null>(null);
   const [errore, setErrore] = useState<{ id: string; testo: string } | null>(null);
-  const [foto, setFoto] = useState<{ uri: string; nome: string } | null>(null);
+  const [foto, setFoto] = useState<{ id: string; uri: string; nome: string } | null>(null);
   const viva = useRef(true);
   useEffect(() => {
     viva.current = true;
@@ -38,8 +41,8 @@ export function ElencoFile({ file }: { file: readonly FileDiRiga[] }) {
     try {
       const e = x.da === "sede" ? await lavoro.apriFile(x.f) : await lavoro.apriInUscita(x.f.id);
       if (!viva.current) return;
-      if (e.tipo !== "ok") testo = NON_LETTO[e.tipo];
-      else if (eFoto(tipo)) setFoto({ uri: apriFoto(nome, e.dati), nome });
+      if (e.tipo !== "ok") testo = x.da === "sede" && fileVietati(s) ? NON_CONSENTITO : NON_LETTO[e.tipo];
+      else if (eFoto(tipo)) setFoto({ id: x.f.id, uri: apriFoto(nome, e.dati), nome });
       else if (!(await apriDocumento(nome, tipo, e.dati))) testo = `Sul telefono non c'è un'app che apre questo file (${genere(tipo)}).`;
     } catch {
       testo = NON_LETTO.errore;
@@ -53,12 +56,18 @@ export function ElencoFile({ file }: { file: readonly FileDiRiga[] }) {
     chiudiFoto();
   }
 
+  function illeggibile(id: string) {
+    chiudi();
+    setErrore({ id, testo: "Questa foto è rovinata e non si può vedere." });
+  }
+
   if (file.length === 0) return null;
+  const vietati = fileVietati(s);
   return (
     <View style={stili.elenco}>
       {file.map((x) => {
         const [nome, tipo, byte] = x.da === "sede" ? [x.f.name, x.f.media_type, x.f.size_bytes] : [x.f.nome, x.f.tipo, x.f.byte];
-        const stato = apre === x.f.id ? "Apertura…" : x.da === "telefono" ? statoInUscita(x.f, s.inInvio === x.f.id) : s.ricevuti.has(x.f.id) ? "Sul telefono" : "Si apre con la rete";
+        const stato = apre === x.f.id ? "Apertura…" : x.da === "telefono" ? statoInUscita(x.f, s.inInvio === x.f.id) : vietati ? NON_CONSENTITO : s.ricevuti.has(x.f.id) ? "Sul telefono" : "Si apre con la rete";
         const male = x.da === "telefono" && x.f.stato === "rifiutato";
         return (
           <View key={x.f.id}>
@@ -78,7 +87,7 @@ export function ElencoFile({ file }: { file: readonly FileDiRiga[] }) {
       })}
       <Modal visible={foto !== null} animationType="none" onRequestClose={chiudi}>
         <SafeAreaView style={stili.foto}>
-          {foto !== null && <Image source={{ uri: foto.uri }} style={stili.immagine} resizeMode="contain" accessible accessibilityLabel={foto.nome} />}
+          {foto !== null && <Image source={{ uri: foto.uri }} onError={() => illeggibile(foto.id)} style={stili.immagine} resizeMode="contain" accessible accessibilityLabel={foto.nome} />}
           <Pulsante titolo="Chiudere" onPress={chiudi} />
         </SafeAreaView>
       </Modal>
@@ -104,6 +113,7 @@ export function FileScelti({ file, bloccato, togli }: { file: readonly FileScelt
 export function ScegliFile({ posti, fuso, presi, chiudi }: { /** Quanti se ne possono ancora aggiungere. */ posti: number; fuso: string; presi: (file: readonly FileScelto[], errore: string | null) => void; chiudi: () => void }) {
   const { lavoro } = useLavoro();
   const [inCorso, setInCorso] = useState(false);
+  const quando = () => ({ adesso: lavoro.adesso(), fuso });
   async function prendi(come: () => Promise<Scelti | null>) {
     if (inCorso) return;
     setInCorso(true);
@@ -121,9 +131,9 @@ export function ScegliFile({ posti, fuso, presi, chiudi }: { /** Quanti se ne po
   }
   return (
     <>
-      <Pulsante secondario titolo="Scattare una foto" disabilitato={inCorso} onPress={() => void prendi(() => scatta(lavoro.adesso(), fuso))} />
-      <Pulsante secondario titolo="Scegliere una foto" disabilitato={inCorso} onPress={() => void prendi(() => scegliFoto(posti))} />
-      <Pulsante secondario titolo="Scegliere un documento" disabilitato={inCorso} onPress={() => void prendi(scegliDocumento)} />
+      <Pulsante secondario titolo="Scattare una foto" disabilitato={inCorso} onPress={() => void prendi(() => scatta(quando()))} />
+      <Pulsante secondario titolo="Scegliere una foto" disabilitato={inCorso} onPress={() => void prendi(() => scegliFoto(posti, quando()))} />
+      <Pulsante secondario titolo="Scegliere un documento" disabilitato={inCorso} onPress={() => void prendi(() => scegliDocumento(quando()))} />
       <Pulsante secondario titolo="Annullare" disabilitato={inCorso} onPress={chiudi} />
     </>
   );

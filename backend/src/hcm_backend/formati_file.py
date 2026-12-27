@@ -75,6 +75,8 @@ def _dimensioni(larghezza: int, altezza: int) -> None:
 # --- JPEG ------------------------------------------------------------------------------------------------------------
 
 _MARCATORE = re.compile(rb"\xff+([^\x00\xff])")
+# dentro i dati compressi: un solo FF, altrimenti una lunga fila di FF costerebbe il quadrato della sua lunghezza
+_NEI_DATI = re.compile(rb"\xff([^\x00\xff])")
 _SOF = frozenset({0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF})
 
 
@@ -153,7 +155,7 @@ def pulisci_jpeg(dati: bytes) -> bytes:
         i = fine
         if tipo == 0xDA:  # dopo l'intestazione vengono i dati compressi, fino al marcatore dopo
             scansioni = True
-            for m in _MARCATORE.finditer(dati, i):
+            for m in _NEI_DATI.finditer(dati, i):
                 if not 0xD0 <= m.group(1)[0] <= 0xD7:
                     corpo.append(dati[i : m.start()])
                     i = m.start()

@@ -59,6 +59,8 @@ class Deposito(ArchivioMemoria):
     def leggi(self, bucket: str, chiave: str) -> bytes:
         if self.fermo:
             raise ConnectionError("fermo")
+        if (bucket, chiave) not in self.oggetti:
+            raise al.OggettoMancante(bucket)
         return super().leggi(bucket, chiave)
 
 
@@ -294,9 +296,9 @@ def test_antivirus_o_archivio_fermi(
     j = str(uuid.uuid4())
     deposito.fermo = True
     assert carica(amb, b, b.p, i=j).status_code == 503
-    assert controlla(amb, b, b.p, j).status_code == 404  # mai arrivato: va mandato
+    assert controlla(amb, b, b.p, j).status_code == 503  # non si sa: non si dice che manca
     deposito.fermo = False
-    assert controlla(amb, b, b.p, j).status_code == 404
+    assert controlla(amb, b, b.p, j).status_code == 404  # mai arrivato: va mandato
     assert ok(carica(amb, b, b.p, i=j))["state"] == "pronto"
     [conv] = mie(amb, b.p)["items"]
     f = ok(mia(amb, b.p, conv["id"]))["items"][0]["attachments"][0]["id"]
@@ -313,11 +315,11 @@ def test_senza_permesso(amb: Amb, base: SimpleNamespace) -> None:
     f, g = pronto(amb, b, b.anna), pronto(amb, b, b.p)
     v = ok(pubblica(amb, b.m, b.anna, attachments=[f]))["attachments"][0]["id"]
     assert elenco(amb, b.m, b.anna)["can_attach"] and mie(amb, b.p)["can_attach"]
-    assert elenco_annunci(amb, b.m, b.anna)["can_attach"]
+    assert elenco_annunci(amb, b.m, b.anna)["can_attach"] and miei(amb, b.p)["can_attach"]
     for u in (b.anna, b.p):
         amb.nega(b.az, u.id, b.m.d, CHIAVE, b.m.sede)
     assert not elenco(amb, b.m, b.anna)["can_attach"] and not mie(amb, b.p)["can_attach"]
-    assert not elenco_annunci(amb, b.m, b.anna)["can_attach"]
+    assert not elenco_annunci(amb, b.m, b.anna)["can_attach"] and not miei(amb, b.p)["can_attach"]
     for u in (b.anna, b.p):
         assert carica(amb, b, u).status_code == 403
         assert carica(amb, b, u, b"non valido").status_code == 403  # prima il permesso, poi il contenuto
@@ -382,7 +384,15 @@ def test_invii_insieme_dello_stesso_file(amb: Amb, base: SimpleNamespace, deposi
         esiti = list(pool.map(lambda _: carica(amb, b, b.p, i=i), range(4)))
     assert [r.status_code for r in esiti] == [200] * 4 and {r.json()["state"] for r in esiti} == {"pronto"}
     assert amb.righe(b.az, "SELECT count(*) FROM communication_file") == [(1,)]
-    assert len(deposito.in_bucket(al.ALLEGATI)) == 1
+    assert len(deposito.in_bucket(al.ALLEGATI)) == 1 and not deposito.in_bucket(al.QUARANTENA)
+
+
+def test_tolto_mentre_lo_si_controlla(amb: Amb, base: SimpleNamespace, monkeypatch: Any) -> None:
+    b, i = base, str(uuid.uuid4())
+    monkeypatch.setattr(al.Allegati, "scansiona", lambda *_: "in_quarantena")
+    assert ok(carica(amb, b, b.p, i=i))["state"] == "in_verifica"
+    monkeypatch.setattr(al.Allegati, "scansiona", lambda *_: "rimosso")
+    assert controlla(amb, b, b.p, i).status_code == 404  # va mandato di nuovo: non e un virus
 
 
 def test_troppi_file_mai_mandati(amb: Amb, base: SimpleNamespace, monkeypatch: Any) -> None:
@@ -394,6 +404,21 @@ def test_troppi_file_mai_mandati(amb: Amb, base: SimpleNamespace, monkeypatch: A
     assert ok(carica(amb, b, b.p, i=f))["state"] == "pronto"  # ripetere non conta
     assert invia(amb, b.p, con_file(b.m.sede, "x", f)) == [("applied", None)]
     pronto(amb, b, b.p)
+
+
+def test_i_propri_file_scaduti_non_bloccano(
+    amb: Amb, base: SimpleNamespace, deposito: Deposito, monkeypatch: Any
+) -> None:
+    b = base
+    monkeypatch.setattr(allegati_messaggi, "IN_ATTESA_MASSIMI", 2)
+    pronto(amb, b, b.p), pronto(amb, b, b.p)
+    assert codice(carica(amb, b, b.p)) == "troppi_file_in_attesa"
+    amb.banco.avanza(hours=25)
+    nome = amb.righe(b.az, "SELECT username_normalized FROM account WHERE id = %s", b.p.id)[0][0]
+    b.p.h = amb.accesso(b.az, nome)
+    nuovo = pronto(amb, b, b.p)  # nessun altro ha caricato niente nel frattempo
+    assert amb.righe(b.az, "SELECT client_file_id::text FROM communication_file") == [(nuovo,)]
+    assert len(deposito.oggetti) == 1
 
 
 def test_dopo_un_giorno_un_file_mai_mandato_si_cancella(

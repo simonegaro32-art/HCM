@@ -6,7 +6,7 @@
  * registrazione. Il server manda solo la sede in cui si lavora adesso.
  */
 import { giornoLungo, oggiIn, ora } from "../agenda/date-pura";
-import { quantiAllegati, validaAllegati, type Allegato, type FileInUscita } from "../file/file-pura";
+import { quantiAllegati, TESTO_PROBLEMA, validaAllegati, type Allegato, type FileInUscita, type ProblemaFile } from "../file/file-pura";
 import { chiama, type Fetch } from "../rete-pura";
 
 export const TIPO_MESSAGGIO = "chat.message_sent";
@@ -172,8 +172,10 @@ export function quandoRiga(iso: string, fuso: string, adesso: number): string {
   return `${giorno === oggiIn(fuso, adesso) ? "" : `${giornoLungo(giorno)}, `}${ora(iso, fuso)}`;
 }
 /** Sotto a un messaggio: dove si trova, sempre a parole. Niente «letto»: la sede non dice chi l'ha aperto. */
-export function testoStato(r: Riga, fuso: string): string | null {
-  if (r.stato === "attesa") return r.file.some((x) => x.da === "telefono" && x.f.stato !== "pronto") ? "In attesa: parte da solo, dopo i suoi file, appena c'è rete." : "In attesa: parte da solo appena c'è rete.";
+export function testoStato(r: Riga, fuso: string, problema: ProblemaFile | null = null): string | null {
+  const conFile = r.file.some((x) => x.da === "telefono" && x.f.stato !== "pronto");
+  if (r.stato === "attesa" && conFile && problema !== null) return `In attesa: ${TESTO_PROBLEMA[problema]}`;
+  if (r.stato === "attesa") return conFile ? "In attesa: parte da solo, dopo i suoi file, appena c'è rete." : "In attesa: parte da solo appena c'è rete.";
   if (r.stato === "respinto") return "Non inviato: la sede non ce l'ha.";
   if (Date.parse(r.quando) - Date.parse(r.scritto) > 120_000) return `Scritto ${oggiIn(fuso, Date.parse(r.scritto)) === oggiIn(fuso, Date.parse(r.quando)) ? "alle " : ""}${quandoRiga(r.scritto, fuso, Date.parse(r.quando))}, inviato quando è tornata la rete.`;
   return r.mio ? "Inviato" : null;

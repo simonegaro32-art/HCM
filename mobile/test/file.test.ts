@@ -13,7 +13,7 @@ import type { Annuncio } from "../src/annunci/annunci-pura";
 import { MIGRAZIONI } from "../src/db/schema";
 import { ArchivioFileSqlite } from "../src/file/archivio-sqlite";
 import {
-  ArchivioFileMemoria, BYTE_MASSIMI, nomeFoto, nonAmmesso, peso, SPAZIO_RICEVUTI, statoInUscita, testoRifiuto, tipoDi, validaAllegati, type Allegato, type ArchivioFile, type FileInUscita, type FileScelto,
+  ArchivioFileMemoria, BYTE_MASSIMI, nomeFoto, nomePer, nonAmmesso, peso, SPAZIO_RICEVUTI, statoInUscita, testoRifiuto, tipoDi, tipoVero, validaAllegati, type Allegato, type ArchivioFile, type FileInUscita, type FileScelto,
 } from "../src/file/file-pura";
 import { ArchivioCopieMemoria, cancellaCopie } from "../src/lavoro/copia-pura";
 import { conFilePronti, Lavoro, messaggiCon, NonPossibile } from "../src/lavoro/lavoro-pura";
@@ -46,6 +46,8 @@ class Server {
   rifiuta: { stato: number; corpo: unknown } | null = null;
   perdiRisposta = false;
   statoContenuto = 200;
+  puoFile = true;
+  lenta: (() => void) | null = null;
 
   readonly fetch = async (u: string, i?: RequestInit): Promise<Response> => {
     if (!this.rete) throw new TypeError("rete");
@@ -59,12 +61,12 @@ class Server {
     const p = url.pathname.replace("/api/v1/me", "");
     if (p === "/agenda") return json(200, { items: [], truncated: false, as_of: iso(T0) });
     const site = { site_id: "s-1", site_name: "Alfa", timezone: "Europe/Rome" };
-    if (p === "/announcements") return json(200, { site, items: this.annunci, has_more: false, as_of: iso(T0) });
+    if (p === "/announcements") return json(200, { site, items: this.annunci, has_more: false, can_attach: this.puoFile, as_of: iso(T0) });
     if (/^\/announcements\/[^/]+$/.test(p)) return json(200, { ...this.annunci.find((a) => p.endsWith(a.id)), body: "testo" });
     if (p === "/conversations") {
       const x = this.messaggi.at(-1);
       const items = x === undefined ? [] : [{ id: "c-1", kind: "sede", site_id: "s-1", office_account_id: null, office_name: null, last_sequence: x.sequence, read_sequence: 0, unread_count: 0, last_message: { author_side: x.author_side, author_name: x.author_name, preview: x.body, sent_at: x.sent_at, attachment_count: x.attachments!.length }, can_write: true }];
-      return json(200, { site, site_channel: true, can_attach: true, items, people: [], unread_count: 0, as_of: iso(T0) });
+      return json(200, { site, site_channel: true, can_attach: this.puoFile, items, people: [], unread_count: 0, as_of: iso(T0) });
     }
     if (p === "/conversations/c-1/messages") return json(200, { items: this.messaggi, has_more: false });
     const m = /^\/files(?:\/([^/]+)\/(check|content))?$/.exec(p);
@@ -81,6 +83,7 @@ class Server {
         return f === undefined ? json(404) : json(200, { state: f.stato });
       }
       this.caricati.push(id);
+      this.lenta?.();
       if (this.rifiuta !== null) return json(this.rifiuta.stato, this.rifiuta.corpo);
       const h = new Headers(i?.headers);
       this.file.set(id, { nome: decodeURIComponent(h.get("X-HCM-File-Name")!), tipo: h.get("content-type")!, dati: i?.body as unknown as Uint8Array, stato: this.arrivano });
@@ -209,6 +212,7 @@ describe("mandare un PDF senza rete (CA-CHT-003-01)", () => {
     expect(l.istantanea().inAttesa).toMatchObject([{ tentativi: 0 }]);
     expect(errori).toContain("file_invio");
     server.rifiuta = null;
+    p.avanza(5 * 60_000); // non si rispedisce tutto a ogni giro
     await tutto(l);
     expect(server.invii.at(-1)).toBe("Con foto");
   });
@@ -276,6 +280,49 @@ describe("file che non vanno", () => {
     expect(righe(l)).toEqual([["a", "attesa", "Piano.pdf mandato"]]);
   });
 
+  it("un file che non passa non ferma gli altri, si dice perché e non si rispedisce a ogni giro", async () => {
+    const l = nuovo();
+    await tutto(l);
+    server.rete = false;
+    await l.scrivi(SEDE, "s-1", "a", false, [pdf("1.pdf")]);
+    p.avanza(1000);
+    await l.scrivi(SEDE, "s-1", "b", false, [pdf("2.pdf")]);
+    server.rete = true;
+    const vera = file.contenutoInUscita.bind(file);
+    const primo = [...file.uscita.values()].find((x) => x.f.nome === "1.pdf")!.f.id;
+    file.contenutoInUscita = async (a, id) => (id === primo ? Promise.reject(new Error("disco")) : vera(a, id));
+    await tutto(l);
+    expect(righe(l).map((r) => r.slice(0, 2))).toEqual([["b", "sede"], ["a", "attesa"]]);
+    const ferma = () => messaggiCon(l.istantanea(), SEDE).find((r) => r.testo === "a")!;
+    expect(testoStato(ferma(), "Europe/Rome", l.istantanea().problemaFile)).toContain("il telefono non riesce a leggere il file");
+    file.contenutoInUscita = vera;
+    server.rifiuta = { stato: 503, corpo: {} };
+    await tutto(l);
+    await tutto(l);
+    expect(server.caricati).toHaveLength(2);
+    expect(testoStato(ferma(), "Europe/Rome", l.istantanea().problemaFile)).toContain("la sede ha un problema tecnico");
+    server.rifiuta = null;
+    await l.giro(true); // «Provare adesso»
+    await tutto(l);
+    expect(l.istantanea()).toMatchObject({ problemaFile: null, inAttesa: [] });
+  });
+
+  it("rete troppo lenta: si dice, e si riprova dopo qualche minuto", async () => {
+    const l = nuovo();
+    await tutto(l);
+    let lenta = true;
+    server.lenta = () => { if (lenta) { p.avanza(ATTESA_FILE_MS); throw new TypeError("tempo"); } };
+    await l.scrivi(SEDE, "s-1", "a", false, [pdf()]);
+    await tutto(l);
+    await tutto(l);
+    expect(server.caricati).toHaveLength(1);
+    expect(l.istantanea().problemaFile).toBe("lento");
+    lenta = false;
+    p.avanza(5 * 60_000);
+    await tutto(l);
+    expect([l.istantanea().problemaFile, server.messaggi.length]).toEqual([null, 1]);
+  });
+
   it("sparito dal telefono: si dice, non resta in attesa per sempre", async () => {
     const l = nuovo();
     await tutto(l);
@@ -322,6 +369,11 @@ describe("file che non vanno", () => {
     expect(tipoDi("a.PDF", "application/octet-stream")).toBe("application/pdf");
     expect(tipoDi("a.doc", "application/msword")).toBeNull();
     expect(tipoDi("senza", "image/png")).toBe("image/png");
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+    expect([tipoVero("IMG_1.heic", "image/heic", jpeg), tipoVero("a.heic", "image/heic", new Uint8Array(4)), tipoVero("a.pdf", null, new Uint8Array(4))]).toEqual(["image/jpeg", null, "application/pdf"]);
+    const nome = (n: string, t: string) => nomePer(n, t, T0, "Europe/Rome");
+    expect([nome("IMG_1.heic", "image/jpeg"), nome("a.JPG", "image/jpeg"), nome("Piano 1.2.pdf", "application/pdf")]).toEqual(["IMG_1.jpg", "a.JPG", "Piano 1.2.pdf"]);
+    expect([nome("msf:12", "application/pdf"), nome("", "image/png")]).toEqual(["Documento 2026-12-07 11.00.pdf", "Foto 2026-12-07 11.00.png"]);
     expect([nonAmmesso(null, 3), nonAmmesso("application/pdf", 0), nonAmmesso("application/pdf", BYTE_MASSIMI + 1), nonAmmesso("application/pdf", BYTE_MASSIMI)]).toEqual(["file_tipo_non_ammesso", "file_vuoto", "file_troppo_grande", null]);
   });
 });
@@ -341,6 +393,40 @@ describe("file ricevuti", () => {
     server.annunci = server.annunci.slice(1);
     await tutto(m);
     expect([...file.arrivo.values()].map((x) => x.f.id)).toEqual(["b"]);
+  });
+
+  it("tolto il permesso si cancellano anche quelli già sul telefono; ridato, tornano", async () => {
+    server.annunci = [annuncio("n1", allegato("a"))];
+    server.contenuti.set("a", new Uint8Array(4));
+    const l = nuovo();
+    await tutto(l);
+    expect(file.arrivo.size).toBe(1);
+    server.puoFile = false;
+    await tutto(l);
+    expect(file.arrivo.size).toBe(0);
+    expect((await l.apriFile(allegato("a"))).tipo).toBe("tolto");
+    expect(server.scaricati).toEqual(["a"]);
+    server.puoFile = true;
+    await tutto(l);
+    expect(server.scaricati).toEqual(["a", "a"]);
+  });
+
+  it("il più nuovo ha sempre posto; se il telefono non lo salva non si riscarica a ogni giro", async () => {
+    const mezzo = SPAZIO_RICEVUTI / 2;
+    for (const f of ["a", "b", "c", "d"]) server.contenuti.set(f, new Uint8Array(mezzo));
+    server.annunci = [annuncio("n1", allegato("a", mezzo)), annuncio("n2", allegato("b", mezzo))];
+    const l = nuovo();
+    await tutto(l);
+    server.annunci = [annuncio("n3", allegato("c", mezzo)), ...server.annunci];
+    await tutto(l);
+    await tutto(l);
+    expect(server.scaricati).toEqual(["a", "b", "c"]);
+    expect([...l.istantanea().ricevuti.keys()].sort()).toEqual(["a", "c"]);
+    file.ricevi = async () => Promise.reject(new Error("pieno"));
+    server.annunci = [annuncio("n4", allegato("d", mezzo)), ...server.annunci];
+    await tutto(l);
+    await tutto(l);
+    expect(server.scaricati.filter((x) => x === "d")).toHaveLength(1);
   });
 
   it("negato una volta non si richiede a ogni giro; arrivato a metà non si conserva", async () => {
@@ -369,7 +455,7 @@ describe("file ricevuti", () => {
     for (const f of ["uno", "due"]) await l.apriFile(allegato(f, grande));
     expect([...l.istantanea().ricevuti.keys()]).toEqual(["fisso", "due"]);
     expect((await l.apriFile(allegato("tre", grande + 1))).tipo).toBe("ok"); // si vede, ma non c'è posto per tenerlo
-    expect([...l.istantanea().ricevuti.keys()]).toEqual(["fisso"]);
+    expect([...l.istantanea().ricevuti.keys()]).toEqual(["fisso", "due"]); // e per questo non si perde quello di prima
     expect((await l.apriFile(allegato("uno", grande))).tipo).toBe("ok");
     expect(file.arrivo.size).toBe(2);
   });

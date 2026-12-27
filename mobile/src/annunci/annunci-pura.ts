@@ -20,7 +20,7 @@ export interface Annuncio {
   attachments?: Allegato[];
 }
 export interface AnnuncioIntero extends Annuncio { body: string }
-export interface Annunci { site: { site_id: string; site_name: string; timezone: string } | null; items: Annuncio[]; /** Solo l'archivio: ce ne sono di più vecchi. */ has_more: boolean; as_of: string }
+export interface Annunci { site: { site_id: string; site_name: string; timezone: string } | null; items: Annuncio[]; /** Solo l'archivio: ce ne sono di più vecchi. */ has_more: boolean; /** Può aprire i file allegati. */ can_attach?: boolean; as_of: string }
 
 type Oggetto = Record<string, unknown>;
 const oggetto = (v: unknown): v is Oggetto => typeof v === "object" && v !== null;
@@ -30,6 +30,7 @@ const annuncio = (x: unknown): x is Oggetto =>
   oggetto(x) && testi(x, "id", "title", "preview", "author_name") && istante(x["published_at"]) && ["expires_at", "archived_at", "opened_at"].every((k) => x[k] === null || istante(x[k])) && validaAllegati(x["attachments"]);
 export function validaAnnunci(d: unknown): Annunci | null {
   if (!oggetto(d) || !Array.isArray(d["items"]) || typeof d["has_more"] !== "boolean" || !istante(d["as_of"])) return null;
+  if (d["can_attach"] !== undefined && typeof d["can_attach"] !== "boolean") return null;
   if (d["site"] !== null && !(oggetto(d["site"]) && testi(d["site"], "site_id", "site_name", "timezone"))) return null;
   return d["items"].every(annuncio) ? (d as unknown as Annunci) : null;
 }

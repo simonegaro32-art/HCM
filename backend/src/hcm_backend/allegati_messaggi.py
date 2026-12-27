@@ -53,7 +53,7 @@ VITA_NON_MANDATO = timedelta(hours=24)
 PULIZIA = 20  # per volta
 
 Stato = Literal["pronto", "in_verifica", "rifiutato"]
-_STATI: dict[str, Stato] = {"pulito": "pronto", "in_quarantena": "in_verifica"}
+_STATI: dict[str, Stato] = {"pulito": "pronto", "in_quarantena": "in_verifica", "infetto": "rifiutato"}
 Verifica = Callable[[AsyncConnection], Awaitable[identita.Attore]]
 
 
@@ -162,9 +162,11 @@ _RIMOSSI = text(
 
 
 def _caricato(cliente: uuid.UUID, stato: str, r: Any) -> FilCaricato:
+    if stato not in _STATI:  # tolto dalla pulizia mentre lo si controllava: va mandato di nuovo
+        raise account.NonTrovato()
     return FilCaricato(
         client_file_id=cliente,
-        state=_STATI.get(stato, "rifiutato"),
+        state=_STATI[stato],
         name=r[2],
         media_type=r[3],
         size_bytes=r[4],
@@ -207,6 +209,9 @@ class ServizioFile:
                 raise messaggi.MessaggioDuplicato(messaggi.M_DUPLICATO, None, {s}, CH)
             return r
         if (await conn.execute(_IN_ATTESA, chi)).scalar_one() >= IN_ATTESA_MASSIMI:
+            # i suoi scaduti non contano: la pulizia in sottofondo parte solo dopo un caricamento riuscito
+            await self._togli_scaduti(conn, t, a)
+        if (await conn.execute(_IN_ATTESA, chi)).scalar_one() >= IN_ATTESA_MASSIMI:
             raise TroppiFile(M_TROPPI, None, {s}, CH)
         valori = {
             **chi, "i": uuid.uuid4(), "s": s, "nome": file.nome, "tipo": file.tipo, "byte": len(file.dati), "sha": sha, "ora": self.orologio(),
@@ -223,9 +228,14 @@ class ServizioFile:
         if stato == "in_quarantena":
 
             def lavora() -> str:
+                chiave = f"{tenant}/{r[0]}"
                 if dati is not None:
-                    self.contenuti.archivio.metti(archivio.QUARANTENA, f"{tenant}/{r[0]}", dati)
-                return self.contenuti.scansiona(tenant, r[0])
+                    self.contenuti.archivio.metti(archivio.QUARANTENA, chiave, dati)
+                dopo = self.contenuti.scansiona(tenant, r[0])
+                if dati is not None and dopo == "pulito":
+                    # un altro invio dello stesso file puo averlo gia controllato: la copia appena messa non serve a nessuno
+                    self.contenuti.archivio.elimina(archivio.QUARANTENA, chiave)
+                return dopo
 
             try:
                 stato = await run_in_threadpool(lavora)
@@ -238,7 +248,8 @@ class ServizioFile:
                 # un altro invio dello stesso file puo aver finito nel frattempo
                 stato = await run_in_threadpool(self.contenuti.stato, tenant, r[0])
                 if stato == "in_quarantena":
-                    if dati is None:  # registrato ma mai arrivato: come se non ci fosse, va mandato di nuovo
+                    # registrato ma mai arrivato: come se non ci fosse, va mandato di nuovo
+                    if dati is None and isinstance(exc, archivio.OggettoMancante):
                         raise account.NonTrovato() from exc
                     raise ArchivioNonRaggiungibile() from exc
         return _caricato(cliente, stato, r)
@@ -336,6 +347,13 @@ class ServizioFile:
 
     # --- pulizia ---------------------------------------------------------------------------------------------------
 
+    async def _togli_scaduti(self, conn: AsyncConnection, t: uuid.UUID, a: uuid.UUID) -> int:
+        """Solo con la fila dell'autore gia presa. Il contenuto lo toglie poi `riconcilia_rimozioni`."""
+        prima: datetime = self.orologio() - VITA_NON_MANDATO
+        quali = (await conn.execute(_TOGLI, {"t": t, "a": a, "prima": prima})).scalars().all()
+        await conn.execute(_RIMOSSI, {"t": t, "quali": list(quali)})
+        return len(quali)
+
     async def pulisci(self, sessione: Sessione) -> int:
         """Toglie i file dell'azienda caricati da oltre un giorno e mai mandati. Chi sta inviando non si aspetta: la volta dopo."""
         t, tolti = sessione.tenant_id, 0
@@ -346,15 +364,13 @@ class ServizioFile:
                 chiave = {"chiave": file_comunicazioni.chiave_fila(t, a)}
                 if not (await conn.execute(_PROVA_FILA, chiave)).scalar_one():
                     continue
-                quali = (await conn.execute(_TOGLI, {"t": t, "a": a, "prima": prima})).scalars().all()
-                await conn.execute(_RIMOSSI, {"t": t, "quali": list(quali)})
-                tolti += len(quali)
+                tolti += await self._togli_scaduti(conn, t, a)
         if self._contenuti is not None:  # anche quelli rimasti da una volta in cui l'archivio non rispondeva
             await run_in_threadpool(self._contenuti.riconcilia_rimozioni, t)
         return tolti
 
     async def pulisci_in_sottofondo(self, sessione: Sessione) -> None:
-        """Dopo un caricamento, a risposta gia data: un guasto si vede nel log e si riprova al prossimo."""
+        """Dopo un caricamento o un'apertura, a risposta gia data: un guasto si vede nel log e si riprova al prossimo."""
         try:
             await self.pulisci(sessione)
         except Exception as exc:

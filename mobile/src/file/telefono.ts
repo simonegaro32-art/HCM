@@ -5,47 +5,52 @@
 import { Directory, File, Paths } from "expo-file-system";
 import * as Foto from "expo-image-picker";
 
-import { nomeFoto, nonAmmesso, TIPI_DOCUMENTO, tipoDi, type FileScelto } from "./file-pura";
+import { nomePer, nonAmmesso, TIPI_DOCUMENTO, tipoVero, type FileScelto } from "./file-pura";
 
 export interface Scelti {
   readonly file: readonly FileScelto[];
   /** Codici di ciò che non si è potuto prendere. */
   readonly scartati: readonly string[];
 }
+/** Per dare un nome a ciò che non ne ha uno leggibile. */
+export interface Quando { readonly adesso: number; readonly fuso: string }
 const NESSUNO: Scelti = { file: [], scartati: [] };
 /** Basta a leggere un foglio fotografato, e pesa circa un quarto (VALORE PROVVISORIO). */
 const QUALITA = 0.6;
 
-async function leggi(uri: string, nome: string | null, dichiarato: string | null | undefined): Promise<Scelti> {
+async function leggi(uri: string, nome: string, dichiarato: string | null | undefined, q: Quando): Promise<Scelti> {
+  const no = (codice: string): Scelti => ({ file: [], scartati: [codice] });
   const f = new File(uri);
   try {
-    const vero = nome ?? f.name;
-    const tipo = tipoDi(vero, dichiarato ?? f.type);
-    const no = nonAmmesso(tipo, f.size); // prima di caricarlo in memoria
-    return no !== null || tipo === null ? { file: [], scartati: [no ?? "file_tipo_non_ammesso"] } : { file: [{ nome: vero, tipo, dati: await f.bytes() }], scartati: [] };
+    const peso = nonAmmesso("", f.size); // prima di caricarlo in memoria
+    if (peso !== null) return no(peso);
+    const dati = await f.bytes();
+    const tipo = tipoVero(nome, dichiarato ?? f.type, dati);
+    return tipo === null ? no("file_tipo_non_ammesso") : { file: [{ nome: nomePer(nome, tipo, q.adesso, q.fuso), tipo, dati }], scartati: [] };
   } finally {
     // solo la copia fatta da chi sceglie: l'originale della persona non si tocca
-    if (uri.startsWith(Paths.cache.uri)) f.delete();
+    if (uri.startsWith(Paths.cache.uri) && f.exists) f.delete();
   }
 }
-async function insieme(r: Foto.ImagePickerResult, nome: (a: Foto.ImagePickerAsset) => string | null): Promise<Scelti> {
+async function insieme(r: Foto.ImagePickerResult, nome: (a: Foto.ImagePickerAsset) => string, q: Quando): Promise<Scelti> {
   const tutti: Scelti[] = [];
-  for (const a of r.assets ?? []) tutti.push(await leggi(a.uri, nome(a), a.mimeType));
+  for (const a of r.assets ?? []) tutti.push(await leggi(a.uri, nome(a), a.mimeType, q));
   return { file: tutti.flatMap((x) => x.file), scartati: tutti.flatMap((x) => x.scartati) };
 }
 
 /** `null`: la persona non ha dato il permesso di usare la fotocamera. */
-export async function scatta(adesso: number, fuso: string): Promise<Scelti | null> {
+export async function scatta(q: Quando): Promise<Scelti | null> {
   if (!(await Foto.requestCameraPermissionsAsync()).granted) return null;
-  return insieme(await Foto.launchCameraAsync({ mediaTypes: "images", quality: QUALITA, exif: false }), (a) => nomeFoto(adesso, fuso, a.mimeType ?? ""));
+  return insieme(await Foto.launchCameraAsync({ mediaTypes: "images", quality: QUALITA, exif: false }), () => "", q);
 }
 /** La raccolta si apre senza permessi: l'app vede solo le foto scelte. */
-export async function scegliFoto(quante: number): Promise<Scelti> {
-  return insieme(await Foto.launchImageLibraryAsync({ mediaTypes: "images", quality: QUALITA, exif: false, allowsMultipleSelection: quante > 1, selectionLimit: quante }), (a) => a.fileName ?? null);
+export async function scegliFoto(quante: number, q: Quando): Promise<Scelti> {
+  return insieme(await Foto.launchImageLibraryAsync({ mediaTypes: "images", quality: QUALITA, exif: false, allowsMultipleSelection: quante > 1, selectionLimit: quante }), (a) => a.fileName ?? "", q);
 }
-export async function scegliDocumento(): Promise<Scelti> {
+export async function scegliDocumento(q: Quando): Promise<Scelti> {
   const r = await File.pickFileAsync({ mimeTypes: TIPI_DOCUMENTO });
-  return r.canceled ? NESSUNO : leggi(r.result.uri, null, r.result.type);
+  // il nome che dà l'altra app si avrebbe solo copiando il documento con quel nome, che può contenere un percorso: non si usa
+  return r.canceled ? NESSUNO : leggi(r.result.uri, r.result.name, r.result.type, q);
 }
 
 const DOCUMENTI = "documenti-aperti";

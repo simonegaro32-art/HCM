@@ -294,7 +294,8 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
 }
 
 function Fumetto({ r, fuso, adesso }: { r: Riga; fuso: string; adesso: number }) {
-  const stato = testoStato(r, fuso);
+  const { s } = useLavoro();
+  const stato = testoStato(r, fuso, s.problemaFile);
   const urgenza = testoUrgenza(r);
   return (
     <View style={[stili.fumetto, r.mio && stili.mio, r.stato === "respinto" && stili.fermo]}>

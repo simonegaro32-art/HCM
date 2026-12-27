@@ -26,9 +26,9 @@ import {
 } from "../messaggi/messaggi-pura";
 import { leggiAnnuncio, leggiAnnunci, leggiArchivio, scaduto, segnaAperto, validaAnnunci, type Annunci, type Annuncio, type AnnuncioIntero } from "../annunci/annunci-pura";
 import {
-  chiediFile, mandaFile, scaricaFile, SPAZIO_RICEVUTI, type Allegato, type ArchivioFile, type EsitoFile, type FileInUscita, type FileLetto, type FileRicevuto, type FileScelto, type StatoFile,
+  chiediFile, mandaFile, scaricaFile, SPAZIO_RICEVUTI, type Allegato, type ArchivioFile, type EsitoFile, type FileInUscita, type FileLetto, type FileRicevuto, type FileScelto, type ProblemaFile, type StatoFile,
 } from "../file/file-pura";
-import type { Fetch } from "../rete-pura";
+import { ATTESA_FILE_MS, type Fetch } from "../rete-pura";
 import { contenuto, eSegnalazione, TIPO_FINE_TURNO, tipoDi, type Segnalazione } from "../segnala/segnala-pura";
 import { AzioneNegata, bersaglio, type Ambito, type Coda, type Trasporto, type Voce } from "../sync/coda";
 import { HandshakeRichiesto, ReteAssente, type DatiComando } from "../sync/trasporto";
@@ -97,6 +97,8 @@ export interface Istantanea {
   readonly inUscita: ReadonlyMap<string, FileInUscita> | null;
   /** Quello che sta partendo adesso. */
   readonly inInvio: string | null;
+  /** Un file non parte anche se c'è rete. */
+  readonly problemaFile: ProblemaFile | null;
   /** File ricevuti che si aprono anche senza rete, per id. */
   readonly ricevuti: ReadonlyMap<string, FileRicevuto>;
   /** Perché l'ultima lettura dell'agenda non è riuscita. La checklist è un altro permesso e un'altra lettura. */
@@ -109,7 +111,7 @@ export interface Istantanea {
 const VUOTA: Istantanea = {
   pronta: false, agenda: null, visite: new Map(), checklist: null, inAttesa: [], daControllare: [], daVerificare: [], inviate: [], respinte: [], aperte: new Map(), problema: null, problemaChecklist: null, invioFallito: false,
   avvisi: null, letti: new Map(), problemaAvvisi: null, profilo: null, turni: null, problemaProfilo: null, chat: null, messaggi: new Map(), chatLette: new Map(), problemaChat: null,
-  annunci: null, testiAnnunci: new Map(), annunciAperti: new Map(), problemaAnnunci: null, inUscita: null, inInvio: null, ricevuti: new Map(),
+  annunci: null, testiAnnunci: new Map(), annunciAperti: new Map(), problemaAnnunci: null, inUscita: null, inInvio: null, problemaFile: null, ricevuti: new Map(),
 };
 
 // --- Lettura delle voci ------------------------------------------------------------------------------------------------
@@ -277,6 +279,10 @@ export function daLeggereCon(s: Istantanea, d: Destinatario): number {
   const c = s.chat === null ? undefined : conversazioneCon(s.chat.dati, d);
   return c === undefined ? 0 : daLeggere(c, s.chatLette.get(c.id), s.messaggi.get(c.id));
 }
+/** Dopo un file non passato (VALORE PROVVISORIO). */
+const PAUSA_FILE_MS = 5 * 60_000;
+/** L'ufficio gli ha tolto gli allegati: non si aprono più nemmeno quelli già sul telefono, e `potaFile` li toglie. */
+export const fileVietati = (s: Istantanea): boolean => [s.chat?.dati, s.annunci?.dati].some((d) => d?.site != null && d.can_attach === false);
 export const chatDaLeggere = (s: Istantanea): number => (s.chat?.dati.items ?? []).reduce((n, c) => n + daLeggere(c, s.chatLette.get(c.id), s.messaggi.get(c.id)), 0);
 
 export type AnnuncioVisto = Annuncio & { readonly nuovo: boolean };
@@ -334,7 +340,10 @@ export class Lavoro {
   private altriFile = false;
   private arrivo: Promise<void> | null = null;
   /** File di annunci che la sede non dà: non si richiedono a ogni giro, ogni rifiuto è registrato. */
+  /** File degli annunci da non richiedere a ogni giro: negati, o che sul telefono non ci stanno. */
   private readonly fileNegati = new Set<string>();
+  /** Fino a quando non rimandare un file che non è passato: ogni tentativo lo rispedisce tutto. */
+  private readonly filePausa = new Map<string, { readonly fino: number; readonly perche: ProblemaFile }>();
   /** Testi cominciati e non inviati, per destinatario. Solo in memoria: con l'app si chiudono anche loro. */
   readonly bozze = new Map<string, string>();
   readonly bozzeFile = new Map<string, readonly FileScelto[]>();
@@ -740,6 +749,7 @@ export class Lavoro {
 
   /** Il giro automatico: prima si invia, poi si rilegge. */
   async giro(subito = false): Promise<void> {
+    if (subito) this.filePausa.clear();
     try {
       await this.avvia();
       await this.rileggiCoda();
@@ -1213,49 +1223,68 @@ export class Lavoro {
   private async eseguiPartenza(): Promise<void> {
     while (this.altriFile && this.o.attiva()) {
       this.altriFile = false;
-      if (this.s.inUscita === null && !(await this.leggiFile())) return;
+      if (this.s.inUscita === null && !(await this.leggiFile())) return this.segnalaFile("telefono");
+      let problema: ProblemaFile | null = null;
       for (const v of this.s.inAttesa.filter((x) => !conFilePronti(this.s, x))) {
         if (!puoInviare(this.o.handshakeRiuscito(), this.o.vista())) await this.o.ricontrolla(); // V4, come per le registrazioni
         if (!puoInviare(this.o.handshakeRiuscito(), this.o.vista()) || !this.o.attiva()) return;
         const e = await this.mandaFileDi(v);
         if (!this.o.attiva()) return;
-        if (e === "fermo") return; // la rete o la sede: si riprova al prossimo giro
-        if (typeof e === "object") {
+        if (e === "rete") return this.segnalaFile(problema); // si riprova al prossimo giro
+        if (typeof e === "object" && "problema" in e) problema ??= e.problema; // questo aspetta, gli altri partono
+        else if (typeof e === "object") {
           await this.o.coda.respingi(v.id, e.rifiutato);
           await this.rileggiCoda();
         } else if (e === "pronti") void this.invia();
       }
+      this.segnalaFile(problema);
     }
   }
+  private segnalaFile(problemaFile: ProblemaFile | null): void {
+    if (this.o.attiva() && this.s.problemaFile !== problemaFile) this.imposta({ problemaFile });
+  }
   /** `controllo`: la sede li ha, ma non ha finito di controllarli. */
-  private async mandaFileDi(v: Voce): Promise<"pronti" | "controllo" | "fermo" | { readonly rifiutato: string }> {
+  private async mandaFileDi(v: Voce): Promise<"pronti" | "controllo" | "rete" | { readonly rifiutato: string } | { readonly problema: ProblemaFile }> {
     let pronti = true;
     for (const id of fileDi(comando(v)?.payload)) {
       const f = this.s.inUscita?.get(id);
       if (f === undefined) return { rifiutato: "file_mancante" };
       if (f.stato === "pronto") continue;
       let e: EsitoFile = f.stato === "nuovo" ? { tipo: "assente" } : f.stato === "rifiutato" ? { tipo: "rifiutato", codice: f.codice ?? "file_non_valido" } : await chiediFile(this.o.fetch, this.o.base, id);
+      let durata = 0;
       if (e.tipo === "assente" && this.o.attiva()) {
-        const dati = await this.o.file.contenutoInUscita(this.o.ambito, id);
+        const pausa = this.filePausa.get(id);
+        if (pausa !== undefined && this.telefono() < pausa.fino) return { problema: pausa.perche };
+        let dati: Uint8Array | null;
+        try {
+          dati = await this.o.file.contenutoInUscita(this.o.ambito, id);
+        } catch (x) {
+          this.errore("file_lettura", x);
+          return { problema: "telefono" };
+        }
         if (dati === null) return { rifiutato: "file_mancante" };
         await this.segnaFile(id, "mandato"); // prima di mandarlo: se la risposta si perde si chiede, non si rimanda tutto
         this.imposta({ inInvio: id });
+        const da = this.telefono();
         try {
           e = await mandaFile(this.o.fetch, this.o.base, f, dati);
         } finally {
+          durata = this.telefono() - da;
           this.imposta({ inInvio: null });
         }
       }
-      if (!this.o.attiva()) return "fermo";
+      if (!this.o.attiva()) return "rete";
       if (e.tipo === "rete") {
+        if (durata >= ATTESA_FILE_MS - 1000) return this.sospendi(id, "lento"); // tempo scaduto: la rete c'è
         this.o.suReteAssente();
-        return "fermo";
+        return "rete";
       }
-      if (e.tipo === "assente") return "fermo";
-      if (e.tipo === "attesa") {
-        if (e.http >= 500 && !this.s.invioFallito) this.errore("file_invio", new Error(`file non ricevuto: ${e.http}`));
-        return "fermo";
+      if (e.tipo === "assente" || e.tipo === "attesa") {
+        const troppi = e.tipo === "attesa" && e.codice === "troppi_file_in_attesa";
+        if (!troppi && this.s.problemaFile === null) this.errore("file_invio", new Error(`file non ricevuto: ${e.tipo === "attesa" ? e.http : 404}`));
+        return this.sospendi(id, troppi ? "troppi" : "sede");
       }
+      this.filePausa.delete(id);
       if (e.tipo === "rifiutato") {
         await this.segnaFile(id, "rifiutato", e.codice);
         return { rifiutato: e.codice };
@@ -1264,6 +1293,11 @@ export class Lavoro {
       pronti &&= e.stato === "pronto";
     }
     return pronti ? "pronti" : "controllo";
+  }
+
+  private sospendi(id: string, perche: ProblemaFile): { readonly problema: ProblemaFile } {
+    this.filePausa.set(id, { fino: this.telefono() + PAUSA_FILE_MS, perche });
+    return { problema: perche };
   }
 
   private fileDegliAnnunci(): Allegato[] {
@@ -1280,19 +1314,27 @@ export class Lavoro {
   }
   private async eseguiArrivo(): Promise<void> {
     await this.partenza; // prima ciò che la sede aspetta
-    let byte = 0;
-    for (const f of this.fileDegliAnnunci()) {
-      if (byte + f.size_bytes > SPAZIO_RICEVUTI) continue;
-      byte += f.size_bytes;
+    if (fileVietati(this.s)) return this.fileNegati.clear(); // se il permesso torna, si richiedono
+    for (const f of this.annunciTenuti()) {
       if (this.s.ricevuti.has(f.id) || this.fileNegati.has(f.id)) continue;
       const e = await this.apriFile(f);
       if (e.tipo === "rete" || !this.o.attiva()) return;
-      if (e.tipo === "tolto") this.fileNegati.add(f.id);
+      if (e.tipo === "tolto" || (e.tipo === "ok" && !this.s.ricevuti.has(f.id))) this.fileNegati.add(f.id);
     }
+  }
+  /** I file degli annunci che hanno il posto assicurato: dal più nuovo, finché ci stanno. */
+  private annunciTenuti(): Allegato[] {
+    let byte = 0;
+    return this.fileDegliAnnunci().filter((f) => {
+      if (byte + f.size_bytes > SPAZIO_RICEVUTI) return false;
+      byte += f.size_bytes;
+      return true;
+    });
   }
 
   /** Il contenuto di un file ricevuto: dal telefono se c'è già, altrimenti dalla sede. */
   async apriFile(f: Allegato): Promise<FileLetto> {
+    if (fileVietati(this.s)) return { tipo: "tolto" };
     if (this.s.ricevuti.has(f.id)) {
       try {
         const dati = await this.o.file.contenutoRicevuto(this.o.ambito, f.id);
@@ -1317,21 +1359,24 @@ export class Lavoro {
     }
   }
   private fileCitati(): Set<string> {
+    if (fileVietati(this.s)) return new Set();
     return new Set([...this.fileDegliAnnunci(), ...[...this.s.messaggi.values()].flatMap((p) => p.items.flatMap((m) => m.attachments ?? []))].map((f) => f.id));
   }
-  /** Se non c'è posto si tolgono prima i file dei messaggi, dal più vecchio; quelli degli annunci restano. */
+  /** Se non c'è posto si toglie il più vecchio arrivato; gli annunci più nuovi restano. */
   private async conserva(f: Allegato, dati: Uint8Array): Promise<void> {
     if (!this.fileCitati().has(f.id)) return; // dall'archivio: si guarda e basta
     try {
-      const annunci = new Set(this.fileDegliAnnunci().map((x) => x.id));
+      const tenuti = new Set(this.annunciTenuti().map((x) => x.id));
       const altri = [...this.s.ricevuti.values()].filter((x) => x.id !== f.id);
       let occupati = altri.reduce((n, x) => n + x.byte, 0);
-      for (const x of altri.filter((y) => !annunci.has(y.id)).sort((a, b) => a.arrivato - b.arrivato)) {
+      const via = altri.filter((x) => !tenuti.has(x.id));
+      if (occupati - via.reduce((n, x) => n + x.byte, 0) + dati.length > SPAZIO_RICEVUTI) return; // non ci starebbe comunque: non si toglie niente
+      for (const x of via.sort((a, b) => a.arrivato - b.arrivato)) {
         if (occupati + dati.length <= SPAZIO_RICEVUTI) break;
         await this.togliRicevuto(x.id);
         occupati -= x.byte;
       }
-      if (occupati + dati.length > SPAZIO_RICEVUTI || !this.o.attiva()) return;
+      if (!this.o.attiva()) return;
       const nuovo: FileRicevuto = { id: f.id, byte: dati.length, arrivato: this.telefono() };
       await this.o.file.ricevi(this.o.ambito, nuovo, dati);
       if (!this.o.attiva()) return await this.o.file.togliRicevuto(this.o.ambito, f.id);

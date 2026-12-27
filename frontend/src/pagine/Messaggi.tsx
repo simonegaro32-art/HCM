@@ -328,7 +328,7 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
             <textarea id={`${uid}-x`} rows={3} maxLength={TESTO_MASSIMO} value={testo} readOnly={invio} aria-describedby={`${uid}-a`} onChange={(e) => { setTesto(e.target.value); scriviBozza(bozza, e.target.value); }} />
             <p id={`${uid}-a`} className="aiuto">{lungo > TESTO_MASSIMO - 200 ? `Restano ${TESTO_MASSIMO - lungo} caratteri.` : "Non scrivere qui dati sulla salute dei pazienti."}</p>
           </div>
-          {puoAllegare && <ScegliFile a={allegati} fermo={invio} />}
+          <ScegliFile a={allegati} fermo={invio} puo={puoAllegare} />
           <button type="submit" className="primaria" disabled={invio || (!lungo && !allegati.ids.length) || !allegati.pronti}>{invio ? "Invio in corso…" : "Invia"}</button>
         </form>
       )}

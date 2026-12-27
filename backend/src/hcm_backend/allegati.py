@@ -68,6 +68,10 @@ class Scanner(Protocol):
     def scansiona(self, dati: bytes) -> Esito: ...
 
 
+class OggettoMancante(Exception):
+    """L'archivio risponde, ma quell'oggetto non c'e: diverso da un archivio che non risponde."""
+
+
 class ArchivioS3:
     """Storage compatibile S3 (SeaweedFS in dev/CI). Credenziali solo da variabili d'ambiente."""
 
@@ -96,7 +100,14 @@ class ArchivioS3:
         self.client.put_object(Bucket=bucket, Key=chiave, Body=dati)
 
     def leggi(self, bucket: str, chiave: str) -> bytes:
-        corpo: bytes = self.client.get_object(Bucket=bucket, Key=chiave)["Body"].read()
+        from botocore.exceptions import ClientError
+
+        try:
+            corpo: bytes = self.client.get_object(Bucket=bucket, Key=chiave)["Body"].read()
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") == "NoSuchKey":
+                raise OggettoMancante(bucket) from exc
+            raise
         return corpo
 
     def elimina(self, bucket: str, chiave: str) -> None:
