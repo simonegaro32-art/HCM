@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# Demo locale dell'hub con dati INVENTATI (prova guidata L13, D33). Serve solo Docker Desktop.
+# Demo locale dell'hub e dell'app con dati INVENTATI (prova guidata L13, D33). Serve Docker Desktop; per l'app anche Android Studio.
 #   bash scripts/demo.sh             avvia la demo (la prima volta costruisce tutto e crea i dati)
 #   bash scripts/demo.sh credenziali rilegge nomi utente e password
 #   bash scripts/demo.sh codice      codice a 6 cifre del gestore piattaforma, valido circa 30 secondi
+#   bash scripts/demo.sh app         installa l'app nell'emulatore Android acceso e la collega alla demo
+#   bash scripts/demo.sh giro        crea due visite di oggi che partono fra pochi minuti, per l'app
+#   bash scripts/demo.sh passaggio   crea una visita fra circa tre ore, da passare a un'altra persona
+#   bash scripts/demo.sh stacca      l'app resta senza rete
+#   bash scripts/demo.sh riattacca   l'app ritrova la rete
 #   bash scripts/demo.sh ferma       spegne la demo e conserva i dati
 #   bash scripts/demo.sh azzera      cancella la demo e i suoi dati (chiede conferma)
 # Le password nascono qui, sul tuo computer, in infrastructure/demo/.stato/ (escluso da Git). Nulla esce dal computer: la
@@ -19,18 +24,19 @@ export HCM_HUB_PORT="$PORTA"
 umask 077
 
 rnd() { head -c "${1:-24}" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
-dc() { docker compose -p hcm-demo -f infrastructure/compose/compose.yaml -f infrastructure/demo/compose.demo.yaml --env-file "$ENV_FILE" "$@"; }
+dc() { docker compose -p hcm-demo --profile programmatore -f infrastructure/compose/compose.yaml -f infrastructure/demo/compose.demo.yaml --env-file "$ENV_FILE" "$@"; }
 dal_file() { grep "^$1=" "$2" | cut -d= -f2-; }
 
 serve_docker() {
   command -v docker >/dev/null 2>&1 || { echo "Manca Docker Desktop. Installalo da https://www.docker.com/products/docker-desktop/ e riprova."; exit 1; }
   docker info >/dev/null 2>&1 || { echo "Docker Desktop non è avviato. Aprilo, aspetta che dica «Engine running» e riprova."; exit 1; }
 }
+serve_pronta() { [ -f "$STATO/pronta" ] || { echo "La demo non è ancora pronta. Avviala con: bash scripts/demo.sh"; exit 1; }; }
 serve_stato() { [ -f "$ENV_FILE" ] || { echo "La demo non è ancora stata creata. Avviala con: bash scripts/demo.sh"; exit 1; }; }
 
 credenziali() {
   serve_stato
-  [ -f "$STATO/pronta" ] || { echo "La demo non è ancora pronta. Avviala con: bash scripts/demo.sh"; exit 1; }
+  serve_pronta
   local pw; pw="$(dal_file HCM_DEMO_PASSWORD "$STATO/accessi")"
   cat <<TESTO
 
@@ -43,6 +49,10 @@ Indirizzo (con Google Chrome, non con Safari):  http://localhost:${PORTA}
   direzione        Direzione
   laura.conti      Amministrativo
   marco.riva       Amministrativo
+
+Nell'app Android (bash scripts/demo.sh app), stessa azienda e stessa password:
+  anna.neri        Operatore
+  elena.azzurri    Operatore
 
 Gestore piattaforma:  http://localhost:${PORTA}/#/piattaforma
   Nome utente      gestore
@@ -70,8 +80,9 @@ avvia() {
       echo "Ci sono dati di una demo precedente, ma non le loro password. Per ricominciare: bash scripts/demo.sh azzera"; exit 1
     fi
     {
+      printf 'HCM_MEZZI_SIMULATI=1\n'   # posizioni inventate dei mezzi (DEC-165)
       printf 'HCM_ENVIRONMENT=demo\nHCM_IMAGE_TAG=demo\nHCM_API_PORT=18090\nHCM_HUB_PORT=%s\n' "$PORTA"
-      for v in HCM_DB_PASSWORD HCM_DB_ADMIN_PASSWORD HCM_DB_MIGRATOR_PASSWORD HCM_DB_BACKUP_PASSWORD HCM_DB_PLATFORM_PASSWORD HCM_BROKER_PASSWORD \
+      for v in HCM_DB_PASSWORD HCM_DB_ADMIN_PASSWORD HCM_DB_MIGRATOR_PASSWORD HCM_DB_BACKUP_PASSWORD HCM_DB_MAINT_PASSWORD HCM_DB_PLATFORM_PASSWORD HCM_BROKER_PASSWORD \
                HCM_S3_ACCESS_KEY HCM_S3_SECRET_KEY HCM_FIRMA_ALLEGATI HCM_TICKET_CHIAVE HCM_TOTP_CHIAVE; do
         printf '%s=%s\n' "$v" "$(rnd)"
       done
@@ -85,7 +96,13 @@ avvia() {
   dc run --rm migrazioni >/dev/null
   echo "3 di 4. Accendo il server e l'hub…"
   dc up -d --wait api
-  dc up -d hub
+  # i lavori in sottofondo: orari ricalcolati, avvisi, mappa dei mezzi (M08)
+  if grep -q '^HCM_DB_MAINT_PASSWORD=' "$ENV_FILE"; then
+    dc up -d hub worker worker-urgente programmatore
+  else
+    dc up -d hub worker worker-urgente
+    echo "Questa demo è di prima di M08: la mappa dei mezzi resta vuota. Per averla: bash scripts/demo.sh azzera, poi di nuovo avvia."
+  fi
   if [ ! -f "$STATO/pronta" ]; then
     echo "4 di 4. Creo l'azienda inventata con operatori, turni, veicoli, pazienti e visite…"
     HCM_DEMO_PASSWORD="$(dal_file HCM_DEMO_PASSWORD "$STATO/accessi")"
@@ -107,8 +124,88 @@ avvia() {
   fi
   for _ in $(seq 1 30); do curl -fsS -o /dev/null "http://127.0.0.1:${PORTA}/" 2>/dev/null && break; sleep 1; done
   curl -fsS -o /dev/null "http://127.0.0.1:${PORTA}/" || { echo "L'hub non risponde. Mandami quello che vedi con: docker logs hcm-demo-hub-1"; exit 1; }
+  local accesi s; accesi="$(dc ps --status running --services)"
+  for s in worker worker-urgente programmatore; do
+    [ "$s" != programmatore ] || grep -q '^HCM_DB_MAINT_PASSWORD=' "$ENV_FILE" || continue
+    printf '%s\n' "$accesi" | grep -qx "$s" || { echo "Un lavoro in sottofondo non è partito. Mandami quello che vedi con: docker logs hcm-demo-$s-1"; exit 1; }
+  done
   echo "Pronta."
   credenziali
+}
+
+# Con la demo ferma adb riesce lo stesso, ma l'app non si collega: meglio dirlo subito.
+serve_accesa() {
+  curl -sS -o /dev/null "http://127.0.0.1:$(dal_file HCM_API_PORT "$ENV_FILE")/" 2>/dev/null \
+    || { echo "La demo è spenta. Accendila con: bash scripts/demo.sh"; exit 1; }
+}
+
+visite_app() {   # $1: giro o passaggio
+  serve_docker; serve_pronta; serve_accesa
+  HCM_DEMO_PASSWORD="$(dal_file HCM_DEMO_PASSWORD "$STATO/accessi")"
+  export HCM_DEMO_PASSWORD
+  dc exec -T -e HCM_DEMO_PASSWORD api python - "$1" < infrastructure/demo/semina.py
+}
+
+# Solo un emulatore, mai un telefono vero: i comandi vanno sempre al numero di serie «emulator-…».
+trova_emulatore() {
+  ADB=""
+  for c in "$(command -v adb || true)" "${ANDROID_HOME:-}/platform-tools/adb" "$HOME/Library/Android/sdk/platform-tools/adb"; do
+    if [ -n "$c" ] && [ -x "$c" ]; then ADB="$c"; break; fi
+  done
+  [ -n "$ADB" ] || { echo "Non trovo Android Studio. Installalo da https://developer.android.com/studio, aprilo una volta e riprova."; exit 1; }
+  EMU="$("$ADB" devices | awk '$1 ~ /^emulator-/ && $2 == "device" {print $1; exit}')"
+  [ -n "$EMU" ] || { echo "L'emulatore non è acceso. In Android Studio apri «Device Manager», premi il triangolo ▶ accanto al telefono, aspetta la schermata iniziale e riprova."; exit 1; }
+}
+collega() { "$ADB" -s "$EMU" reverse tcp:18000 "tcp:$(dal_file HCM_API_PORT "$ENV_FILE")" >/dev/null; }
+
+app() {
+  serve_pronta; serve_accesa
+  trova_emulatore
+  local apk="${1:-}" zip provvisoria="" esito ok
+  if [ -z "$apk" ]; then   # il più recente fra quelli scaricati; Safari può avere già aperto lo ZIP
+    apk="$(ls -t "$HOME"/Downloads/HCM-prova*.apk "$HOME"/Downloads/app-release*.apk "$HOME"/Downloads/hcm-android-apk*/app-release.apk 2>/dev/null | head -1 || true)"
+    if [ -z "$apk" ]; then
+      zip="$(ls -t "$HOME"/Downloads/hcm-android-apk*.zip 2>/dev/null | head -1 || true)"
+      if [ -n "$zip" ]; then
+        provvisoria="$(mktemp -d)"
+        unzip -q -o "$zip" app-release.apk -d "$provvisoria" || { echo "Il file $zip non si apre: scaricalo di nuovo."; exit 1; }
+        apk="$provvisoria/app-release.apk"
+      fi
+    fi
+  fi
+  [ -f "$apk" ] || { echo "Non trovo l'app nella cartella Download. Scaricala dal link del messaggio con la guida (hcm-android-apk.zip) e riprova."; exit 1; }
+  echo "Installo $(basename "$apk") nell'emulatore…"
+  esito="$("$ADB" -s "$EMU" install -r "$apk" 2>&1)" && ok=1 || ok=0
+  [ -z "$provvisoria" ] || rm -rf "$provvisoria"
+  if [ "$ok" -eq 0 ]; then
+    echo "$esito" | tail -3
+    echo "Installazione non riuscita. Se nell'emulatore c'è già una vecchia HCM, tieni premuta la sua icona, «Disinstalla», e riprova."
+    exit 1
+  fi
+  # L'app si apre solo su un telefono con il blocco schermo (DEC-45). Se un PIN c'è già non cambia.
+  esito="$("$ADB" -s "$EMU" shell locksettings set-pin 1234 2>&1 || true)"
+  case "$esito" in
+    *"set to"*) echo "Ho messo all'emulatore il PIN 1234." ;;
+    *[Oo]"ld password"*) echo "L'emulatore ha già un blocco schermo: resta quello." ;;
+    *) echo "Non so se l'emulatore ha un blocco schermo ($esito). Se l'app lo chiede, metti un PIN nelle Impostazioni dell'emulatore, alla voce Security." ;;
+  esac
+  collega
+  "$ADB" -s "$EMU" shell monkey -p it.hcm.mobile -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 \
+    || { echo "L'app è installata ma non si è aperta: aprila tu dall'icona HCM nell'emulatore."; exit 1; }
+  echo "Fatto: l'app HCM è aperta nell'emulatore. Se spegni e riaccendi l'emulatore, ripeti: bash scripts/demo.sh riattacca"
+}
+
+stacca() {
+  serve_stato; trova_emulatore
+  "$ADB" -s "$EMU" reverse --remove tcp:18000 >/dev/null 2>&1 || true   # già tolta: va bene
+  local regole; regole="$("$ADB" -s "$EMU" reverse --list)" || { echo "L'emulatore non risponde. Aspetta qualche secondo e riprova."; exit 1; }
+  case "$regole" in *tcp:18000*) echo "Non sono riuscito a togliere la rete all'app. Riprova."; exit 1 ;; esac
+  echo "L'app è senza rete. Entro un minuto lo scrive in alto. Per ridarla: bash scripts/demo.sh riattacca"
+}
+
+riattacca() {
+  serve_stato; serve_accesa; trova_emulatore; collega
+  echo "L'app ha di nuovo la rete. Entro un minuto manda in sede quello che aveva salvato."
 }
 
 azzera() {
@@ -120,7 +217,7 @@ azzera() {
   fi
   if [ ! -f "$ENV_FILE" ]; then   # senza password il file compose non si legge: valori vuoti bastano per cancellare
     mkdir -p "$STATO"
-    for v in HCM_DB_PASSWORD HCM_DB_ADMIN_PASSWORD HCM_DB_MIGRATOR_PASSWORD HCM_DB_BACKUP_PASSWORD HCM_DB_PLATFORM_PASSWORD HCM_BROKER_PASSWORD \
+    for v in HCM_DB_PASSWORD HCM_DB_ADMIN_PASSWORD HCM_DB_MIGRATOR_PASSWORD HCM_DB_BACKUP_PASSWORD HCM_DB_MAINT_PASSWORD HCM_DB_PLATFORM_PASSWORD HCM_BROKER_PASSWORD \
              HCM_S3_ACCESS_KEY HCM_S3_SECRET_KEY HCM_FIRMA_ALLEGATI HCM_TICKET_CHIAVE HCM_TOTP_CHIAVE; do printf '%s=x\n' "$v"; done > "$ENV_FILE"
   fi
   dc down -v --remove-orphans
@@ -132,7 +229,11 @@ case "${1:-avvia}" in
   avvia) avvia ;;
   credenziali) credenziali ;;
   codice) serve_docker; codice ;;
+  app) app "${2:-}" ;;
+  giro | passaggio) visite_app "$1" ;;
+  stacca) stacca ;;
+  riattacca) riattacca ;;
   ferma) serve_docker; serve_stato; dc stop; echo "Demo spenta: i dati restano. Per riaprirla: bash scripts/demo.sh" ;;
   azzera) azzera "${2:-}" ;;
-  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
