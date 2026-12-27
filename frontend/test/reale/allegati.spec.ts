@@ -1,7 +1,7 @@
 // Allegati fra telefono e ufficio con archivio e antivirus veri (W-CHT-003, CA-CHT-003-01): la foto dell'operatore si vede nell'hub, il
 // PDF dell'ufficio arriva al telefono uguale. Nessuna dipendenza dall'ora del giorno.
 import { expect, test } from "@playwright/test";
-import { entra, pagina } from "./aiuti";
+import { entra } from "./aiuti";
 import { Telefono } from "./telefono";
 
 const FOTO = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -13,7 +13,7 @@ test("allegati: la foto dal telefono si apre nell'ufficio, il PDF dell'ufficio a
   await tel.messaggioConFile("Il citofono è rotto", "citofono.png", "image/png", FOTO);
 
   const page = await entra(browser, "laura.conti");
-  await pagina(page, "Messaggi");
+  await page.getByRole("navigation", { name: "Pagine della sede" }).getByRole("button", { name: /^Messaggi/ }).click(); // col numero di quelli da leggere
   await page.getByRole("button", { name: /Neri Anna/ }).first().click();
   await expect(page.getByRole("log").getByText("Il citofono è rotto")).toBeVisible();
   await page.getByRole("button", { name: "Mostra citofono.png" }).click();

@@ -305,10 +305,11 @@ def main() -> None:
         return any(conferma(fai, s, occ, p) for p in proposte)
 
     confermate = 0
-    # le visite di oggi stanno nel futuro, e lasciano libere le prime ore per il giro di prova dell'app; di sera non ce ne sono
+    # le visite di oggi stanno nel futuro, ma non subito, e non toccano a chi ha l'app: restano liberi mezzi e persone per le
+    # visite di prova del giro e del passaggio. Di sera non ce ne sono
     ora = adesso.hour + 3
     if ora <= 18:
-        for i, (paziente, servizio) in enumerate((("Bianchi", "MED"), ("Verdi", "IGI"), ("Marini", "FIS"))):
+        for i, (paziente, servizio) in enumerate((("Bianchi", "LOG"), ("Verdi", "IGI"), ("Marini", "FIS"))):
             confermate += pianifica(
                 richiesta(paziente, servizio, oggi, f"{ora + min(i, 1)}:00".zfill(5), "20:00")
             )
