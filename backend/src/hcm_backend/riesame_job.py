@@ -60,6 +60,7 @@ from hcm_backend import (
     simulatore_mezzi,
     slot,
     stime,
+    urgenze_chat,
     viaggi,
 )
 from hcm_backend import motore as motore_piani
@@ -240,6 +241,10 @@ _ULTIMA_RIPUBBLICAZIONE: dict[uuid.UUID, datetime] = {}  # del solo processo pro
 def programma_azienda(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:
     """Accoda i job mancanti di un'azienda, col ruolo applicativo. Restituisce quanti sono nuovi."""
     nuovi = 0
+    try:
+        asyncio.run(_urgenze(dsn, tenant, adesso))
+    except Exception as exc:  # il resto del giro non aspetta; si riprova fra un minuto
+        osservabilita.log().error("messaggi.urgenze_fallite", errore=exc.__class__.__name__)
     riesami, controlli_dovuti = asyncio.run(_da_accodare(dsn, tenant, adesso))
     for sede, chiave in controlli_dovuti:
         nuovi += _invia(dsn, tenant, controlli.TIPO, chiave, sede, True).nuovo
@@ -253,6 +258,15 @@ def programma_azienda(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:
         nuovi += 1
         previsioni_job.pubblica(tenant, lavoro)
     return nuovi
+
+
+async def _urgenze(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:
+    """Messaggi urgenti in carico a chi non e piu disponibile (W-CHT-005)."""
+    engine = motore(dsn)
+    try:
+        return await urgenze_chat.programma(engine, tenant, adesso)
+    finally:
+        await engine.dispose()
 
 
 async def _mezzi(dsn: str, tenant: uuid.UUID, adesso: datetime) -> list[uuid.UUID]:

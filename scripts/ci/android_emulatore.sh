@@ -197,8 +197,10 @@ prova() {
   ui tocca_esatto "Ufficio della sede" || return 1
   ui attendi "Buongiorno dalla sede" 30 || return 1
   ui scrivi "Messaggio per Ufficio della sede" "Strada_chiusa" || return 1
-  ui tocca_esatto "Inviare" || return 1  # con la tastiera aperta: il pulsante deve restare in vista
+  ui tocca "Segnare come urgente" || return 1  # W-CHT-004
+  ui tocca_esatto "Inviare come urgente" || return 1  # con la tastiera aperta: il pulsante deve restare in vista
   ui attendi "In attesa: parte da solo appena c'è rete" 30 || return 1
+  ui attendi "l'ufficio non l'ha ancora ricevuto" 10 || return 1  # senza rete un urgente non sembra arrivato
 
   # Riavvio dell'app senza rete: la sessione resta senza password, agenda e registrazioni sono nel DB cifrato.
   avvia || return 1
@@ -229,6 +231,7 @@ prova() {
   ui tocca_esatto "Chat" || return 1
   ui tocca_esatto "Ufficio della sede" || return 1
   ui attendi "Strada_chiusa" 30 || return 1
+  ui attendi "nessuno se ne occupa ancora" 30 || return 1  # è arrivato urgente e aspetta l'ufficio
   ui attendi "nviato" 30 || return 1  # «Inviato», oppure «inviato quando è tornata la rete» se sono passati due minuti
   "$ADB" shell input keyevent 4
   ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1

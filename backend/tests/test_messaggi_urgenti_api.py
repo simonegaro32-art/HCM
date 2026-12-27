@@ -1,0 +1,382 @@
+"""Messaggi urgenti, riassegnazione, presenza dell'ufficio e riepilogo via API (W-CHT-004…007; CA-CHT-004-01…CA-CHT-007-01, SC-03-21,
+GX-CHT-004, GX-CHT-007; DEC-175…177; DoR M09 §5). Sessioni reali, ruolo applicativo, RLS FORCE, orologio finto. Dati SINTETICI."""
+
+# ruff: noqa: E501, F811 (righe lunghe nei test; fixture importate)
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from hcm_backend import riesame_job, urgenze_chat
+from tests.account_ambiente import azienda_nuova
+from tests.parametri_ambiente import Amb, D
+from tests.test_agenda_api import codice, ok
+from tests.test_conflitti_api import impronta
+from tests.test_giri_api import alle, istante
+from tests.test_messaggi_api import base, chat, elenco, mia, mie, rientro, ufficio  # noqa: F401
+from tests.test_riesame_api import dsn
+from tests.test_sincronizzazione_api import invia
+from tests.variazioni_ambiente import amb, az  # noqa: F401
+
+pytestmark = pytest.mark.db
+
+
+def urgente(sede: Any, testo: str = "La porta e chiusa e non risponde nessuno", **x: Any) -> dict[str, Any]:
+    c = chat(sede, testo, **x)
+    c["payload"]["urgent"] = "true"
+    return c
+
+
+def segnale(amb: Amb, b: SimpleNamespace, u: SimpleNamespace, fermo: int = 0, **x: Any) -> Any:
+    return amb.client.put(
+        amb.s(b.az, b.m.sede, "admin-presence", "self"), headers=u.h, json={"idle_seconds": fermo, **x}
+    )
+
+
+def urgenze(amb: Amb, b: SimpleNamespace, u: SimpleNamespace, stato: str = "aperte") -> dict[str, Any]:
+    return ok(
+        amb.client.get(amb.s(b.az, b.m.sede, "chat", "urgent-cases"), headers=u.h, params={"state": stato})
+    )
+
+
+def agisci(amb: Amb, b: SimpleNamespace, u: SimpleNamespace, k: dict[str, Any], cosa: str, **x: Any) -> Any:
+    return amb.client.post(
+        amb.s(b.az, b.m.sede, "chat", "urgent-cases", k["id"], cosa),
+        headers=u.h,
+        json={"version": k["version"], **x},
+    )
+
+
+def nome(amb: Amb, b: SimpleNamespace, u: SimpleNamespace) -> str:
+    return str(amb.righe(b.az, "SELECT display_name FROM account WHERE id = %s", u.id)[0][0])
+
+
+def del_telefono(amb: Amb, p: SimpleNamespace) -> dict[str, Any]:
+    return dict(mie(amb, p)["items"][0]["urgent_cases"][0])
+
+
+def aperto(amb: Amb, b: SimpleNamespace, *presenti: SimpleNamespace) -> dict[str, Any]:
+    """Un'urgenza in attesa, con queste persone dell'ufficio davanti all'hub."""
+    for u in presenti:
+        ok(segnale(amb, b, u))
+    assert invia(amb, b.p, urgente(b.m.sede)) == [("applied", None)]
+    [k] = urgenze(amb, b, b.anna)["items"]
+    return dict(k)
+
+
+def avviso(amb: Amb, b: SimpleNamespace, u: SimpleNamespace, stato: str = "aperto") -> list[dict[str, Any]]:
+    r = ok(
+        amb.client.get(
+            f"/api/v1/tenants/{b.az.id}/notifications",
+            headers=u.h,
+            params={"category": "messaggio", "state": stato},
+        )
+    )
+    return list(r["items"])
+
+
+def test_ca_cht_004_due_insieme_un_solo_responsabile_e_l_operatore_vede_chi_e_come_finisce(
+    amb: Amb, base: SimpleNamespace, caplog: Any, capsys: Any
+) -> None:
+    b = base
+    prima = impronta(amb, b.az)
+    capsys.readouterr()
+    for u in (b.anna, b.bruno):
+        assert ok(segnale(amb, b, u)) == {"available": True, "unavailable": False}
+    c = urgente(b.m.sede, "TESTORISERVATO porta chiusa")
+    assert [e for e, _ in invia(amb, b.p, c)] == ["applied"]
+    assert [e for e, _ in invia(amb, b.p, c)] == ["duplicate"]
+    # lo stesso invio senza «urgente» non e lo stesso messaggio
+    assert invia(amb, b.p, {**c, "payload": {**c["payload"], "urgent": "false"}}) == [
+        ("rejected", "evento_duplicato")
+    ]
+    x = urgenze(amb, b, b.anna)
+    [k] = x["items"]
+    assert (k["state"], k["assigned_name"], x["waiting_count"], x["mine_count"]) == ("in_attesa", None, 1, 0)
+    assert k["operator_id"] == b.p.op and k["preview"].startswith("TESTORISERVATO")
+    assert {p["account_id"] for p in x["people"]} == {str(b.anna.id), str(b.bruno.id)}
+    [msg] = ok(mia(amb, b.p, k["conversation_id"]))["items"]
+    assert msg["urgent"]["state"] == "in_attesa" and del_telefono(amb, b.p)["message_id"] == msg["id"]
+    [n] = avviso(amb, b, b.anna)
+    assert (n["code"], n["severity"], n["read"]) == ("messaggio_urgente", "urgente", False)
+    with ThreadPoolExecutor(2) as pool:
+        esiti = list(pool.map(lambda u: agisci(amb, b, u, k, "claim"), (b.anna, b.bruno)))
+    assert sorted(r.status_code for r in esiti) == [200, 409]
+    vince, perde = (b.anna, b.bruno) if esiti[0].status_code == 200 else (b.bruno, b.anna)
+    assert codice(esiti[1 if vince is b.anna else 0], 409) == "urgenza_gia_presa"
+    preso = next(r for r in esiti if r.status_code == 200).json()
+    assert preso["assigned_to_me"] and preso["assigned_name"] == nome(amb, b, vince)
+    assert not preso["passed_to_me"]
+    assert ok(agisci(amb, b, vince, k, "claim"))["version"] == preso["version"]  # ripetuto: come prima
+    t = del_telefono(amb, b.p)
+    assert (t["state"], t["assigned_name"], t["assigned_to_me"]) == ("in_carico", nome(amb, b, vince), False)
+    [n] = avviso(amb, b, b.anna)
+    assert (n["severity"], n["occurrences"]) == ("importante", 1)
+    # la risolve solo chi l'ha in carico, dicendo com'e finita
+    assert codice(agisci(amb, b, perde, preso, "resolve", outcome="x"), 409) == "urgenza_non_in_carico"
+    for vuoto in ("", "   ", "x" * 501, "x\x00"):
+        assert agisci(amb, b, vince, preso, "resolve", outcome=vuoto).status_code == 422
+    assert codice(agisci(amb, b, vince, k, "resolve", outcome="x"), 409) == "urgenza_cambiata"
+    fine = ok(agisci(amb, b, vince, preso, "resolve", outcome=" ESITORISERVATO sentito il figlio "))
+    assert fine["state"] == "risolta" and fine["outcome"] == "ESITORISERVATO sentito il figlio"
+    assert [h["kind"] for h in fine["history"]] == ["aperta", "presa", "risolta"]
+    ripetuto = agisci(amb, b, vince, preso, "resolve", outcome="ESITORISERVATO sentito il figlio")
+    assert ok(ripetuto)["version"] == fine["version"]
+    assert codice(agisci(amb, b, vince, preso, "resolve", outcome="altro"), 409) == "urgenza_gia_risolta"
+    assert codice(agisci(amb, b, perde, fine, "claim"), 409) == "urgenza_gia_risolta"
+    chi = {"to_account_id": str(perde.id)}
+    assert codice(agisci(amb, b, vince, fine, "reassign", **chi), 409) == "urgenza_gia_risolta"
+    t = del_telefono(amb, b.p)
+    assert (t["state"], t["outcome"]) == ("risolta", "ESITORISERVATO sentito il figlio")
+    assert t["assigned_name"] == nome(amb, b, vince)
+    [msg] = ok(mia(amb, b.p, k["conversation_id"]))["items"]
+    assert msg["urgent"]["state"] == "risolta"
+    assert avviso(amb, b, b.anna) == [] and len(avviso(amb, b, b.anna, "risolto")) == 1
+    assert urgenze(amb, b, b.anna)["items"] == []
+    assert [y["id"] for y in urgenze(amb, b, b.anna, "risolte")["items"]] == [k["id"]]
+    assert impronta(amb, b.az) == prima  # nessuna visita, nessun giro toccato
+    # presa e risolta restano nel registro, i testi no
+    [(azioni,)] = amb.righe(
+        b.az,
+        "SELECT array_agg(action_code ORDER BY action_code) FROM security_audit_event WHERE target_ref = %s AND outcome = 'consentito'",
+        k["id"],
+    )
+    assert azioni == [urgenze_chat.A_PRENDI, urgenze_chat.A_RISOLVI]
+    usciti = capsys.readouterr()
+    for riservato in ("TESTORISERVATO", "ESITORISERVATO"):
+        assert riservato not in usciti.out + usciti.err + caplog.text
+        for tabella in ("security_audit_event", "tec_outbox", "notification"):
+            sql = f"SELECT count(*) FROM {tabella} t WHERE t::text LIKE '%%{riservato}%%'"  # noqa: S608
+            assert amb.righe(b.az, sql) == [(0,)]
+
+
+def test_ca_cht_005_chi_non_e_piu_disponibile_la_lascia_a_un_collega_o_resta_aperta(
+    amb: Amb, base: SimpleNamespace
+) -> None:
+    b = base
+    k = ok(agisci(amb, b, b.anna, aperto(amb, b, b.anna, b.bruno), "claim"))
+    # Anna dice «non disponibile»: passa subito a Bruno, e Anna resta collegata (CA-CHT-006-01)
+    assert ok(segnale(amb, b, b.anna, unavailable=True)) == {"available": False, "unavailable": True}
+    [x] = urgenze(amb, b, b.bruno)["items"]
+    assert x["assigned_to_me"] and x["passed_to_me"] and x["state"] == "in_carico"
+    assert (x["history"][-1]["kind"], x["history"][-1]["by_name"]) == ("passata_da_sola", None)
+    assert del_telefono(amb, b.p)["assigned_name"] == nome(amb, b, b.bruno)
+    [n] = avviso(amb, b, b.bruno)
+    assert (n["code"], n["severity"], n["read"]) == ("urgenza_passata", "importante", False)
+    e = urgenze(amb, b, b.anna)
+    assert [p["account_id"] for p in e["people"]] == [str(b.bruno.id)] and e["me"]["unavailable"]
+    # si corregge a mano solo verso chi c'e
+    chi = {"to_account_id": str(b.anna.id)}
+    assert codice(agisci(amb, b, b.bruno, x, "reassign", **chi), 409) == "collega_non_disponibile"
+    assert codice(agisci(amb, b, b.anna, x, "reassign", **chi), 409) == "non_disponibile"
+    ignoto = {"to_account_id": str(uuid.uuid4())}
+    assert codice(agisci(amb, b, b.bruno, x, "reassign", **ignoto), 409) == "collega_non_disponibile"
+    # anche Bruno se ne va: nessun altro. Resta aperta, senza responsabile, e si segnala (SC-03-21)
+    ok(segnale(amb, b, b.bruno, unavailable=True))
+    [x] = urgenze(amb, b, b.anna)["items"]
+    assert (x["state"], x["assigned_name"], x["left_without"]) == ("in_attesa", None, True)
+    assert del_telefono(amb, b.p)["state"] == "in_attesa"
+    [n] = avviso(amb, b, b.anna)
+    assert (n["code"], n["severity"], n["read"]) == ("urgenza_senza_responsabile", "urgente", False)
+    assert codice(agisci(amb, b, b.anna, x, "claim"), 409) == "non_disponibile"
+    # chi torna disponibile non se la trova addosso: la prende lui
+    assert ok(segnale(amb, b, b.anna, unavailable=False))["available"]
+    [x] = urgenze(amb, b, b.anna)["items"]
+    assert x["state"] == "in_attesa"
+    assert codice(agisci(amb, b, b.anna, k, "claim"), 409) == "urgenza_cambiata"
+    x = ok(agisci(amb, b, b.anna, x, "claim"))
+    # a mano: il collega torna e Anna gliela passa
+    ok(segnale(amb, b, b.bruno, unavailable=False))
+    x = ok(agisci(amb, b, b.anna, x, "reassign", to_account_id=str(b.bruno.id)))
+    assert x["assigned_name"] == nome(amb, b, b.bruno) and not x["assigned_to_me"]
+    [x] = urgenze(amb, b, b.bruno)["items"]
+    assert x["passed_to_me"]
+    x = ok(agisci(amb, b, b.anna, x, "reassign", to_account_id=str(b.anna.id)))  # se la riprende
+    assert x["assigned_to_me"] and not x["passed_to_me"]
+    assert [h["kind"] for h in x["history"]] == [
+        "aperta", "presa", "passata_da_sola", "rimasta_senza", "presa", "passata", "passata",
+    ]  # fmt: skip
+
+
+def test_ca_cht_006_inattivita_hub_chiuso_e_cambio_di_sede(amb: Amb, base: SimpleNamespace) -> None:
+    b = base
+    k = aperto(amb, b, b.anna)
+    ok(agisci(amb, b, b.anna, k, "claim"))
+    # inattiva oltre la soglia, con l'hub aperto e l'accesso valido
+    assert not ok(segnale(amb, b, b.bruno, 11 * 60))["available"]
+    assert urgenze(amb, b, b.bruno)["me"] == {"available": False, "unavailable": False}
+    assert ok(segnale(amb, b, b.bruno, 9 * 60))["available"]
+    # il segnale piu vecchio di un'altra finestra non toglie l'attivita di questa
+    assert ok(segnale(amb, b, b.bruno, 3600))["available"]
+    # Anna chiude l'hub senza dire niente: dopo tre minuti la passa il controllo di ogni minuto
+    amb.righe(
+        b.az,
+        "UPDATE office_presence SET heartbeat_at = heartbeat_at - interval '4 minutes', active_at = active_at - interval '4 minutes' "
+        "WHERE account_id = %s RETURNING 1",
+        b.anna.id,
+    )
+    assert asyncio.run(riesame_job._urgenze(dsn(amb), b.az.id, istante(alle("08:00")))) == 1
+    assert asyncio.run(riesame_job._urgenze(dsn(amb), b.az.id, istante(alle("08:00")))) == 0
+    [x] = urgenze(amb, b, b.bruno)["items"]
+    assert x["assigned_to_me"] and x["history"][-1]["kind"] == "passata_da_sola"
+    assert urgenze(amb, b, b.anna)["me"]["available"] is False  # e collegata, ma non davanti
+    # un'altra sessione con la sede cambiata non conta come presenza qui
+    ok(segnale(amb, b, b.anna))
+    amb.righe(b.az, "UPDATE session SET context_site_id = NULL WHERE account_id = %s RETURNING 1", b.bruno.id)
+    ok(segnale(amb, b, b.anna))
+    [x] = urgenze(amb, b, b.anna)["items"]
+    assert x["assigned_to_me"] and x["passed_to_me"]
+
+
+def test_passa_da_sola_solo_a_un_amministrativo_che_puo_e_a_chi_ne_ha_meno(
+    amb: Amb, base: SimpleNamespace
+) -> None:
+    b = base
+    direzione, negato, altrove = (
+        ufficio(amb, b.m, D),
+        ufficio(amb, b.m),
+        ufficio(amb, b.m, sedi=[b.az.s2]),
+    )
+    carla = ufficio(amb, b.m)
+    # senza il permesso di gestirle non risulta disponibile e non puo prenderle
+    amb.righe(
+        b.az,
+        "INSERT INTO permission_exception (tenant_id, account_id, permission_key, effect, granted_by) VALUES (%s, %s, %s, 'deny', %s) RETURNING 1",
+        b.az.id, negato.id, urgenze_chat.CH_GESTIRE, b.m.d,
+    )  # fmt: skip
+    k = aperto(amb, b, b.anna, b.bruno, carla, direzione)
+    codice(segnale(amb, b, negato), 403)
+    codice(agisci(amb, b, negato, k, "claim"), 403)
+    assert not urgenze(amb, b, negato)["can_manage"]
+    r = amb.client.put(
+        amb.s(b.az, b.az.s2, "admin-presence", "self"), headers=altrove.h, json={"idle_seconds": 0}
+    )
+    assert ok(r)["available"]
+    # Bruno ne ha gia una: quella di Anna va a Carla, mai alla Direzione ne a chi non puo
+    ok(agisci(amb, b, b.bruno, k, "claim"))
+    assert [e for e, _ in invia(amb, b.q, urgente(b.m.sede))] == ["applied"]
+    due = next(x for x in urgenze(amb, b, b.anna)["items"] if x["state"] == "in_attesa")
+    ok(agisci(amb, b, b.anna, due, "claim"))
+    ok(segnale(amb, b, b.anna, unavailable=True))
+    x = next(x for x in urgenze(amb, b, carla)["items"] if x["id"] == due["id"])
+    assert x["assigned_to_me"]
+    ok(segnale(amb, b, b.bruno, unavailable=True))
+    ok(segnale(amb, b, carla, unavailable=True))
+    aperte = urgenze(amb, b, direzione)
+    assert {y["state"] for y in aperte["items"]} == {"in_attesa"} and aperte["waiting_count"] == 2
+    # la Direzione puo occuparsene, se lo sceglie
+    ok(agisci(amb, b, direzione, aperte["items"][0], "claim"))
+
+
+def test_chi_puo_segnare_urgente_e_dove(amb: Amb, base: SimpleNamespace) -> None:
+    b, s = base, base.m.sede
+    assert mie(amb, b.p)["can_mark_urgent"]
+    c = chat(s, "solo per te", b.anna.id)
+    c["payload"]["urgent"] = "true"
+    assert [e for e, _ in invia(amb, b.p, c)] == ["rejected"]  # l'urgenza va a tutto l'ufficio
+    corpo = {"kind": "sede", "operator_id": b.p.op, "body": "x", "client_message_id": str(uuid.uuid4()), "urgent": True}  # fmt: skip
+    r = amb.client.post(amb.s(b.az, s, "conversations", "messages"), headers=b.anna.h, json=corpo)
+    assert r.status_code == 422  # l'ufficio non segna urgente
+    amb.righe(
+        b.az,
+        "INSERT INTO permission_exception (tenant_id, account_id, permission_key, effect, granted_by) VALUES (%s, %s, %s, 'deny', %s) RETURNING 1",
+        b.az.id, b.p.id, "operativo.comunicazioni.urgente_marcare", b.m.d,
+    )  # fmt: skip
+    assert not mie(amb, b.p)["can_mark_urgent"]
+    assert invia(amb, b.p, urgente(s)) == [("rejected", "permesso_negato")]
+    assert invia(amb, b.p, chat(s, "normale")) == [("applied", None)]
+    assert urgenze(amb, b, b.anna)["items"] == []
+    [k] = mie(amb, b.p)["items"]
+    assert k["urgent_cases"] == [] and ok(mia(amb, b.p, k["id"]))["items"][0]["urgent"] is None
+
+
+def test_altra_sede_altra_azienda_e_operatore_non_arrivano_alle_urgenze(
+    amb: Amb, base: SimpleNamespace
+) -> None:
+    b = base
+    k = aperto(amb, b, b.anna)
+    altra = azienda_nuova(amb.owner)
+    conto, h = amb.utente(altra, D, [altra.s1])
+    fuori = SimpleNamespace(id=conto, h=amb.sede(h, altra.s1))
+    altrove = ufficio(amb, b.m, sedi=[b.az.s2])
+    for u in (fuori, altrove):
+        codice(agisci(amb, b, u, k, "claim"), 404)
+        codice(segnale(amb, b, u), 404)
+    # il caso di un'altra sede, dalla propria
+    r = amb.client.post(
+        amb.s(b.az, b.az.s2, "chat", "urgent-cases", k["id"], "claim"), headers=altrove.h, json={"version": 1}
+    )
+    codice(r, 404)
+    r = amb.client.post(
+        amb.s(altra, altra.s1, "chat", "urgent-cases", k["id"], "claim"), headers=fuori.h, json={"version": 1}
+    )
+    codice(r, 404)
+    for percorso in ("dashboard", "urgent-cases"):
+        r = amb.client.get(amb.s(b.az, b.m.sede, "chat", percorso), headers=b.p.h)
+        assert r.status_code in (403, 404)
+    assert codice(segnale(amb, b, b.p), 403)
+    assert mie(amb, b.q)["items"] == []
+    [x] = urgenze(amb, b, b.anna)["items"]
+    assert x["version"] == 1
+
+
+def test_ca_cht_007_riepilogo_con_urgenze_aperte_e_conversazioni_da_leggere(
+    amb: Amb, base: SimpleNamespace
+) -> None:
+    b, s = base, base.m.sede
+
+    def quadro(u: SimpleNamespace) -> dict[str, Any]:
+        return ok(amb.client.get(amb.s(b.az, s, "chat", "dashboard"), headers=u.h))
+
+    vuoto = quadro(b.anna)
+    assert vuoto["conversations"] == [] and vuoto["unread_count"] == vuoto["waiting_count"] == 0
+    k = aperto(amb, b, b.anna, b.bruno)
+    assert (
+        invia(amb, b.q, chat(s, "uno"), chat(s, "due"), chat(s, "tre", b.bruno.id)) == [("applied", None)] * 3
+    )
+    q = quadro(b.anna)
+    assert (q["waiting_count"], q["in_charge_count"], q["mine_count"], q["resolved_count"]) == (1, 0, 0, 0)
+    assert (q["unread_count"], q["unread_conversations"], len(q["conversations"])) == (3, 2, 2)
+    assert quadro(b.bruno)["unread_conversations"] == 3  # la sua individuale la conta solo lui
+    x = ok(agisci(amb, b, b.anna, k, "claim"))
+    for u, mie_ in ((b.anna, 1), (b.bruno, 0)):
+        q = quadro(u)
+        assert (q["waiting_count"], q["in_charge_count"], q["mine_count"]) == (0, 1, mie_)
+    ok(agisci(amb, b, b.anna, x, "resolve", outcome="fatto"))
+    q = quadro(b.bruno)
+    assert (q["in_charge_count"], q["resolved_count"]) == (0, 1)
+    # letta la conversazione, sparisce da quelle con novita ma resta fra le recenti
+    c = next(y for y in elenco(amb, b.m, b.anna)["items"] if y["operator_id"] == b.q.op)
+    u = amb.s(b.az, s, "conversations", c["id"], "read-cursor")
+    assert amb.client.post(u, headers=b.anna.h, json={"last_seen_sequence": 2}).status_code == 204
+    q = quadro(b.anna)
+    assert (q["unread_count"], q["unread_conversations"], len(q["conversations"])) == (1, 1, 2)
+    # senza il permesso del riepilogo le urgenze si vedono lo stesso
+    amb.righe(
+        b.az,
+        "INSERT INTO permission_exception (tenant_id, account_id, permission_key, effect, granted_by) VALUES (%s, %s, %s, 'deny', %s) RETURNING 1",
+        b.az.id, b.anna.id, urgenze_chat.CH_QUADRO, b.m.d,
+    )  # fmt: skip
+    codice(amb.client.get(amb.s(b.az, s, "chat", "dashboard"), headers=b.anna.h), 403)
+    assert urgenze(amb, b, b.anna)["can_manage"]
+
+
+def test_un_urgenza_scritta_senza_rete_arriva_con_la_sua_ora_e_non_scade(
+    amb: Amb, base: SimpleNamespace, caplog: Any
+) -> None:
+    b = base
+    with caplog.at_level(logging.WARNING):
+        assert invia(amb, b.p, urgente(b.m.sede, ora="07:20")) == [("applied", None)]
+    [k] = urgenze(amb, b, b.anna)["items"]
+    assert istante(k["written_at"]) == istante(alle("07:20"))
+    assert istante(k["opened_at"]) == istante(alle("08:00"))
+    rientro(amb, b, "20:00")
+    ok(segnale(amb, b, b.anna))
+    [x] = urgenze(amb, b, b.anna)["items"]
+    assert (x["state"], x["version"]) == ("in_attesa", 1)

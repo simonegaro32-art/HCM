@@ -48,14 +48,14 @@ VISITE_MASSIME = 20
 
 Categoria = Literal[
     "conflitto", "registrazione", "esecuzione", "segnalazione", "passaggio", "trasferimento", "visita", "istruzioni", "ritardo",
-    "mezzo", "domicilio",
+    "mezzo", "domicilio", "messaggio",
 ]  # fmt: skip
 CodiceAvviso = Literal[
     "conflitto_aperto", "registrazione_da_controllare", "visita_non_eseguita", "visita_interrotta", "imprevisto_segnalato",
     "turno_finito_prima", "passaggio_da_comunicare", "richiesta_trasferita", "visita_assegnata", "visita_tolta", "visita_annullata",
     "visita_spostata", "visita_modificata", "visita_riaperta", "istruzioni_cambiate", "ritardo_segnalato", "registrazione_accettata",
     "registrazione_non_accettata", "mezzo_senza_segnale", "rientro_in_ritardo", "domicilio_da_controllare", "domicilio_corretto",
-    "domicilio_non_corretto",
+    "domicilio_non_corretto", "messaggio_urgente", "urgenza_passata", "urgenza_senza_responsabile",
 ]  # fmt: skip
 Gravita = Literal["urgente", "importante", "informativa"]
 Stato = Literal["aperto", "risolto"]

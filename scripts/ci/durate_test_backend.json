@@ -8,6 +8,8 @@
   "tests/test_notifiche_api.py": 125,
   "tests/test_segnalazioni_api.py": 100,
   "tests/test_messaggi_api.py": 80,
+  "tests/test_messaggi_urgenti_api.py": 60,
+  "tests/test_migrazione_0066.py": 12,
   "tests/test_messaggi_senza_telefonia.py": 1,
   "tests/test_migrazione_0065.py": 10,
   "tests/test_migrazione_0063.py": 8,

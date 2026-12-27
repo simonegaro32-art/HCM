@@ -13,12 +13,14 @@ export const CATEGORIE: { valore: Categoria; testo: string }[] = [
   { valore: "conflitto", testo: "Conflitti operativi" }, { valore: "esecuzione", testo: "Visite non fatte" }, { valore: "segnalazione", testo: "Segnalazioni dagli operatori" },
   { valore: "registrazione", testo: "Registrazioni da controllare" }, { valore: "passaggio", testo: "Operatori da avvisare" }, { valore: "trasferimento", testo: "Richieste trasferite" },
   { valore: "mezzo", testo: "Mezzi e rientri" }, { valore: "domicilio", testo: "Indirizzi da controllare" },
+  { valore: "messaggio", testo: "Messaggi urgenti" },
 ];
 const TITOLI: Partial<Record<Avviso["code"], string>> = {
   registrazione_da_controllare: "Registrazioni dal telefono da controllare", visita_non_eseguita: "Visita non eseguita", visita_interrotta: "Visita interrotta",
   imprevisto_segnalato: "Imprevisto segnalato da un operatore", turno_finito_prima: "Turno finito prima", passaggio_da_comunicare: "Operatore di prima da avvisare",
   richiesta_trasferita: "Richiesta arrivata da un'altra sede", mezzo_senza_segnale: "Mezzo senza segnale", rientro_in_ritardo: "Rientro in ritardo",
-  domicilio_da_controllare: "Indirizzo da controllare",
+  domicilio_da_controllare: "Indirizzo da controllare", messaggio_urgente: "Messaggio urgente da un operatore", urgenza_passata: "Messaggio urgente passato a un'altra persona",
+  urgenza_senza_responsabile: "Messaggio urgente rimasto senza responsabile",
 };
 export const titolo = (a: Pick<Avviso, "code" | "cause_code">) => (a.code === "conflitto_aperto" ? testoCausa(a.cause_code ?? "") : (TITOLI[a.code] ?? "Altro avviso"));
 
@@ -58,6 +60,7 @@ export function mete(a: Avviso): { testo: string; meta: Meta }[] {
   if (a.code === "turno_finito_prima" && a.operator_id) m.push({ testo: "Apri l'operatore", meta: { t: "operatore", id: a.operator_id } });
   if (a.state === "aperto" && a.category === "mezzo") m.push({ testo: "Vedi la mappa dei mezzi", meta: { t: "mappa" } });
   if (a.state === "aperto" && a.code === "domicilio_da_controllare") m.push({ testo: "Controlla l'indirizzo", meta: { t: "indirizzi" } });
+  if (a.state === "aperto" && a.category === "messaggio") m.push({ testo: "Vedi i messaggi urgenti", meta: { t: "messaggi" } });
   return m;
 }
 

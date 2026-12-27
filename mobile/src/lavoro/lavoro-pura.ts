@@ -251,8 +251,8 @@ export function messaggiCon(s: Istantanea, d: Destinatario): Riga[] {
   ];
   // confermata e tolta dalla coda sono due scritture: per un attimo la stessa voce è in entrambe
   const unici = [...new Map([...locali].reverse().map((l) => [l.id, l])).values()].sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at));
-  const id = conversazioneCon(s.chat.dati, d)?.id;
-  return righe(d, sede, id === undefined ? undefined : s.messaggi.get(id), unici);
+  const c = conversazioneCon(s.chat.dati, d);
+  return righe(d, sede, c === undefined ? undefined : s.messaggi.get(c.id), unici, c);
 }
 export function daLeggereCon(s: Istantanea, d: Destinatario): number {
   const c = s.chat === null ? undefined : conversazioneCon(s.chat.dati, d);
@@ -566,13 +566,13 @@ export class Lavoro {
    * Salva sul telefono un messaggio per l'ufficio. Parte da solo, anche ore dopo; da allora non si cambia più. Con la sede cambiata
    * mentre si scriveva non si salva niente: finirebbe a persone diverse da quelle scelte.
    */
-  scrivi(d: Destinatario, sede: string, testo: string): Promise<string | null> {
+  scrivi(d: Destinatario, sede: string, testo: string, urgente = false): Promise<string | null> {
     return this.inFila(async () => {
       await this.avvia();
       const pulito = testoPulito(testo);
       if (pulito === null) return null;
       if (this.s.chat?.dati.site?.site_id !== sede) throw new NonPossibile("sede_cambiata");
-      const { target_id, payload } = contenutoMessaggio(d, sede, pulito);
+      const { target_id, payload } = contenutoMessaggio(d, sede, pulito, urgente);
       const id = await this.o.coda.accoda(TIPO_MESSAGGIO, { target_id, occurred_at: this.istante("nuova", this.s.inAttesa), payload } satisfies DatiComando);
       await this.accodata(id);
       return id;

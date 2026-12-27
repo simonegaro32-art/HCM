@@ -108,6 +108,12 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/messages",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/{conversation_id}/messages",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/{conversation_id}/read-cursor",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/dashboard",  # M09 ondata 2, W-CHT-004…007
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases/{case_id}/claim",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases/{case_id}/reassign",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases/{case_id}/resolve",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/admin-presence/self",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts",  # M08 ondata 2, W-ARC-009
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts/{conflict_id}/review",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits",
@@ -305,6 +311,12 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/conversations/messages", "POST"),
         (f"{base}/conversations/{{conversation_id}}/messages", "GET"),
         (f"{base}/conversations/{{conversation_id}}/read-cursor", "POST"),
+        (f"{base}/chat/dashboard", "GET"),  # W-CHT-004…007
+        (f"{base}/chat/urgent-cases", "GET"),
+        (f"{base}/chat/urgent-cases/{{case_id}}/claim", "POST"),
+        (f"{base}/chat/urgent-cases/{{case_id}}/reassign", "POST"),
+        (f"{base}/chat/urgent-cases/{{case_id}}/resolve", "POST"),
+        (f"{base}/admin-presence/self", "PUT"),
         (f"{base}/sync-conflicts", "GET"),  # W-ARC-009
         (f"{base}/sync-conflicts/{{conflict_id}}/review", "POST"),
         (f"{base}/visits", "GET"),

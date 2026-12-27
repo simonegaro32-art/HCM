@@ -9,7 +9,7 @@ Questo file è l'**indice** di M09: evidenze, revisioni e residui stanno in `pac
 | Milestone | M09 — Comunicazioni (HCM-15 §M09, r.205-215; tabella r.565-590) |
 | Prerequisiti | G-M06, G-M07 e G-M08 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2026-12-27 |
-| Decisioni | Ondate = DEC-171; ondata 1 = DEC-172…174 |
+| Decisioni | Ondate = DEC-171; ondata 1 = DEC-172…174; ondata 2 = DEC-175…177 |
 | Gate | G-M09: da preparare nell'ondata 6 |
 | Revisione baseline | 1.1 |
 
@@ -26,3 +26,7 @@ Questo file è l'**indice** di M09: evidenze, revisioni e residui stanno in `pac
 | 1 | W-CHT-017 Fine del rapporto | IMPLEMENTED | come sopra |
 | 1 | W-CHT-018 Assenza | IMPLEMENTED; avvisi solo in turno nell'ondata 6 | come sopra |
 | 1 | W-CHT-019 Invio affidabile | IMPLEMENTED per il testo; allegati nell'ondata 4 | come sopra |
+| 2 | W-CHT-004 Messaggi urgenti (record dell'ondata: [W-CHT-004.md](pacchetti/W-CHT-004.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata |
+| 2 | W-CHT-005 Riassegnazione | IMPLEMENTED | come sopra |
+| 2 | W-CHT-006 Disponibilità dell'ufficio | IMPLEMENTED; tempi provvisori (TBD-18) | come sopra |
+| 2 | W-CHT-007 Riepilogo | IMPLEMENTED per il riepilogo; archivio nell'ondata 5 | come sopra, CA parziale |

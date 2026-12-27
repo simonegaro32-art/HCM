@@ -8570,6 +8570,16 @@
             "title": "Sequence",
             "type": "integer"
           },
+          "urgent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MesUrgenza"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "written_at": {
             "format": "date-time",
             "title": "Written At",
@@ -8585,13 +8595,14 @@
           "body",
           "written_at",
           "sent_at",
-          "client_message_id"
+          "client_message_id",
+          "urgent"
         ],
         "title": "MesMessaggio",
         "type": "object"
       },
       "MesMia": {
-        "description": "`office_account_id` e `office_name` solo se individuale.",
+        "description": "`office_account_id` e `office_name` solo se individuale. `urgent_cases`: quelle aperte e le ultime risolte, dalla piu recente:\ncambiano senza un messaggio nuovo.",
         "properties": {
           "can_write": {
             "title": "Can Write",
@@ -8652,6 +8663,13 @@
           "unread_count": {
             "title": "Unread Count",
             "type": "integer"
+          },
+          "urgent_cases": {
+            "items": {
+              "$ref": "#/components/schemas/MesMiaUrgenza"
+            },
+            "title": "Urgent Cases",
+            "type": "array"
           }
         },
         "required": [
@@ -8664,9 +8682,106 @@
           "read_sequence",
           "unread_count",
           "last_message",
-          "can_write"
+          "can_write",
+          "urgent_cases"
         ],
         "title": "MesMia",
+        "type": "object"
+      },
+      "MesMiaUrgenza": {
+        "properties": {
+          "assigned_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Name"
+          },
+          "assigned_to_me": {
+            "title": "Assigned To Me",
+            "type": "boolean"
+          },
+          "claimed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "message_id": {
+            "format": "uuid",
+            "title": "Message Id",
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "title": "Opened At",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "state": {
+            "enum": [
+              "in_attesa",
+              "in_carico",
+              "risolta"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "version",
+          "opened_at",
+          "assigned_name",
+          "assigned_to_me",
+          "claimed_at",
+          "resolved_at",
+          "outcome",
+          "message_id"
+        ],
+        "title": "MesMiaUrgenza",
         "type": "object"
       },
       "MesMie": {
@@ -8676,6 +8791,10 @@
             "format": "date-time",
             "title": "As Of",
             "type": "string"
+          },
+          "can_mark_urgent": {
+            "title": "Can Mark Urgent",
+            "type": "boolean"
           },
           "items": {
             "items": {
@@ -8713,6 +8832,7 @@
         "required": [
           "site",
           "site_channel",
+          "can_mark_urgent",
           "items",
           "people",
           "unread_count",
@@ -8828,6 +8948,97 @@
           "sent_at"
         ],
         "title": "MesUltimo",
+        "type": "object"
+      },
+      "MesUrgenza": {
+        "description": "Il caso di un messaggio urgente. `assigned_name`: chi se ne occupa, o l'ha risolta. `outcome`: com'e finita, lo legge anche\nl'operatore. Nessuna scadenza: resta in attesa finche una persona dell'ufficio non la prende.",
+        "properties": {
+          "assigned_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Name"
+          },
+          "assigned_to_me": {
+            "title": "Assigned To Me",
+            "type": "boolean"
+          },
+          "claimed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "title": "Opened At",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "state": {
+            "enum": [
+              "in_attesa",
+              "in_carico",
+              "risolta"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "version",
+          "opened_at",
+          "assigned_name",
+          "assigned_to_me",
+          "claimed_at",
+          "resolved_at",
+          "outcome"
+        ],
+        "title": "MesUrgenza",
         "type": "object"
       },
       "ModificaAccount": {
@@ -9363,7 +9574,8 @@
               "istruzioni",
               "ritardo",
               "mezzo",
-              "domicilio"
+              "domicilio",
+              "messaggio"
             ],
             "title": "Category",
             "type": "string"
@@ -9403,7 +9615,10 @@
               "rientro_in_ritardo",
               "domicilio_da_controllare",
               "domicilio_corretto",
-              "domicilio_non_corretto"
+              "domicilio_non_corretto",
+              "messaggio_urgente",
+              "urgenza_passata",
+              "urgenza_senza_responsabile"
             ],
             "title": "Code",
             "type": "string"
@@ -9712,7 +9927,8 @@
               "istruzioni",
               "ritardo",
               "mezzo",
-              "domicilio"
+              "domicilio",
+              "messaggio"
             ],
             "title": "Category",
             "type": "string"
@@ -9741,7 +9957,10 @@
               "rientro_in_ritardo",
               "domicilio_da_controllare",
               "domicilio_corretto",
-              "domicilio_non_corretto"
+              "domicilio_non_corretto",
+              "messaggio_urgente",
+              "urgenza_passata",
+              "urgenza_senza_responsabile"
             ],
             "title": "Code",
             "type": "string"
@@ -18231,6 +18450,452 @@
           "segments"
         ],
         "title": "Turno",
+        "type": "object"
+      },
+      "UrgCollega": {
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "me": {
+            "title": "Me",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "name",
+          "me"
+        ],
+        "title": "UrgCollega",
+        "type": "object"
+      },
+      "UrgElenco": {
+        "description": "Aperte: prima quelle in attesa, dalla piu vecchia. Risolte: degli ultimi 30 giorni, dalla piu recente. `people`: chi e\ndisponibile adesso.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UrgVoce"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "me": {
+            "$ref": "#/components/schemas/UrgIo"
+          },
+          "mine_count": {
+            "title": "Mine Count",
+            "type": "integer"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/UrgCollega"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "waiting_count": {
+            "title": "Waiting Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "truncated",
+          "waiting_count",
+          "mine_count",
+          "people",
+          "can_manage",
+          "me",
+          "as_of"
+        ],
+        "title": "UrgElenco",
+        "type": "object"
+      },
+      "UrgIo": {
+        "description": "`unavailable`: l'ha detto la persona, vale in tutte le sue sedi finche non lo toglie. `available`: puo ricevere urgenze adesso.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "unavailable": {
+            "title": "Unavailable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available",
+          "unavailable"
+        ],
+        "title": "UrgIo",
+        "type": "object"
+      },
+      "UrgPassa": {
+        "additionalProperties": false,
+        "properties": {
+          "to_account_id": {
+            "format": "uuid",
+            "title": "To Account Id",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "to_account_id"
+        ],
+        "title": "UrgPassa",
+        "type": "object"
+      },
+      "UrgPassaggio": {
+        "description": "`by_name` vuoto: e successo da solo.",
+        "properties": {
+          "by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By Name"
+          },
+          "from_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Name"
+          },
+          "kind": {
+            "enum": [
+              "aperta",
+              "presa",
+              "assegnata",
+              "passata",
+              "passata_da_sola",
+              "rimasta_senza",
+              "risolta"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "to_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Name"
+          }
+        },
+        "required": [
+          "kind",
+          "from_name",
+          "to_name",
+          "by_name",
+          "occurred_at"
+        ],
+        "title": "UrgPassaggio",
+        "type": "object"
+      },
+      "UrgPrendi": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "UrgPrendi",
+        "type": "object"
+      },
+      "UrgPresenza": {
+        "additionalProperties": false,
+        "description": "`idle_seconds`: da quanto la persona non usa l'hub. `unavailable`: assente = resta com'era.",
+        "properties": {
+          "idle_seconds": {
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Idle Seconds",
+            "type": "integer"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable"
+          }
+        },
+        "required": [
+          "idle_seconds"
+        ],
+        "title": "UrgPresenza",
+        "type": "object"
+      },
+      "UrgQuadro": {
+        "description": "`resolved_count`: negli ultimi 7 giorni. `conversations`: prima quelle da leggere, poi le piu recenti.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "conversations": {
+            "items": {
+              "$ref": "#/components/schemas/MesConversazione"
+            },
+            "title": "Conversations",
+            "type": "array"
+          },
+          "in_charge_count": {
+            "title": "In Charge Count",
+            "type": "integer"
+          },
+          "mine_count": {
+            "title": "Mine Count",
+            "type": "integer"
+          },
+          "resolved_count": {
+            "title": "Resolved Count",
+            "type": "integer"
+          },
+          "unread_conversations": {
+            "title": "Unread Conversations",
+            "type": "integer"
+          },
+          "unread_count": {
+            "title": "Unread Count",
+            "type": "integer"
+          },
+          "waiting_count": {
+            "title": "Waiting Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "waiting_count",
+          "in_charge_count",
+          "mine_count",
+          "resolved_count",
+          "unread_count",
+          "unread_conversations",
+          "conversations",
+          "as_of"
+        ],
+        "title": "UrgQuadro",
+        "type": "object"
+      },
+      "UrgRisolvi": {
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "description": "Com'e finita, al piu 500 caratteri. Lo legge l'operatore",
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Outcome",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "outcome"
+        ],
+        "title": "UrgRisolvi",
+        "type": "object"
+      },
+      "UrgVoce": {
+        "description": "`passed_to_me`: me l'ha data un collega, o e arrivata da sola. `left_without`: era in carico, poi non c'era piu nessuno.",
+        "properties": {
+          "assigned_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Name"
+          },
+          "assigned_to_me": {
+            "title": "Assigned To Me",
+            "type": "boolean"
+          },
+          "claimed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed At"
+          },
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/UrgPassaggio"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "left_without": {
+            "title": "Left Without",
+            "type": "boolean"
+          },
+          "message_id": {
+            "format": "uuid",
+            "title": "Message Id",
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "title": "Opened At",
+            "type": "string"
+          },
+          "operator_id": {
+            "format": "uuid",
+            "title": "Operator Id",
+            "type": "string"
+          },
+          "operator_name": {
+            "title": "Operator Name",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "passed_to_me": {
+            "title": "Passed To Me",
+            "type": "boolean"
+          },
+          "preview": {
+            "title": "Preview",
+            "type": "string"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "state": {
+            "enum": [
+              "in_attesa",
+              "in_carico",
+              "risolta"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "written_at": {
+            "format": "date-time",
+            "title": "Written At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "version",
+          "opened_at",
+          "assigned_name",
+          "assigned_to_me",
+          "claimed_at",
+          "resolved_at",
+          "outcome",
+          "message_id",
+          "conversation_id",
+          "operator_id",
+          "operator_name",
+          "preview",
+          "written_at",
+          "passed_to_me",
+          "left_without",
+          "history"
+        ],
+        "title": "UrgVoce",
         "type": "object"
       },
       "ValidationError": {
@@ -29604,7 +30269,8 @@
                     "istruzioni",
                     "ritardo",
                     "mezzo",
-                    "domicilio"
+                    "domicilio",
+                    "messaggio"
                   ],
                   "type": "string"
                 },
@@ -34982,6 +35648,810 @@
         "summary": "Pazienti Geocodifica",
         "tags": [
           "pazienti"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/admin-presence/self": {
+      "put": {
+        "description": "L'hub e aperto, da quanto non si usa, e se la persona si dice non disponibile per le urgenze:\nallora le sue passano a un collega. Non cambia la sessione di accesso.",
+        "operationId": "messaggi_presenza",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UrgPresenza"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UrgIo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Messaggi Presenza",
+        "tags": [
+          "messaggi"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/dashboard": {
+      "get": {
+        "description": "Quante urgenze aspettano, quante sono in carico, che cosa c'e da leggere e le conversazioni con\nnovita (PER-046). Solo cio che chi chiede puo leggere.",
+        "operationId": "messaggi_quadro",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UrgQuadro"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Messaggi Quadro",
+        "tags": [
+          "messaggi"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases": {
+      "get": {
+        "description": "I messaggi urgenti della sede con responsabile e storia (PER-042) e chi e disponibile adesso.",
+        "operationId": "messaggi_urgenze",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "aperte",
+              "enum": [
+                "aperte",
+                "risolte"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UrgElenco"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Messaggi Urgenze",
+        "tags": [
+          "messaggi"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases/{case_id}/claim": {
+      "post": {
+        "description": "Prende in carico un'urgenza in attesa: se due persone provano insieme ci riesce una sola, all'altra\n409 `urgenza_gia_presa`. Chi si e detto non disponibile: 409 `non_disponibile`.",
+        "operationId": "messaggi_urgenza_prendi",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UrgPrendi"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UrgVoce"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Messaggi Urgenza Prendi",
+        "tags": [
+          "messaggi"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases/{case_id}/reassign": {
+      "post": {
+        "description": "La passa a una persona dell'ufficio disponibile adesso, anche a se. Se non lo e, 409.",
+        "operationId": "messaggi_urgenza_passa",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UrgPassa"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UrgVoce"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Messaggi Urgenza Passa",
+        "tags": [
+          "messaggi"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases/{case_id}/resolve": {
+      "post": {
+        "description": "La chiude chi l'ha in carico, dicendo com'e finita: lo legge anche l'operatore.",
+        "operationId": "messaggi_urgenza_risolvi",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UrgRisolvi"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UrgVoce"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Messaggi Urgenza Risolvi",
+        "tags": [
+          "messaggi"
         ]
       }
     },

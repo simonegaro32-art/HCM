@@ -63,6 +63,7 @@ export function unisci(prima: Pagina | null, nuova: Pagina): Pagina {
   if (!nuova.items.length) return prima;
   const [vecchi, recenti] = prima.items[0]!.sequence <= nuova.items[0]!.sequence ? [prima, nuova] : [nuova, prima];
   if (vecchi.items.at(-1)!.sequence + 1 < recenti.items[0]!.sequence) return recenti;
-  const tutti = new Map([...vecchi.items, ...recenti.items].map((m) => [m.sequence, m]));
+  // dello stesso messaggio vale la lettura più nuova: un'urgenza intanto può essere cambiata
+  const tutti = new Map([...prima.items, ...nuova.items].map((m) => [m.sequence, m]));
   return { items: [...tutti.values()].sort((a, b) => a.sequence - b.sequence), has_more: vecchi.has_more };
 }
