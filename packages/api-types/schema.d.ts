@@ -10784,7 +10784,7 @@ export interface components {
             /** Expected Count */
             expected_count?: number | null;
             /** Reason */
-            reason?: ("zero_denominator" | "insufficient_coverage" | "filter_not_supported") | null;
+            reason?: ("zero_denominator" | "insufficient_coverage" | "pending_outcome" | "filter_not_supported") | null;
             /**
              * Status
              * @enum {string}

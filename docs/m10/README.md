@@ -1,0 +1,29 @@
+# M10 — Reporting: record di milestone
+
+Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HANDOFF.md). DoR e ondate: [01_DoR_M10.md](01_DoR_M10.md).
+
+Questo file è l'**indice** di M10: evidenze, revisioni e residui stanno in `pacchetti/W-xxx.md`. Le decisioni restano in [`docs/DECISIONI.md`](../DECISIONI.md).
+
+| Campo | Valore |
+|---|---|
+| Milestone | M10 — Reporting (HCM-15 §M10, r.219-229; tabella r.590-605) |
+| Prerequisiti | G-M06, G-M07, G-M08 e G-M09 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
+| Avvio | 2027-01-01 |
+| Ondate | 6 |
+| Decisioni | Ondate = DEC-191; ondata 1 = DEC-192…194 |
+| Gate | G-M10: NOT_RUN, nell'ondata 6 |
+| Revisione baseline | 1.1 |
+
+## Pacchetti
+
+| Ondata | W | Stato implementazione | Stato verifica |
+|---|---|---|---|
+| 1 | W-REP-002 Indicatori sulle visite (record dell'ondata: [W-REP-002.md](pacchetti/W-REP-002.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata |
+| 1 | W-REP-001 Statistiche della Direzione | IMPLEMENTED per accesso, registro e pagina; personalizzazione nell'ondata 4 | come sopra, CA parziale |
+| 1 | W-REP-006 Più sedi | IMPLEMENTED per l'unione; confronti nell'ondata 4 | come sopra, CA parziale |
+| 1 | W-REP-008 Nessun obiettivo di prestazione | IMPLEMENTED | come sopra |
+| 1 | W-REP-009 Calcolo su richiesta | IMPLEMENTED per richiesta e limiti; lavori P4 e cache nell'ondata 5 | come sopra, CA parziale |
+| 2 | W-REP-003, W-REP-004 | NOT_STARTED | NOT_RUN |
+| 3 | W-REP-005 | NOT_STARTED | NOT_RUN |
+| 5 | W-REP-007 | NOT_STARTED | NOT_RUN |
+| 6 | W-HUB-013, UA-10, demo e guida | NOT_STARTED | NOT_RUN |

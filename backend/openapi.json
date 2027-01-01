@@ -15012,6 +15012,7 @@
                 "enum": [
                   "zero_denominator",
                   "insufficient_coverage",
+                  "pending_outcome",
                   "filter_not_supported"
                 ],
                 "type": "string"

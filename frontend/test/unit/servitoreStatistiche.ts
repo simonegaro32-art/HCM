@@ -11,7 +11,7 @@ const voce = (metric_key: string, group: S["RepDefinizione"]["group"], label: st
 });
 export const REGISTRO_STAT: S["RepRegistro"] = {
   version: "1.0.0", max_days: 366, sites: SEDI_STAT,
-  items: [voce("KPI-VIS-04", "esiti", "Visite completate"), voce("KPI-VIS-09", "esiti", "Completate fra quelle chiuse"), voce("KPI-VIS-13", "puntualita", "Ritardo medio all'inizio"), voce("KPI-VIS-20", "urgenze", "Urgenze richieste e completate"), voce("KPI-VIS-22", "continuita", "Stesso operatore della volta prima")],
+  items: [voce("KPI-VIS-04", "esiti", "Visite completate"), voce("KPI-VIS-09", "esiti", "Completate fra quelle chiuse"), voce("KPI-VIS-13", "puntualita", "Ritardo medio all'inizio"), voce("KPI-VIS-16", "durata", "Durata media"), voce("KPI-VIS-20", "urgenze", "Urgenze richieste e completate"), voce("KPI-VIS-22", "continuita", "Stesso operatore della volta prima")],
 };
 const misura = (metric_key: string, measure: S["RepMisura"]["measure"], unit: S["RepMisura"]["unit"], value: number | null, numerator: number | null, denominator: number | null, quality: S["RepQualita"]): S["RepMisura"] =>
   ({ metric_key, measure, unit, value, numerator, denominator, quality });
@@ -19,8 +19,9 @@ export const esitoStat = (sopra: Partial<Esito> = {}): Esito => ({
   period_start: "2026-12-01", period_end: "2027-01-01", period_state: "concluso", data_as_of: "2027-01-01T09:30:00Z", metric_version: "1.0.0", sites: SEDI_STAT, filters: {},
   results: [
     misura("KPI-VIS-04", "count", "visite", 1095, 1095, null, { status: "complete" }),
-    misura("KPI-VIS-09", "rate", "percento", 86.36363636, 95, 110, { status: "complete", valid_count: 110, expected_count: 110 }),
+    misura("KPI-VIS-09", "rate", "percento", 86.36363636, 95, 110, { status: "partial", reason: "pending_outcome", valid_count: 110, expected_count: 111 }),
     misura("KPI-VIS-13", "mean", "minuti", null, null, 0, { status: "not_applicable", reason: "zero_denominator", valid_count: 0, expected_count: 0 }),
+    misura("KPI-VIS-16", "mean", "minuti", 31.25, 125, 4, { status: "partial", reason: "pending_outcome", valid_count: 4, expected_count: 6 }),
     misura("KPI-VIS-20", "count", "prestazioni", null, null, null, { status: "not_applicable", reason: "filter_not_supported" }),
     misura("KPI-VIS-22", "rate", "percento", 75, 3, 4, { status: "partial", reason: "insufficient_coverage", valid_count: 4, expected_count: 6 }),
   ],

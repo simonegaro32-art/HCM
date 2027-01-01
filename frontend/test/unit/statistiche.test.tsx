@@ -68,9 +68,10 @@ test("numeri con il loro conto; un dato che manca è detto a parole, mai zero", 
   premi();
   await screen.findByRole("heading", { name: "Dal 01/12/2026 al 31/12/2026" });
   expect(riga(/^Visite completate/)).toContain("1.095");
-  expect(riga(/^Completate fra/)).toContain("86,4%95 su 110 visite chiuse");
+  expect(riga(/^Completate fra/)).toContain("86,4%95 su 110 visite chiuse. Dato parziale: 1 visita non ha ancora un esito");
   expect(riga(/^Ritardo medio/)).toContain("Non calcolabileNessuna visita cominciata nel periodo");
-  expect(riga(/^Urgenze richieste/)).toContain("Non calcolabileNon si calcola con il filtro sulla priorità");
+  expect(riga(/^Durata media/)).toContain("31,3 minMedia su 4 visite completate. Dato parziale: 2 visite non hanno ancora un esito");
+  expect(riga(/^Urgenze richieste/)).toContain("Non calcolabileRiguarda solo le urgenze: togli il filtro «Ordinaria»");
   expect(riga(/^Stesso operatore/)).toContain("75,0%3 su 4 visite confrontabili. Dato parziale: 2 non si possono confrontare");
   const motivi = within(screen.getByRole("table", { name: "Motivi" })).getAllByRole("row").slice(1).map((r) => r.textContent);
   expect(motivi).toEqual(["AnnullataLo chiede il paziente266,7%", "AnnullataSostituita da una modifica della ricorrenza133,3%", "Non eseguitaPaziente assente1100,0%"]);
@@ -102,13 +103,16 @@ test("errori: nessuna sede, periodo rovesciato, troppo lento, sede tolta, rete, 
   campo("Ultimo giorno (compreso)", "2020-01-01");
   premi();
   expect(screen.getByRole("alert").textContent).toMatch(/viene prima/);
+  campo("Ultimo giorno (compreso)", "20270-05-05"); // il campo accetta anni di sei cifre: la pagina resta in piedi
+  premi();
+  expect(screen.getByRole("alert").textContent).toMatch(/controlla l'anno/);
   expect(st.domande).toHaveLength(0);
   campo("Periodo", "mese_scorso");
   premi();
   await screen.findByText(/richiede troppo tempo/);
-  risposta = () => problema(404, "sede_non_disponibile");
+  risposta = () => problema(404, "risorsa_non_disponibile");
   premi();
-  await screen.findByText(/non è più fra le tue/);
+  await screen.findByText(/non è più disponibile/);
   risposta = () => { throw new TypeError("rete"); };
   premi();
   await screen.findByText(/connessione|rete|server/i);

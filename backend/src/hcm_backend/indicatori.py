@@ -25,9 +25,12 @@ Coorte = Literal["ingresso", "domanda", "appuntamento"]
 Gruppo = Literal["domanda", "esiti", "puntualita", "durata", "attesa", "urgenze", "continuita"]
 Filtro = Literal["service_id", "priority", "kind"]
 StatoQualita = Literal["complete", "partial", "unavailable", "not_applicable"]
-MotivoQualita = Literal["zero_denominator", "insufficient_coverage", "filter_not_supported"]
+MotivoQualita = Literal[
+    "zero_denominator", "insufficient_coverage", "pending_outcome", "filter_not_supported"
+]
 
 TUTTI: tuple[Filtro, ...] = ("service_id", "priority", "kind")
+# fra le sole ordinarie non ci sono urgenze; con il filtro «urgente» il numero resta quello
 SENZA_PRIORITA: tuple[Filtro, ...] = ("service_id", "kind")
 
 
@@ -77,7 +80,7 @@ class Voce:
 
 REGISTRO: dict[str, Voce] = {
     "KPI-VIS-01": Voce("domanda", "Richieste ricevute", "Richieste registrate nel periodo, bozze escluse. Una richiesta con più prestazioni vale uno. Una richiesta trasferita conta nella sede che l'ha ricevuta.", "ingresso"),
-    "KPI-VIS-02": Voce("domanda", "Prestazioni richieste", "Prestazioni da fare nel periodo, secondo la data richiesta. Comprende quelle ancora da pianificare e quelle poi annullate. Il recupero di una visita non eseguita non è una prestazione in più.", "domanda"),
+    "KPI-VIS-02": Voce("domanda", "Prestazioni richieste", "Prestazioni da fare nel periodo, secondo la data richiesta. Comprende quelle ancora da pianificare e quelle poi annullate. Il recupero di una visita non eseguita non è una prestazione in più. Se una ricorrenza viene terminata le date tolte restano contate; se viene modificata contano quelle nuove.", "domanda"),
     "KPI-VIS-11": Voce("domanda", "Prestazioni con una visita confermata", "Prestazioni richieste con almeno una visita confermata, diviso tutte le prestazioni richieste. Una visita annullata e non sostituita non conta.", "domanda", "planned"),
     "KPI-VIS-10": Voce("domanda", "Prestazioni completate", "Prestazioni richieste con almeno una visita completata, diviso tutte le prestazioni richieste, comprese quelle ancora aperte.", "domanda"),
     "KPI-VIS-03": Voce("esiti", "Visite confermate", "Visite con un appuntamento concordato nel periodo, qualunque sia stato l'esito.", "appuntamento", "planned"),
@@ -94,7 +97,7 @@ REGISTRO: dict[str, Voce] = {
     "KPI-VIS-16": Voce("durata", "Durata media", "Dall'inizio alla fine registrati, sulle visite completate.", "appuntamento"),
     "KPI-VIS-17": Voce("durata", "Differenza dalla durata concordata", "Durata vera meno durata concordata, in media sulle visite completate. Col segno meno sono durate meno del previsto.", "appuntamento"),
     "KPI-VIS-18": Voce("attesa", "Attesa dalla richiesta alla visita", "Dalla registrazione della richiesta all'inizio della visita completata. Per le prestazioni ricorrenti comprende l'attesa già prevista dal calendario: non è un ritardo.", "domanda"),
-    "KPI-VIS-20": Voce("urgenze", "Urgenze richieste e completate", "Prestazioni con priorità urgente da fare nel periodo, e quante hanno una visita completata. Non sono i messaggi urgenti.", "domanda", filtri=SENZA_PRIORITA),
+    "KPI-VIS-20": Voce("urgenze", "Urgenze richieste e completate", "Prestazioni da fare nel periodo che in quel giorno avevano priorità urgente, e quante hanno una visita completata. Non sono i messaggi urgenti.", "domanda", filtri=SENZA_PRIORITA),
     "KPI-VIS-21": Voce("urgenze", "Tempo di risposta alle urgenze", "Dalla registrazione della richiesta all'inizio della visita, sulle sole urgenze completate.", "domanda", filtri=SENZA_PRIORITA),
     "KPI-VIS-22": Voce("continuita", "Stesso operatore della volta prima", "Nelle prestazioni ricorrenti, visite completate dallo stesso operatore della visita completata precedente. Si confrontano solo le visite con un operatore: con più operatori non si sa con certezza chi ha fatto che cosa.", "appuntamento"),
 }  # fmt: skip
@@ -122,21 +125,20 @@ def conteggio(chiave: str, n: int, unita: Unita, misura: Misura = "count") -> Re
 
 
 def rapporto(
-    chiave: str, misura: Misura, unita: Unita, numeratore: float, denominatore: int, attesi: int | None = None
-) -> RepMisura:
+    chiave: str, misura: Misura, unita: Unita, numeratore: float, denominatore: int, attesi: int | None = None,
+    manca: MotivoQualita = "insufficient_coverage",
+) -> RepMisura:  # fmt: skip
     """`numeratore / denominatore` (per 100 se in percento). `attesi`: quanti fatti servivano, se non tutti si sono potuti usare."""
     attesi = denominatore if attesi is None else attesi
     if attesi == 0:
         q = RepQualita(status="not_applicable", reason="zero_denominator", valid_count=0, expected_count=0)
     elif denominatore == 0:
-        q = RepQualita(
-            status="unavailable", reason="insufficient_coverage", valid_count=0, expected_count=attesi
-        )
+        q = RepQualita(status="unavailable", reason=manca, valid_count=0, expected_count=attesi)
     else:
         parziale = denominatore < attesi
         q = RepQualita(
             status="partial" if parziale else "complete",
-            reason="insufficient_coverage" if parziale else None,
+            reason=manca if parziale else None,
             valid_count=denominatore,
             expected_count=attesi,
         )
@@ -162,7 +164,9 @@ def calcola(c: Mapping[str, int | float], filtri: frozenset[Filtro]) -> list[Rep
     n = {k: int(v) for k, v in c.items() if not k.startswith("s_")}
     minuti = {k: float(v) / 60 for k, v in c.items() if k.startswith("s_")}
     chiuse = n["completate"] + n["annullate"] + n["interrotte"] + n["non_eseguite"]
-    iniziate = n["iniziate"]
+    iniziate, aperte = n["iniziate"], n["visite"] - chiuse
+    # quante dovevano essere note: una visita senza esito puo ancora cominciare o finire; annullate e non eseguite no
+    attese, da_finire = iniziate + n["da_cominciare"], n["completate"] + aperte
     misure = [
         conteggio("KPI-VIS-01", n["richieste"], "richieste"),
         conteggio("KPI-VIS-02", n["domanda"], "prestazioni"),
@@ -173,16 +177,16 @@ def calcola(c: Mapping[str, int | float], filtri: frozenset[Filtro]) -> list[Rep
         conteggio("KPI-VIS-05", n["annullate"], "visite"),
         conteggio("KPI-VIS-06", n["interrotte"], "visite"),
         conteggio("KPI-VIS-07", n["non_eseguite"], "visite"),
-        conteggio("KPI-VIS-08", n["visite"] - chiuse, "visite"),
-        rapporto("KPI-VIS-09", "rate", "percento", n["completate"], chiuse),
-        rapporto("KPI-VIS-12", "rate", "percento", iniziate - n["in_ritardo"], iniziate),
-        rapporto("KPI-VIS-13", "mean", "minuti", minuti["s_ritardo"], iniziate),
+        conteggio("KPI-VIS-08", aperte, "visite"),
+        rapporto("KPI-VIS-09", "rate", "percento", n["completate"], chiuse, n["visite"], "pending_outcome"),
+        rapporto("KPI-VIS-12", "rate", "percento", iniziate - n["in_ritardo"], iniziate, attese, "pending_outcome"),
+        rapporto("KPI-VIS-13", "mean", "minuti", minuti["s_ritardo"], iniziate, attese, "pending_outcome"),
         conteggio("KPI-VIS-14", n["in_ritardo"], "visite"),
-        rapporto("KPI-VIS-14", "rate", "percento", n["in_ritardo"], iniziate),
+        rapporto("KPI-VIS-14", "rate", "percento", n["in_ritardo"], iniziate, attese, "pending_outcome"),
         conteggio("KPI-VIS-15", n["in_anticipo"], "visite"),
-        rapporto("KPI-VIS-15", "mean", "minuti", minuti["s_anticipo"], iniziate),
-        rapporto("KPI-VIS-16", "mean", "minuti", minuti["s_durata"], n["completate"]),
-        rapporto("KPI-VIS-17", "mean", "minuti", minuti["s_durata"] - minuti["s_concordata"], n["completate"]),
+        rapporto("KPI-VIS-15", "mean", "minuti", minuti["s_anticipo"], iniziate, attese, "pending_outcome"),
+        rapporto("KPI-VIS-16", "mean", "minuti", minuti["s_durata"], n["completate"], da_finire, "pending_outcome"),
+        rapporto("KPI-VIS-17", "mean", "minuti", minuti["s_durata"] - minuti["s_concordata"], n["completate"], da_finire, "pending_outcome"),
         rapporto("KPI-VIS-18", "mean", "ore", minuti["s_attesa"] / 60, n["soddisfatte"]),
         conteggio("KPI-VIS-20", n["urgenti"], "prestazioni"),
         conteggio("KPI-VIS-20", n["urgenti_soddisfatte"], "prestazioni", "satisfied"),

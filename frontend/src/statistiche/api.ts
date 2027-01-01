@@ -26,7 +26,8 @@ export const PERIODI: { valore: Periodo; testo: string }[] = [
 ];
 const giorno = (d: Date) => d.toISOString().slice(0, 10);
 const utc = (iso: string) => new Date(`${iso}T00:00:00Z`);
-export const piuGiorni = (iso: string, n: number) => giorno(new Date(utc(iso).getTime() + n * 86_400_000));
+/** Una data che non si legge (il campo accetta anni di sei cifre) resta com'è: la ferma `controllaDate`. */
+export const piuGiorni = (iso: string, n: number) => { const t = utc(iso).getTime() + n * 86_400_000; return Number.isNaN(t) ? iso : giorno(new Date(t)); };
 const primoDelMese = (iso: string, mesi: number) => { const d = utc(iso); return giorno(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + mesi, 1))); };
 /** Oggi nel calendario della sede, non in quello del computer. */
 export const oggiIn = (fuso: string, adesso = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: fuso, year: "numeric", month: "2-digit", day: "2-digit" }).format(adesso);
@@ -39,6 +40,7 @@ export function giorniDi(p: Exclude<Periodo, "date">, oggi: string): { da: strin
 }
 export function controllaDate(da: string, a: string, massimo: number): string | undefined {
   if (!da || !a) return "Errore: scegli il primo e l'ultimo giorno.";
+  if (![da, a].every((g) => /^2[01]\d\d-/.test(g))) return "Errore: controlla l'anno delle date.";
   if (a < da) return "Errore: l'ultimo giorno viene prima del primo.";
   if ((utc(a).getTime() - utc(da).getTime()) / 86_400_000 + 1 > massimo) return `Errore: il periodo può durare al massimo ${massimo} giorni.`;
   return undefined;
@@ -70,12 +72,15 @@ export function suCheCosa(m: Misura): string {
   const q = m.quality;
   const [una, tante] = BASE[m.metric_key] ?? ["visita cominciata", "visite cominciate"];
   const fatti = (x: number) => `${n(x)} ${x === 1 ? una : tante}`;
-  if (q.reason === "filter_not_supported") return "Non si calcola con il filtro sulla priorità";
+  if (q.reason === "filter_not_supported") return "Riguarda solo le urgenze: togli il filtro «Ordinaria»";
   if (q.reason === "zero_denominator") return `Nessuna ${una} nel periodo`;
+  const mancano = (q.expected_count ?? 0) - (q.valid_count ?? 0);
+  const resta = q.reason === "pending_outcome" ? `${n(mancano)} ${mancano === 1 ? "visita non ha" : "visite non hanno"} ancora un esito` : `${n(mancano)} non si possono confrontare`;
+  if (q.status === "unavailable" && q.reason === "pending_outcome") return `Dati insufficienti: ${resta}`;
   if (q.status === "unavailable") return `Dati insufficienti: nessuna delle ${n(q.expected_count ?? 0)} visite si può confrontare`;
   if (m.denominator === null || m.numerator === null) return "";
   const base = m.unit === "percento" ? `${n(m.numerator)} su ${fatti(m.denominator)}` : `Media su ${fatti(m.denominator)}`;
-  return q.status === "partial" ? `${base}. Dato parziale: ${n((q.expected_count ?? 0) - m.denominator)} non si possono confrontare` : base;
+  return q.status === "partial" ? `${base}. Dato parziale: ${resta}` : base;
 }
 
 export const ESITI: Record<NonNullable<EsitoStatistiche["reasons"]>[number]["outcome"], string> = { annullata: "Annullata", interrotta: "Interrotta", non_eseguita: "Non eseguita" };
@@ -87,8 +92,9 @@ export const STATO_PERIODO: Record<EsitoStatistiche["period_state"], string | un
 
 export function testoErroreStatistiche(p: Problema): string {
   if (p.code === "statistiche_troppo_lente") return "Errore: il calcolo richiede troppo tempo. Scegli un periodo più breve o meno sedi.";
+  if (p.code === "statistiche_occupate") return "Errore: un'altra statistica è in corso. Riprova tra poco.";
   if (p.stato === 403) return "Errore: le statistiche le vede solo la Direzione.";
-  if (p.stato === 404) return "Errore: una delle sedi scelte non è più fra le tue. Ricarica la pagina.";
+  if (p.stato === 404) return "Errore: una delle sedi o la prestazione scelta non è più disponibile. Ricarica la pagina.";
   if (p.stato === 422) return "Errore: periodo o filtri non validi. Controllali e riprova.";
   return "Errore: il calcolo non è riuscito. Riprova tra poco.";
 }

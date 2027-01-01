@@ -31,6 +31,9 @@ class Fatto:
     ricevuta: datetime | None = None
     annullata: str | None = None  # `singola`, `termine` o `modifica`, senza visita
     servizio: uuid.UUID | None = None
+    cambi: list[datetime] = field(
+        default_factory=list
+    )  # quando la priorita e cambiata; `priorita` e quella di adesso
 
 
 @dataclass
@@ -79,6 +82,8 @@ def semina(owner_dsn: str, m: Any, fatti: list[Fatto]) -> None:
                     "service_request", site_id=s, patient_id=m.paz, priority=f.priorita, intake_at=ricevuta,
                     state="da_pianificare", created_by=m.d,
                 )  # fmt: skip
+                for quando in f.cambi:
+                    metti("request_event", request_id=rich, site_id=s, action="priorita_modificata", actor_account_id=m.d, created_at=quando)  # fmt: skip
                 riga = metti(
                     "request_line", request_id=rich, line_no=1, kind="singola" if f.linea is None else "ricorrente",
                     requested_date=f.giorno if f.linea is None else None, service_id=f.servizio or m.svc, service_revision_id=m.rev,

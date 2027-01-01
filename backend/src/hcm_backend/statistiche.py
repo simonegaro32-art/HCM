@@ -1,7 +1,7 @@
 """Statistiche della Direzione sulle visite (W-REP-001, W-REP-002, W-REP-006, W-REP-008, W-REP-009; REQ-REP-001/002/006/008/009;
 HCM-04 PER-057; HCM-08 API-015 `T/reporting/metrics`, `T/reporting/queries`; HCM-11 §2, §4, §5, §9; DEC-191...194; DoR M10 §4).
 
-- Solo la Direzione, mai delegabile: A, O, deleghe ed eccezioni ricevono 403 registrato PRIMA di validare il corpo.
+- Solo la Direzione, mai delegabile: A, O, deleghe ed eccezioni ricevono 403 registrato PRIMA di validare il corpo (un JSON illeggibile si ferma prima ancora: 422, niente esce).
 - Sedi: una, alcune o tutte quelle del proprio mandato; una sede fuori mandato, di un'altra azienda o inesistente e la stessa 404.
 - Periodo [inizio, fine) nel calendario di ogni sede: i giorni del cambio dell'ora durano 23 o 25 ore.
 - Una sola istruzione SQL di lettura: tutti i numeri della risposta vedono gli stessi fatti. Si legge a richiesta: niente si
@@ -9,7 +9,9 @@ HCM-04 PER-057; HCM-08 API-015 `T/reporting/metrics`, `T/reporting/queries`; HCM
 - Coorti (STAT-003): richieste per data di ingresso e sede che le ha ricevute; prestazioni per data richiesta; visite per orario
   concordato. Il recupero di una visita non eseguita resta la stessa prestazione (§4).
 - Nessun nome, nessun id di persona o di visita nella risposta; nessuna dimensione per operatore.
-- Freno (STAT-023): poche letture insieme per processo, prese prima della connessione, e un tempo massimo per lettura.
+- Priorita: quella che la richiesta aveva alla fine del giorno che conta (ingresso o data richiesta). Cambiarla dopo non riscrive il passato.
+- Freno (STAT-023): una lettura alla volta per azienda e poche per processo, prese prima della connessione; attesa e lettura hanno
+  un tempo massimo, poi un 503 che lo dice.
 """
 
 # ruff: noqa: E501 (SQL)
@@ -17,6 +19,8 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, time
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
@@ -24,6 +28,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as AttesaConnessione
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from hcm_backend import account, audit, contesto, identita, indicatori, permessi
@@ -32,12 +37,15 @@ from hcm_backend.realtime import Sessione
 CH_STATISTICHE = "statistiche.consultare"  # PER-057
 A_CONSULTA = "statistiche.consulta"
 M_SEDE = "sede_non_disponibile"
+M_PRESTAZIONE = "prestazione_non_disponibile"
 M_LENTA = "statistiche_troppo_lente"
+M_OCCUPATE = "statistiche_occupate"
 # VALORI PROVVISORI (TBD-STAT-08)
 GIORNI_MASSIMI = 366
 SEDI_MASSIME = 200
 INSIEME = 2
 TEMPO_MASSIMO_MS = 15_000
+ATTESA_MASSIMA_S = 5.0
 _ANNULLATA_PER_TEMPO = "57014"
 
 Giorno = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2200, 1, 1))]
@@ -46,6 +54,11 @@ Giorno = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2200, 1, 1))]
 class LetturaTroppoLenta(account.ErroreAccount):
     status = 503
     voce = (M_LENTA, "La statistica richiede troppo tempo: scegliere un periodo piu breve o meno sedi")
+
+
+class LettureInCoda(account.ErroreAccount):
+    status = 503
+    voce = (M_OCCUPATE, "Altre statistiche sono in corso: riprovare tra poco")
 
 
 class RepFiltri(BaseModel):
@@ -106,15 +119,30 @@ _SEDI = text("SELECT id, name, timezone FROM site WHERE tenant_id = :t AND id = 
 # solo per questa transazione; la compilazione JIT qui costa piu della lettura
 _TEMPO = text("SELECT set_config('statement_timeout', :ms, true), set_config('jit', 'off', true)")
 
-# Filtri facoltativi, uguali per tutte le coorti
-_FILTRI = (
-    "(CAST(:prestazione AS uuid) IS NULL OR l.service_id = :prestazione) "
-    "AND (CAST(:tipo AS text) IS NULL OR l.kind = :tipo) AND (CAST(:priorita AS text) IS NULL OR r.priority = :priorita)"
-)
+_PRESTAZIONE = text("SELECT 1 FROM service_catalog WHERE tenant_id = :t AND id = :i")
+
+
+def _priorita(giorno: str) -> str:
+    """La priorita che la richiesta `r` aveva alla fine di `giorno` (data locale della sede `x`). Ne esistono due e ogni evento e un
+    cambio vero: un numero dispari di cambi dopo quel momento vuol dire l'altra."""
+    return f"""(SELECT CASE WHEN count(*) % 2 = 0 THEN r.priority WHEN r.priority = 'urgente' THEN 'ordinaria' ELSE 'urgente' END
+        FROM request_event e WHERE e.tenant_id = r.tenant_id AND e.request_id = r.id AND e.action = 'priorita_modificata'
+          AND e.created_at >= CAST({giorno} + 1 AS timestamp) AT TIME ZONE x.fuso)"""  # noqa: S608
+
+
+def _filtri(giorno: str) -> str:
+    """Filtri facoltativi, uguali per tutte le coorti."""
+    return (
+        "(CAST(:prestazione AS uuid) IS NULL OR l.service_id = :prestazione) AND (CAST(:tipo AS text) IS NULL OR l.kind = :tipo) "
+        f"AND (CAST(:priorita AS text) IS NULL OR {_priorita(giorno)} = :priorita)"
+    )
+
+
+_RICEVUTA = "CAST(r.intake_at AT TIME ZONE x.fuso AS date)"
 _CONTA = text(
     f"""
 WITH RECURSIVE ambito AS (
-    SELECT * FROM unnest(CAST(:sedi AS uuid[]), CAST(:da AS timestamptz[]), CAST(:a AS timestamptz[])) AS x(site_id, da, a)
+    SELECT * FROM unnest(CAST(:sedi AS uuid[]), CAST(:da AS timestamptz[]), CAST(:a AS timestamptz[]), CAST(:fusi AS text[])) AS x(site_id, da, a, fuso)
 ),
 -- KPI-VIS-01: la sede e quella che ha ricevuto la richiesta, anche se poi l'ha trasferita
 ricevute AS (
@@ -122,15 +150,15 @@ ricevute AS (
     JOIN ambito x ON x.site_id = COALESCE((SELECT t.from_site_id FROM request_transfer t
         WHERE t.tenant_id = r.tenant_id AND t.request_id = r.id ORDER BY t.transferred_at, t.id LIMIT 1), r.site_id)
     WHERE r.tenant_id = :t AND r.state <> 'bozza' AND r.intake_at >= x.da AND r.intake_at < x.a
-      AND EXISTS (SELECT 1 FROM request_line l WHERE l.tenant_id = r.tenant_id AND l.request_id = r.id AND {_FILTRI})
+      AND EXISTS (SELECT 1 FROM request_line l WHERE l.tenant_id = r.tenant_id AND l.request_id = r.id AND {_filtri(_RICEVUTA)})
 ),
--- O(P): una prestazione sostituita da una modifica della ricorrenza non e mai stata dovuta (duplicazione tecnica)
+-- O(P): una prestazione sostituita da una modifica della ricorrenza non si conta piu: al suo posto c'e la ricorrenza nuova (DEC-192)
 dovute AS (
-    SELECT o.id, r.priority, r.intake_at FROM occurrence o
+    SELECT o.id, {_priorita("o.intended_date")} AS priority, r.intake_at FROM occurrence o
     JOIN ambito x ON x.site_id = o.site_id
     JOIN service_request r ON r.tenant_id = o.tenant_id AND r.id = o.request_id
     JOIN request_line l ON l.tenant_id = o.tenant_id AND l.id = o.request_line_id
-    WHERE o.tenant_id = :t AND o.recovers_visit_id IS NULL AND o.intended_date >= :g0 AND o.intended_date < :g1 AND {_FILTRI}
+    WHERE o.tenant_id = :t AND o.recovers_visit_id IS NULL AND o.intended_date >= :g0 AND o.intended_date < :g1 AND {_filtri("o.intended_date")}
       AND NOT EXISTS (SELECT 1 FROM occurrence_cancellation c WHERE c.tenant_id = o.tenant_id AND c.occurrence_id = o.id AND c.scope = 'modifica')
 ),
 -- la prestazione e i suoi recuperi, anche il recupero di un recupero
@@ -158,24 +186,25 @@ domanda AS (
 ),
 -- V(P): per l'orario concordato valido alla chiusura (dopo l'inizio o l'annullamento non cambia piu)
 visite AS (
-    SELECT v.id, o.request_line_id, l.kind, g.agreed_start, g.duration_s, x.started_at, x.ended_at,
+    SELECT v.id, o.request_line_id, l.kind, g.agreed_start, g.duration_s, e.started_at, e.ended_at,
         CASE WHEN v.lifecycle_state = 'annullata' THEN 'annullata'
-             WHEN x.state IN ('completata', 'interrotta', 'non_eseguita') THEN x.state ELSE 'aperta' END AS esito,
-        COALESCE(x.reason_code, c.reason_code) AS motivo
+             WHEN e.state IN ('completata', 'interrotta', 'non_eseguita') THEN e.state ELSE 'aperta' END AS esito,
+        COALESCE(e.reason_code, c.reason_code) AS motivo
     FROM visit v
-    JOIN ambito a ON a.site_id = v.site_id
+    JOIN ambito x ON x.site_id = v.site_id
     JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.visit_id = v.id AND g.id = v.current_agreement_id
     JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id
     JOIN service_request r ON r.tenant_id = o.tenant_id AND r.id = o.request_id
     JOIN request_line l ON l.tenant_id = o.tenant_id AND l.id = o.request_line_id
-    LEFT JOIN visit_execution x ON x.tenant_id = v.tenant_id AND x.visit_id = v.id AND x.active
+    LEFT JOIN visit_execution e ON e.tenant_id = v.tenant_id AND e.visit_id = v.id AND e.active
     LEFT JOIN occurrence_cancellation c ON c.tenant_id = v.tenant_id AND c.visit_id = v.id
-    WHERE v.tenant_id = :t AND g.agreed_start >= a.da AND g.agreed_start < a.a AND {_FILTRI}
+    WHERE v.tenant_id = :t AND g.agreed_start >= x.da AND g.agreed_start < x.a AND {_filtri("o.intended_date")}
 ),
 appuntamenti AS (
     SELECT count(*) AS visite, count(*) FILTER (WHERE esito = 'completata') AS completate,
         count(*) FILTER (WHERE esito = 'annullata') AS annullate, count(*) FILTER (WHERE esito = 'interrotta') AS interrotte,
         count(*) FILTER (WHERE esito = 'non_eseguita') AS non_eseguite, count(started_at) AS iniziate,
+        count(*) FILTER (WHERE esito = 'aperta' AND started_at IS NULL) AS da_cominciare,
         count(*) FILTER (WHERE started_at > agreed_start) AS in_ritardo, count(*) FILTER (WHERE started_at < agreed_start) AS in_anticipo,
         COALESCE(sum(extract(epoch FROM started_at - agreed_start)) FILTER (WHERE started_at > agreed_start), 0) AS s_ritardo,
         COALESCE(sum(extract(epoch FROM agreed_start - started_at)) FILTER (WHERE started_at < agreed_start), 0) AS s_anticipo,
@@ -227,12 +256,32 @@ def confini(giorno: date, fuso: str) -> datetime:
 
 
 class ServizioStatistiche:
+    tempo_massimo_ms, attesa_massima_s = TEMPO_MASSIMO_MS, ATTESA_MASSIMA_S
+
     def __init__(
         self, engine: AsyncEngine, registro: audit.RegistroAudit, orologio: account.Orologio
     ) -> None:
         self.engine, self.registro, self.orologio = engine, registro, orologio
         self._insieme = asyncio.Semaphore(INSIEME)
-        self.tempo_massimo_ms = TEMPO_MASSIMO_MS
+        self._per_azienda: dict[uuid.UUID, asyncio.Lock] = {}
+
+    @asynccontextmanager
+    async def _posto(self, tenant: uuid.UUID) -> AsyncIterator[None]:
+        """Un posto per leggere. Prima quello dell'azienda: chi ne chiede tante non toglie il posto alle altre."""
+        azienda = self._per_azienda.setdefault(tenant, asyncio.Lock())
+        presi: list[asyncio.Lock | asyncio.Semaphore] = []
+        try:
+            try:
+                async with asyncio.timeout(self.attesa_massima_s):
+                    for freno in (azienda, self._insieme):
+                        await freno.acquire()
+                        presi.append(freno)
+            except TimeoutError as exc:
+                raise LettureInCoda(M_OCCUPATE) from exc
+            yield
+        finally:
+            for freno in presi:
+                freno.release()
 
     async def _direzione(
         self, conn: AsyncConnection, sessione: Sessione
@@ -273,17 +322,20 @@ class ServizioStatistiche:
     async def interroga(self, sessione: Sessione, domanda: RepDomanda) -> RepEsito:
         try:
             async with (
-                self._insieme,
+                self._posto(sessione.tenant_id),
                 account.registra_negazioni(self.registro, sessione, A_CONSULTA, "azienda"),
                 contesto.transazione_async(self.engine, sessione) as conn,
             ):
                 return await self._interroga(conn, sessione, domanda)
+        except AttesaConnessione as exc:  # nessuna connessione libera: non e un errore del calcolo
+            raise LettureInCoda(M_OCCUPATE) from exc
         except DBAPIError as exc:
             if getattr(exc.orig, "sqlstate", None) == _ANNULLATA_PER_TEMPO:
                 raise LetturaTroppoLenta(M_LENTA) from exc
             raise
 
     async def _interroga(self, conn: AsyncConnection, sessione: Sessione, domanda: RepDomanda) -> RepEsito:
+        await conn.execute(_TEMPO, {"ms": str(self.tempo_massimo_ms)})
         attore, mandato = await self._direzione(conn, sessione)
         da, a, f = domanda.period_start, domanda.period_end, domanda.filters
         if not da < a:
@@ -297,21 +349,25 @@ class ServizioStatistiche:
         if not scelte <= mandato:
             raise account.NonTrovato(M_SEDE, None, None, CH_STATISTICHE)
         sedi = (await conn.execute(_SEDI, {"t": attore.tenant_id, "sedi": sorted(scelte)})).all()
+        if f.service_id is not None:
+            cerca = {"t": attore.tenant_id, "i": f.service_id}
+            if (await conn.execute(_PRESTAZIONE, cerca)).first() is None:
+                raise account.NonTrovato(M_PRESTAZIONE, None, None, CH_STATISTICHE)
         ora = self.orologio()
         inizi = [confini(da, r[2]) for r in sedi]
         fini = [confini(a, r[2]) for r in sedi]
-        await conn.execute(_TEMPO, {"ms": str(self.tempo_massimo_ms)})
         r = (
             await conn.execute(
                 _CONTA,
                 {
-                    "t": attore.tenant_id, "sedi": [s[0] for s in sedi], "da": inizi, "a": fini, "g0": da, "g1": a,
+                    "t": attore.tenant_id, "sedi": [s[0] for s in sedi], "da": inizi, "a": fini, "fusi": [s[2] for s in sedi], "g0": da, "g1": a,
                     "prestazione": f.service_id, "tipo": f.kind, "priorita": f.priority,
                 },
             )
         ).one()._mapping  # fmt: skip
+        # «urgente» non toglie niente agli indicatori sulle urgenze: solo «ordinaria» li rende senza senso
         attivi: frozenset[indicatori.Filtro] = frozenset(
-            k for k in indicatori.TUTTI if getattr(f, k) is not None
+            k for k in indicatori.TUTTI if getattr(f, k) not in (None, "urgente")
         )
         conti: dict[str, Any] = {k: v for k, v in r.items() if k != "motivi"}
         return RepEsito(

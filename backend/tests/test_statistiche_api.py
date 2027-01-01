@@ -4,15 +4,19 @@ CA-REP-008-01; TV-REP-*; HCM-11 §13 E-01, E-02, E-06 e §14 ST-T01...08, 23...2
 # ruff: noqa: E501, F811 (righe lunghe nei test; fixture importate)
 from __future__ import annotations
 
+import asyncio
 import random
+import threading
 import uuid
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
 import psycopg
 import pytest
+from sqlalchemy import text
 
 from hcm_backend import indicatori, statistiche
 from tests.account_ambiente import Azienda, azienda_nuova
@@ -91,6 +95,17 @@ def test_e02_ritardi_anticipi_e_visite_mai_cominciate(amb: Amb, m: SimpleNamespa
     # ST-T06: l'interrotta non entra nella durata; 30, 40 e 20 minuti contro 30 concordati
     assert n["VIS-16"] == pytest.approx(30) and n["VIS-17"] == pytest.approx(0)
     assert n["VIS-08"] == 2
+    # confermata e arrivata possono ancora cominciare: il dato e parziale e lo dice; la non eseguita no
+    assert all(
+        (n["q"][k]["valid_count"], n["q"][k]["expected_count"]) == (4, 6)
+        for k in ("VIS-12", "VIS-13", "VIS-14 rate")
+    )
+    assert n["q"]["VIS-16"] == {
+        "status": "partial",
+        "reason": "pending_outcome",
+        "valid_count": 3,
+        "expected_count": 5,
+    }
 
 
 def test_e06_continuita_solo_dove_si_sa_chi_ha_eseguito(amb: Amb, m: SimpleNamespace) -> None:
@@ -338,7 +353,7 @@ def test_richiesta_trasferita_conta_dove_e_arrivata_la_prestazione_dove_si_fa(
 
 
 def test_filtri_per_prestazione_e_tipo(amb: Amb, m: SimpleNamespace) -> None:
-    altra = uuid.uuid4()
+    altra = mondo(amb, m.az, giorni=()).svc
     semina(amb.owner, m, [
         Fatto(G, [T("completata")], linea=1), Fatto(G, [T("annullata")]), Fatto(G, [T("completata")], servizio=altra),
     ])  # fmt: skip
@@ -347,6 +362,38 @@ def test_filtri_per_prestazione_e_tipo(amb: Amb, m: SimpleNamespace) -> None:
     assert numeri(amb, m, filters={"service_id": str(m.svc), "kind": "singola"})["VIS-09"] == 0
     r = chiedi(amb, m.az, m.h, metrics=["KPI-VIS-04"]).json()
     assert [x["metric_key"] for x in r["results"]] == ["KPI-VIS-04"] and r["reasons"] is None
+
+
+def test_prestazione_inesistente_o_altrui_non_diventa_uno_zero(amb: Amb, m: SimpleNamespace) -> None:
+    altrui = mondo(amb, azienda_nuova(amb.owner), giorni=()).svc
+    risposte = [chiedi(amb, m.az, m.h, filters={"service_id": str(x)}) for x in (altrui, uuid.uuid4())]
+    assert [(r.status_code, r.json()["code"]) for r in risposte] == [(404, "risorsa_non_disponibile")] * 2
+
+
+def test_kpi_vis_20_la_priorita_cambiata_dopo_non_riscrive_il_passato(amb: Amb, m: SimpleNamespace) -> None:
+    prima, sera, dopo = istante(G, -5), istante(G, 23.9), istante(G, 24)
+    semina(amb.owner, m, [
+        Fatto(G, [T("completata")], priorita="ordinaria", cambi=[dopo]),  # era urgente, tolta a cose fatte
+        Fatto(G, [T("completata")], priorita="ordinaria", cambi=[dopo, dopo + timedelta(days=9)]),  # mai urgente quel giorno
+        Fatto(G, priorita="urgente", cambi=[prima]), Fatto(G, priorita="urgente", cambi=[sera]),  # urgente gia quel giorno
+        Fatto(G, priorita="urgente", cambi=[dopo]),  # resa urgente il giorno dopo
+    ])  # fmt: skip
+    n = numeri(amb, m)
+    assert (n["VIS-20"], n["VIS-20 satisfied"], n["VIS-02"]) == (3, 1, 5)
+    urgenti = numeri(amb, m, filters={"priority": "urgente"})
+    assert (urgenti["VIS-20"], urgenti["VIS-02"], urgenti["VIS-04"]) == (3, 3, 1)
+    assert urgenti["VIS-21"] == n["VIS-21"] is not None
+    altre = numeri(amb, m, filters={"priority": "ordinaria"})
+    assert (altre["VIS-20"], altre["VIS-21"], altre["VIS-02"]) == (None, None, 2)
+    assert altre["q"]["VIS-20"]["reason"] == "filter_not_supported"
+
+
+def test_kpi_vis_09_dice_quante_visite_non_hanno_un_esito(amb: Amb, m: SimpleNamespace) -> None:
+    semina(amb.owner, m, [Fatto(G, [T("completata")])] + [Fatto(G, [T("confermata")]) for _ in range(3)])
+    n = numeri(amb, m)
+    assert n["VIS-09"] == 100 and n["q"]["VIS-09"] == {
+        "status": "partial", "reason": "pending_outcome", "valid_count": 1, "expected_count": 4,
+    }  # fmt: skip
 
 
 # --- accesso ---
@@ -382,6 +429,8 @@ def test_sedi_solo_del_mandato_e_mai_un_altra_azienda(amb: Amb, m: SimpleNamespa
     ]
     assert {r.status_code for r in risposte} == {404}
     assert len({r.json()["code"] for r in risposte}) == 1, "non si distingue il motivo"
+    negate = [e[:3] for e in amb.eventi(m.az, "statistiche")]
+    assert negate == [("statistiche.consulta", "negato", statistiche.M_SEDE)] * 3
     _, estranea = amb.utente(altra, D, [altra.s1])
     assert chiedi(amb, m.az, estranea).status_code == 404
     assert numeri(amb, SimpleNamespace(az=altra, h=estranea))["VIS-04"] == 0
@@ -427,21 +476,58 @@ def test_registro_e_risposta_parlano_degli_stessi_indicatori(amb: Amb, m: Simple
 def test_una_lettura_troppo_lenta_si_ferma_e_lo_dice(
     amb: Amb, m: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from sqlalchemy import text
-
-    monkeypatch.setattr(statistiche.ServizioStatistiche, "_interroga", _lenta(text("SELECT pg_sleep(5)")))
+    monkeypatch.setattr(statistiche.ServizioStatistiche, "tempo_massimo_ms", 1)
     r = chiedi(amb, m.az, m.h)
     assert r.status_code == 503 and r.json()["code"] == statistiche.M_LENTA
     monkeypatch.undo()
     assert chiedi(amb, m.az, m.h).status_code == 200, (
         "la connessione torna buona, senza il limite di tempo addosso"
     )
-    assert amb.client.get(amb.t(m.az, "services"), headers=m.h).status_code == 200
 
 
-def _lenta(dormi: Any) -> Any:
-    async def corpo(self: Any, conn: Any, sessione: Any, domanda: Any) -> Any:
-        await conn.execute(statistiche._TEMPO, {"ms": "100"})
-        await conn.execute(dormi)
+def test_ca_rep_009_mentre_si_calcola_le_urgenze_passano_e_la_coda_ha_un_limite(
+    amb: Amb, m: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.richieste_ambiente import corpo, riga
 
-    return corpo
+    dentro = threading.Event()
+    vera = statistiche.ServizioStatistiche._interroga
+
+    async def lenta(self: Any, conn: Any, sessione: Any, domanda: Any) -> Any:
+        dentro.set()
+        await conn.execute(text("SELECT pg_sleep(3)"))
+        return await vera(self, conn, sessione, domanda)
+
+    monkeypatch.setattr(statistiche.ServizioStatistiche, "_interroga", lenta)
+    monkeypatch.setattr(statistiche.ServizioStatistiche, "attesa_massima_s", 0.2)
+    with ThreadPoolExecutor(1) as fuori:
+        prima = fuori.submit(chiedi, amb, m.az, m.h)
+        assert dentro.wait(10)
+        seconda = chiedi(amb, m.az, m.h)
+        assert (seconda.status_code, seconda.json()["code"]) == (503, statistiche.M_OCCUPATE)
+        nuova = corpo(m.paz, riga(m.svc, requested_date="2030-06-03"), priority="urgente")
+        h = {**m.h, "Idempotency-Key": str(uuid.uuid4())}
+        assert amb.client.post(amb.s(m.az, m.sede, "requests"), headers=h, json=nuova).status_code == 201
+        assert not prima.done(), "l'urgenza non ha aspettato la statistica"
+        assert prima.result(20).status_code == 200
+
+
+def test_un_posto_per_azienda_e_due_in_tutto() -> None:
+    async def prova() -> None:
+        servizio = statistiche.ServizioStatistiche(None, None, None)  # type: ignore[arg-type]
+        servizio.attesa_massima_s = 0.02
+        a, b, c = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        async with servizio._posto(a):
+            with pytest.raises(statistiche.LettureInCoda):
+                async with servizio._posto(a):
+                    pass
+            async with servizio._posto(b):  # un'altra azienda passa
+                with pytest.raises(statistiche.LettureInCoda):
+                    async with servizio._posto(c):
+                        pass
+            async with servizio._posto(c):  # chi ha rinunciato non ha lasciato posti presi
+                pass
+        async with servizio._posto(a):
+            pass
+
+    asyncio.run(prova())
