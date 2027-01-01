@@ -9191,7 +9191,7 @@
         "type": "object"
       },
       "MesConversazione": {
-        "description": "`can_write` falso: account chiuso, l'operatore non lavora piu qui, o non puo leggere questi messaggi. `operator_here` falso: adesso lavora in\nun'altra sede e legge quando torna. `on_shift` falso: adesso l'app non lo avvisa, lo trova al prossimo turno (DEC-189).",
+        "description": "`can_write` falso: account chiuso, l'operatore non lavora piu qui, o non puo leggere questi messaggi. `operator_here` falso: adesso lavora in\nun'altra sede e legge quando torna. `on_shift` falso: adesso l'app non lo avvisa, lo trova al\nprossimo turno (DEC-189); assente se lavora altrove o non puo ricevere.",
         "properties": {
           "can_write": {
             "title": "Can Write",
@@ -9218,8 +9218,15 @@
             "type": "integer"
           },
           "on_shift": {
-            "title": "On Shift",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Shift"
           },
           "operator_here": {
             "title": "Operator Here",
@@ -9732,8 +9739,15 @@
         "description": "`reads_site`, `reads_direct`: se puo leggere il canale della sede e i messaggi individuali. `operator_here` falso: adesso\nlavora in un'altra sede e legge quando torna. `on_shift`: come in `MesConversazione`.",
         "properties": {
           "on_shift": {
-            "title": "On Shift",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Shift"
           },
           "operator_here": {
             "title": "Operator Here",

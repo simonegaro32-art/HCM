@@ -7,7 +7,7 @@ import { ora } from "../agenda/date-pura";
 import { arrivato, perQuando, testoArgomento, testoBanda, testoGravita, testoNovita, titoloAvviso, type Avviso } from "../avvisi/avvisi-pura";
 import { annunciNuovi, arrivatePrima, avvisiVisti, chatDaLeggere } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
-import { inTurno } from "../profilo/profilo-pura";
+import { turnoAdesso } from "../profilo/profilo-pura";
 import type { Rotte } from "../rotte";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
 import { Pulsante } from "./Accesso";
@@ -31,7 +31,7 @@ export function BandaAvvisi({ apri }: { apri: () => void }) {
   const { lavoro, s } = useLavoro();
   useAdesso();
   if (s.avvisi === null || lavoro.visibilita() !== "tutto") return null;
-  const testo = testoBanda(avvisiVisti(s), inTurno(s.avvisi.dati.on_shift, s.avvisi.alle, s.turni?.dati ?? null, lavoro.adesso()));
+  const testo = testoBanda(avvisiVisti(s), turnoAdesso(s.avvisi.dati, s.turni?.dati ?? null, lavoro.adesso()).turno);
   return testo === null ? null : <Banda testo={testo} azione="Leggere gli avvisi" apri={apri} />;
 }
 
@@ -40,9 +40,10 @@ export function BandaMessaggi({ apri }: { apri: () => void }) {
   const { lavoro, s } = useLavoro();
   useAdesso();
   if (s.avvisi === null || lavoro.visibilita() !== "tutto") return null;
-  const { dati, alle } = s.avvisi;
+  const { dati } = s.avvisi;
   const adesso = lavoro.adesso();
-  const testo = testoNovita(chatDaLeggere(s), annunciNuovi(s, adesso), arrivatePrima(s, dati.on_shift_since, adesso), inTurno(dati.on_shift, alle, s.turni?.dati ?? null, adesso));
+  const { turno, da } = turnoAdesso(dati, s.turni?.dati ?? null, adesso);
+  const testo = testoNovita(chatDaLeggere(s), annunciNuovi(s, adesso), arrivatePrima(s, da, adesso), turno);
   return testo === null ? null : <Banda testo={testo} azione="Aprire la chat" apri={apri} />;
 }
 

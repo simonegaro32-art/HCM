@@ -142,7 +142,8 @@ class MesUltimo(BaseModel):
 
 class MesConversazione(BaseModel):
     """`can_write` falso: account chiuso, l'operatore non lavora piu qui, o non puo leggere questi messaggi. `operator_here` falso: adesso lavora in
-    un'altra sede e legge quando torna. `on_shift` falso: adesso l'app non lo avvisa, lo trova al prossimo turno (DEC-189)."""
+    un'altra sede e legge quando torna. `on_shift` falso: adesso l'app non lo avvisa, lo trova al
+    prossimo turno (DEC-189); assente se lavora altrove o non puo ricevere."""
 
     id: uuid.UUID
     kind: Tipo
@@ -153,7 +154,7 @@ class MesConversazione(BaseModel):
     last_message: MesUltimo
     can_write: bool
     operator_here: bool
-    on_shift: bool
+    on_shift: bool | None
 
 
 class MesOperatore(BaseModel):
@@ -165,7 +166,7 @@ class MesOperatore(BaseModel):
     reads_site: bool
     reads_direct: bool
     operator_here: bool
-    on_shift: bool
+    on_shift: bool | None
 
 
 class MesElenco(BaseModel):
@@ -432,7 +433,8 @@ def _conversazione(r: Any) -> MesConversazione:
     return MesConversazione(
         id=r[0], kind=r[1], operator_id=r[2], operator_name=r[3], last_sequence=r[4], unread_count=r[5],
         last_message=MesUltimo(author_side=r[6], author_name=r[7], preview=r[8], sent_at=r[9], attachment_count=r[14]),
-        can_write=r[10], operator_here=r[11], on_shift=r[15],
+        can_write=r[10], operator_here=r[11],
+        on_shift=r[15] if r[10] and r[11] else None,
     )  # fmt: skip
 
 
@@ -628,7 +630,7 @@ class ServizioMessaggi:
             operators=[
                 MesOperatore(
                     operator_id=r[0], operator_name=r[1], reads_site=r[2], reads_direct=r[3], operator_here=r[4],
-                    on_shift=r[5],
+                    on_shift=r[5] if r[4] and (r[2] or r[3]) else None,
                 )
                 for r in operatori
             ],

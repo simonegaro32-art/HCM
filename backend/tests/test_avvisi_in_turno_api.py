@@ -120,9 +120,15 @@ def test_ca_cht_018_in_assenza_niente_avvisi_e_l_ufficio_non_sa_perche(
 @pytest.mark.db
 def test_trasferito_il_turno_vale_dovunque_lavori(amb: Amb, base: SimpleNamespace) -> None:
     b = base
+    ok(scrive(amb, b.m, b.anna, b.p.op, "Buon viaggio"))
     trasferito(amb, b, "09:00", "14:00")
     rientro(amb, b, "10:00")
-    assert adesso(amb, b) == (True, istante(alle("08:00")))
+    x = miei(amb, b.p)
+    assert (x["on_shift"], istante(x["on_shift_since"])) == (True, istante(alle("08:00")))
+    # la sede di prima sa solo che e altrove, non se sta lavorando
+    e = elenco(amb, b.m, b.anna)
+    assert {o["operator_id"]: o["on_shift"] for o in e["operators"]} == {b.p.op: None, b.q.op: True}
+    assert [k["on_shift"] for k in e["items"]] == [None]
 
 
 def ora(h: float) -> datetime:

@@ -170,7 +170,7 @@ export default function Messaggi({ client, urgenze, urgenzeNonLette, rileggiUrge
           </nav>
           {scelta
             ? <Aperta key={chiave(scelta)} ctx={ctx} scelta={scelta} id={aperta?.id} ultimo={aperta?.last_sequence ?? 0} daLeggere={aperta?.unread_count ?? 0} puoScrivere={aperta ? aperta.can_write : (scelta.kind === "sede" ? scelto?.reads_site : scelto?.reads_direct) === true}
-                altrove={aperta ? aperta.can_write && !aperta.operator_here : scelto?.operator_here === false} fuoriTurno={aperta ? aperta.can_write && !aperta.on_shift : scelto?.on_shift === false} permesso={scelta.kind === "sede" ? elenco.can_write_site : elenco.can_write_direct} sede={sede.name} giro={elenco}
+                altrove={aperta ? aperta.can_write && !aperta.operator_here : scelto?.operator_here === false} fuoriTurno={(aperta ?? scelto)?.on_shift === false} permesso={scelta.kind === "sede" ? elenco.can_write_site : elenco.can_write_direct} sede={sede.name} giro={elenco}
                 puoAllegare={elenco.can_attach} inRicerca={cerca && !cercata} rileggi={rileggi} urgenze={scelta.kind === "sede" ? urgenze : null} />
             : <Riepilogo ctx={ctx} giro={elenco} urgenze={urgenze} suApri={(c) => apri({ kind: c.kind, operator_id: c.operator_id, nome: c.operator_name })} />}
         </div>
@@ -337,7 +337,7 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, fuor
       </div>
       {sotto && <button type="button" onClick={() => { const f = foglio.current; if (f) f.scrollTop = f.scrollHeight; inFondo.current = true; setFondo(true); setSotto(false); }}>Ci sono messaggi nuovi: vai in fondo</button>}
       {altrove && <p className="messaggio attenzione">{scelta.nome} adesso lavora in un'altra sede: leggerà questo messaggio quando torna qui.</p>}
-      {fuoriTurno && !altrove && <p>{scelta.nome} adesso non è in turno, quindi l'app non lo segnala. Il messaggio resta da leggere per il prossimo turno.</p>}
+      {fuoriTurno && permesso && puoScrivere && <p>{scelta.nome} adesso non è in turno, quindi l'app non lo segnala. Il messaggio resta da leggere per il prossimo turno.</p>}
       {!permesso || !puoScrivere ? (
         <p className="messaggio attenzione">{permesso ? `${scelta.nome} non può ricevere messaggi in questa sede: il suo accesso non è attivo, non può leggere questi messaggi oppure non lavora più qui. Puoi solo rileggere.` : "Con il tuo accesso puoi solo rileggere questa conversazione."}</p>
       ) : (

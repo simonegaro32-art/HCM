@@ -381,6 +381,7 @@ ambito = "dev"
 funzione = "Client HTTP del TestClient di Starlette"
 alternative = "httpx2 (scartato il 2026-12-02: pubblicato nel 2026 e senza firma di provenienza)"
 approvazione = "Controllo librerie 2026-12-02, scelta del titolare"
+eccezione_scorecard = "Scorecard 4.4 (2027-01-01), prima sopra soglia: solo test, non entra nell'applicazione; versione e impronta fissate nel lockfile; alternativa httpx2 da rivalutare quando avra una firma di provenienza"
 
 [[pacchetto]]
 nome = "httpcore"

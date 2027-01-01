@@ -8380,7 +8380,8 @@ export interface components {
         /**
          * MesConversazione
          * @description `can_write` falso: account chiuso, l'operatore non lavora piu qui, o non puo leggere questi messaggi. `operator_here` falso: adesso lavora in
-         *     un'altra sede e legge quando torna. `on_shift` falso: adesso l'app non lo avvisa, lo trova al prossimo turno (DEC-189).
+         *     un'altra sede e legge quando torna. `on_shift` falso: adesso l'app non lo avvisa, lo trova al
+         *     prossimo turno (DEC-189); assente se lavora altrove o non puo ricevere.
          */
         MesConversazione: {
             /** Can Write */
@@ -8399,7 +8400,7 @@ export interface components {
             /** Last Sequence */
             last_sequence: number;
             /** On Shift */
-            on_shift: boolean;
+            on_shift: boolean | null;
             /** Operator Here */
             operator_here: boolean;
             /**
@@ -8632,7 +8633,7 @@ export interface components {
          */
         MesOperatore: {
             /** On Shift */
-            on_shift: boolean;
+            on_shift: boolean | null;
             /** Operator Here */
             operator_here: boolean;
             /**

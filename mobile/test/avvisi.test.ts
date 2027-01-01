@@ -8,7 +8,7 @@ import { conLetti, perQuando, testoBanda, titoloAvviso, validaAvvisi, type Avvis
 import { ArchivioFileMemoria } from "../src/file/file-pura";
 import { ArchivioCopieMemoria } from "../src/lavoro/copia-pura";
 import { avvisiVisti, esitoVoce, Lavoro, NonPossibile } from "../src/lavoro/lavoro-pura";
-import { assenzeDel, finestraTurni, giorniPeriodo, inTurno, orarioTurno, turnoDiAdesso, validaProfilo, validaTurni, type Turni } from "../src/profilo/profilo-pura";
+import { assenzeDel, finestraTurni, giorniPeriodo, orarioTurno, turnoAdesso, turnoDiAdesso, validaProfilo, validaTurni, type Turni } from "../src/profilo/profilo-pura";
 import { descriviSegnalazione, TIPO_FINE_TURNO, TIPO_IMPREVISTO } from "../src/segnala/segnala-pura";
 import { ArchivioMemoria, AzioneNegata, Coda } from "../src/sync/coda";
 import { trasportoHttp } from "../src/sync/trasporto";
@@ -297,7 +297,8 @@ describe("in turno anche senza rete", () => {
   it("la risposta della sede resta ferma, l'ora no", () => {
     const durante = Date.parse("2026-12-07T10:00:00Z");
     const dopo = Date.parse("2026-12-07T13:30:00Z");
-    expect([inTurno(true, 0, TURNI, durante), inTurno(true, 0, TURNI, dopo), inTurno(false, 0, TURNI, durante), inTurno(true, 0, null, dopo), inTurno(true, dopo - 30_000, TURNI, dopo)]).toEqual([true, false, false, true, true]);
+    const in_ = (on_shift: boolean, as_of: number, t: Turni | null, ora: number) => turnoAdesso({ on_shift, as_of: iso(as_of) }, t, ora).turno;
+    expect([in_(true, 0, TURNI, durante), in_(true, 0, TURNI, dopo), in_(false, durante - 30_000, TURNI, durante), in_(true, 0, null, dopo), in_(true, dopo - 30_000, TURNI, dopo)]).toEqual([true, false, false, false, true]);
   });
   it("la striscia solo in turno e mai per una notizia informativa", () => {
     const letto = avviso("c", { read: true });

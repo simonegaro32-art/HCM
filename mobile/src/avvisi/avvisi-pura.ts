@@ -66,12 +66,12 @@ export function testoBanda(avvisi: readonly Avviso[], turno: boolean): string | 
 
 /**
  * La striscia dei messaggi e degli annunci da leggere (W-CHT-013, W-CHT-015, DEC-189): solo in turno, anche durante una visita o una
- * pausa. Fuori turno niente, nemmeno per ciò che è urgente. `primaDelTurno`: sono arrivati tutti mentre non era in turno.
+ * pausa. Fuori turno niente, nemmeno per ciò che è urgente. `primaDelTurno`: sono arrivati tutti prima che cominciasse, o prima della sua seconda parte.
  */
 export function testoNovita(messaggi: number, annunci: number, primaDelTurno: boolean, turno: boolean): string | null {
   if (!turno || messaggi + annunci === 0) return null;
   const parti = [messaggi > 0 ? `${messaggi} ${messaggi === 1 ? "messaggio" : "messaggi"}` : "", annunci > 0 ? `${annunci} ${annunci === 1 ? "annuncio" : "annunci"}` : ""].filter((x) => x !== "");
-  return `${primaDelTurno ? "Arrivati mentre non eri in turno: " : ""}${parti.join(" e ")} da leggere.`;
+  return `${primaDelTurno ? "Arrivati prima di questo turno: " : ""}${parti.join(" e ")} da leggere.`;
 }
 
 // --- Testi -------------------------------------------------------------------------------------------------------------
