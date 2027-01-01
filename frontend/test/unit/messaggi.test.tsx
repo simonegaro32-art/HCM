@@ -323,6 +323,17 @@ test("chi non può più ricevere si rilegge soltanto; chi lavora altrove legge a
   expect(screen.getByRole("button", { name: "Invia" })).toBeTruthy();
 });
 
+test("fuori turno l'ufficio sa che l'app non lo segnala, ma scrive lo stesso; in turno non si dice niente", async () => {
+  avvia({ chat: [conversazione(1, [messaggio(1, "Uno")], { on_shift: false }), conversazione(2, [messaggio(1, "Due")], { operator_id: OPB, operator_name: "Gialli Bruno" })] });
+  await apri(/^Messaggi/);
+  await apri(/Neri Anna/);
+  await screen.findByText(/Neri Anna adesso non è in turno, quindi l'app non lo segnala/);
+  expect(screen.getByRole("button", { name: "Invia" })).toBeTruthy();
+  await apri(/Gialli Bruno/);
+  await screen.findByLabelText("Messaggio per Gialli Bruno");
+  expect(screen.queryByText(/non è in turno/)).toBeNull();
+});
+
 test("un messaggio nuovo arriva da solo; se l'aggiornamento non riesce lo si dice e il numero non mente", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const c = conversazione(1, [messaggio(1, "Uno")]);

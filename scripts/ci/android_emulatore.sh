@@ -6,6 +6,7 @@
 # Tornata la rete, tutto arriva in sede da solo. M08 ondata 5: profilo, centro avvisi e un imprevisto segnalato senza rete.
 # M08 ondata 6: mappa del giorno, arrivo suggerito dalla posizione di prova, indirizzo corretto senza rete.
 # M09 ondata 1: un messaggio dell'ufficio da leggere e la risposta scritta senza rete.
+# M09 ondata 6: messaggi e annunci segnalati in turno, anche durante la visita; ricerca nell'archivio.
 # Residuo n.7 di G-M04: nome mostrato e logo dell'azienda nell'intestazione. W-REQ-005 (D18): checklist di oggi
 # con la voce della sede, spunta «Manca» e conferma della segnalazione in sede.
 # Uso: HCM_PROVA_AZIENDA=.. HCM_PROVA_UTENTE=.. HCM_PROVA_PASSWORD=.. scripts/ci/android_emulatore.sh <apk>
@@ -131,6 +132,12 @@ prova() {
   ui attendi "Stato: Da fare" 30 || return 1
   ui attendi "Sembra che siate arrivati" 10 || return 1
   registra "Confermare l'arrivo" "Fatto: arrivo registrato" || return 1
+  # W-CHT-013, W-CHT-015: in turno, e anche durante una visita, l'app dice che c'è da leggere. Da lì si torna alla visita.
+  ui attendi "1 messaggio e 1 annuncio da leggere" 30 || return 1
+  ui tocca "1 messaggio e 1 annuncio da leggere" || return 1
+  ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1
+  "$ADB" shell input keyevent 4
+  ui attendi "Fatto: arrivo registrato" 30 || return 1
   "$ADB" shell input keyevent 4  # Indietro: torna alla mappa
   ui attendi "Posizione di prova" 30 || return 1
   ui tocca_esatto "Agenda" || return 1
@@ -263,6 +270,19 @@ prova() {
   ui attendi "Strada_chiusa" 30 || return 1
   ui attendi "nessuno se ne occupa ancora" 30 || return 1  # è arrivato urgente e aspetta l'ufficio
   ui attendi "nviato" 30 || return 1  # «Inviato», oppure «inviato quando è tornata la rete» se sono passati due minuti
+  "$ADB" shell input keyevent 4
+  ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1
+  # W-CHT-020: la ricerca, dalla schermata vera. Un risultato porta all'annuncio; «indietro» riporta ai risultati.
+  ui tocca "Cercare nei messaggi" || return 1
+  ui attendi "Basta l'inizio di una parola" 30 || return 1
+  ui scrivi "Parole da cercare" "calend" || return 1
+  ui tocca_esatto "Cercare" || return 1
+  ui attendi "1 risultato per «calend»" 30 || return 1
+  ui attendi "Portare il calendario dei turni" 10 || return 1
+  ui tocca "Leggere l'annuncio" || return 1
+  ui attendi "Agli annunci non si risponde" 30 || return 1
+  "$ADB" shell input keyevent 4
+  ui attendi "1 risultato per «calend»" 30 || return 1
   "$ADB" shell input keyevent 4
   ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1
   # Niente resta da inviare: si può uscire, e si torna all'accesso.

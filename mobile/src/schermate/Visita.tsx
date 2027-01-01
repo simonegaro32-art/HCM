@@ -20,7 +20,7 @@ import type { Rotte } from "../rotte";
 import { AzioneNegata } from "../sync/coda";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
 import { Pulsante } from "./Accesso";
-import { BandaAvvisi } from "./Avvisi";
+import { BandaAvvisi, BandaMessaggi } from "./Avvisi";
 import { BarraLavoro, Respinta, Segno } from "./Lavoro";
 
 /** Quanto si aspetta la risposta della sede prima di dire che la registrazione è solo sul telefono. */
@@ -187,6 +187,7 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
     <View style={stili.schermo}>
       <BarraLavoro apri={() => navigation.navigate("Coda")} />
       <BandaAvvisi apri={() => navigation.navigate("Avvisi")} />
+      <BandaMessaggi apri={() => navigation.navigate("Messaggi")} />
       <ScrollView contentContainerStyle={stili.pagina}>
         {esito}
         {vecchia !== null && <Text style={stili.avviso}>La sede ha modificato questa visita. Questi dati sono delle {ora(vecchia, v.timezone)}: collegati per vedere quelli nuovi.</Text>}

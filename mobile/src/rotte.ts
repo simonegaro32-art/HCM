@@ -7,6 +7,8 @@ export type Rotte = {
   Indirizzo: { id: string };
   Coda: undefined;
   Avvisi: undefined;
+  /** La sezione Chat aperta da una visita: «indietro» riporta alla visita. */
+  Messaggi: undefined;
   /** Messaggi con tutto l'ufficio, o con una persona sola. */
   Conversazione: { con: Destinatario };
   /** Cercare nei propri messaggi e negli annunci. */

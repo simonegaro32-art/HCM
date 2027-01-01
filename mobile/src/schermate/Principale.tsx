@@ -11,7 +11,7 @@ import { mettiPosizioneDiProva } from "../mappa/posizione";
 import type { Rotte } from "../rotte";
 import { bersaglioMinimo, colori, spazio, testoBase } from "../tema";
 import { Agenda } from "./Agenda";
-import { BandaAvvisi } from "./Avvisi";
+import { BandaAvvisi, BandaMessaggi } from "./Avvisi";
 import { Chat } from "./Chat";
 import { Checklist } from "./Checklist";
 import { BarraLavoro } from "./Lavoro";
@@ -39,6 +39,7 @@ export function Principale({ navigation }: NativeStackScreenProps<Rotte, "Princi
     <View style={stili.pagina}>
       <BarraLavoro apri={() => navigation.navigate("Coda")} />
       <BandaAvvisi apri={() => navigation.navigate("Avvisi")} />
+      {sezione !== "Chat" && <BandaMessaggi apri={() => setSezione("Chat")} />}
       <BandaArrivo apri={apriVisita} scartata={scartata} scarta={setScartata} />
       <View style={[stili.contenuto, sezione !== "Agenda" && stili.nascosta]}>
         <Agenda attiva={davanti && sezione === "Agenda"} apri={apriVisita} segnala={() => navigation.navigate("Segnala", { tipo: "imprevisto" })} />
@@ -55,7 +56,7 @@ export function Principale({ navigation }: NativeStackScreenProps<Rotte, "Princi
       )}
       {sezione === "Chat" && (
         <View style={stili.contenuto}>
-          <Chat attiva={davanti} apri={(con) => navigation.navigate("Conversazione", { con })} apriAnnunci={() => navigation.navigate("Annunci")} apriRicerca={() => navigation.navigate("Ricerca")} />
+          <ChatCon navigation={navigation} />
         </View>
       )}
       {sezione === "Profilo" && (
@@ -72,6 +73,15 @@ export function Principale({ navigation }: NativeStackScreenProps<Rotte, "Princi
       </View>
     </View>
   );
+}
+
+/** La sezione Chat, qui o aperta da una visita. */
+function ChatCon({ navigation }: { navigation: Pick<NativeStackScreenProps<Rotte>["navigation"], "navigate"> }) {
+  const davanti = useIsFocused();
+  return <Chat attiva={davanti} apri={(con) => navigation.navigate("Conversazione", { con })} apriAnnunci={() => navigation.navigate("Annunci")} apriRicerca={() => navigation.navigate("Ricerca")} />;
+}
+export function Messaggi({ navigation }: NativeStackScreenProps<Rotte, "Messaggi">) {
+  return <ChatCon navigation={navigation} />;
 }
 
 const stili = StyleSheet.create({

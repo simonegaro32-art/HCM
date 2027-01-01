@@ -14,7 +14,7 @@ import { Coda } from "./src/schermate/Coda";
 import { Conversazione } from "./src/schermate/Chat";
 import { Indirizzo } from "./src/schermate/Indirizzo";
 import { IntestazioneAzienda } from "./src/schermate/IntestazioneAzienda";
-import { Principale } from "./src/schermate/Principale";
+import { Messaggi, Principale } from "./src/schermate/Principale";
 import { Segnala } from "./src/schermate/Segnala";
 import { Visita } from "./src/schermate/Visita";
 import { Wipe } from "./src/schermate/Wipe";
@@ -32,6 +32,7 @@ function Navigazione() {
           <Stack.Screen name="Principale" component={Principale} options={({ navigation }) => ({ title: "HCM", headerTitle: () => <IntestazioneAzienda />, headerRight: () => <Campanella apri={() => navigation.navigate("Avvisi")} /> })} />
           <Stack.Screen name="Coda" component={Coda} options={{ title: "Registrazioni", headerRight: () => <IntestazioneAzienda /> }} />
           <Stack.Screen name="Avvisi" component={Avvisi} options={{ title: "Avvisi" }} />
+          <Stack.Screen name="Messaggi" component={Messaggi} options={{ title: "Chat" }} />
           <Stack.Screen name="Conversazione" component={Conversazione} options={({ route }) => ({ title: titoloDi(route.params.con) })} />
           <Stack.Screen name="Ricerca" component={Ricerca} options={{ title: "Cercare nei messaggi" }} />
           <Stack.Screen name="Annunci" component={Annunci} options={{ title: "Annunci della sede" }} />

@@ -9191,7 +9191,7 @@
         "type": "object"
       },
       "MesConversazione": {
-        "description": "`can_write` falso: account chiuso, l'operatore non lavora piu qui, o non puo leggere questi messaggi. `operator_here` falso: adesso lavora in\nun'altra sede e legge quando torna.",
+        "description": "`can_write` falso: account chiuso, l'operatore non lavora piu qui, o non puo leggere questi messaggi. `operator_here` falso: adesso lavora in\nun'altra sede e legge quando torna. `on_shift` falso: adesso l'app non lo avvisa, lo trova al prossimo turno (DEC-189).",
         "properties": {
           "can_write": {
             "title": "Can Write",
@@ -9216,6 +9216,10 @@
           "last_sequence": {
             "title": "Last Sequence",
             "type": "integer"
+          },
+          "on_shift": {
+            "title": "On Shift",
+            "type": "boolean"
           },
           "operator_here": {
             "title": "Operator Here",
@@ -9244,7 +9248,8 @@
           "unread_count",
           "last_message",
           "can_write",
-          "operator_here"
+          "operator_here",
+          "on_shift"
         ],
         "title": "MesConversazione",
         "type": "object"
@@ -9724,8 +9729,12 @@
         "type": "object"
       },
       "MesOperatore": {
-        "description": "`reads_site`, `reads_direct`: se puo leggere il canale della sede e i messaggi individuali. `operator_here` falso: adesso\nlavora in un'altra sede e legge quando torna.",
+        "description": "`reads_site`, `reads_direct`: se puo leggere il canale della sede e i messaggi individuali. `operator_here` falso: adesso\nlavora in un'altra sede e legge quando torna. `on_shift`: come in `MesConversazione`.",
         "properties": {
+          "on_shift": {
+            "title": "On Shift",
+            "type": "boolean"
+          },
           "operator_here": {
             "title": "Operator Here",
             "type": "boolean"
@@ -9753,7 +9762,8 @@
           "operator_name",
           "reads_site",
           "reads_direct",
-          "operator_here"
+          "operator_here",
+          "on_shift"
         ],
         "title": "MesOperatore",
         "type": "object"
@@ -10764,7 +10774,7 @@
         "type": "object"
       },
       "NotMiei": {
-        "description": "Prima quelli urgenti da leggere, poi dal piu recente. `on_shift`: chi chiede e in turno adesso.",
+        "description": "Prima quelli urgenti da leggere, poi dal piu recente. `on_shift`: chi chiede e in turno adesso;\n`on_shift_since`: da quando, senza interruzioni. Cio che e arrivato prima si riepiloga al rientro.",
         "properties": {
           "as_of": {
             "format": "date-time",
@@ -10782,6 +10792,18 @@
             "title": "On Shift",
             "type": "boolean"
           },
+          "on_shift_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Shift Since"
+          },
           "truncated": {
             "title": "Truncated",
             "type": "boolean"
@@ -10796,6 +10818,7 @@
           "truncated",
           "unread_count",
           "on_shift",
+          "on_shift_since",
           "as_of"
         ],
         "title": "NotMiei",

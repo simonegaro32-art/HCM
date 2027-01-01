@@ -8,6 +8,8 @@ export interface VisitaApp { id: string; patient_name: string; execution_state: 
 interface GiroApp { departure: string; stops: { visit_id: string }[] }
 interface Dettaglio { version: number; agreement_revision: number; actions: string[] }
 
+interface ChatApp { site: { site_id: string }; unread_count: number; items: { kind: string; unread_count: number; last_message: { preview: string }; urgent_cases: { state: string; assigned_name: string | null; outcome: string | null }[] }[] }
+
 export class Telefono {
   private conservata: string | undefined;
   private constructor(private readonly api: APIRequestContext, private readonly h: Record<string, string>) {}
@@ -65,6 +67,29 @@ export class Telefono {
       return r.body();
     }
     throw new Error(`${nome} non è arrivato al telefono`);
+  }
+  /** Un messaggio a tutto l'ufficio; urgente se serve che qualcuno se ne occupi. */
+  async messaggio(testo: string, urgente = false): Promise<void> {
+    const { site } = await this.conversazioni();
+    await this.invia({ type: "chat.message_sent", target_id: site.site_id, payload: { kind: "sede", site_id: site.site_id, body: testo, ...(urgente ? { urgent: "true" } : {}) } });
+  }
+  async conversazioni(): Promise<ChatApp> {
+    return corpo(await this.api.get("/api/v1/me/conversations", { headers: this.h }));
+  }
+  async annunci(): Promise<{ id: string; title: string }[]> {
+    return (await corpo<{ items: { id: string; title: string }[] }>(await this.api.get("/api/v1/me/announcements", { headers: this.h }))).items;
+  }
+  async apriAnnuncio(id: string): Promise<void> {
+    expect((await this.api.post(`/api/v1/me/announcements/${id}/view`, { headers: this.h, data: { opened_at: new Date().toISOString() } })).ok()).toBe(true);
+  }
+  /** Se adesso l'app può richiamare l'attenzione, e se è in un tratto del turno: i due devono dire la stessa cosa. */
+  async turno(): Promise<{ avvisa: boolean; dentro: boolean }> {
+    const oggi = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome" }).format(new Date());
+    const n = await corpo<{ on_shift: boolean; as_of: string }>(await this.api.get("/api/v1/me/notifications", { headers: this.h }));
+    const t = await corpo<{ items: { segments: { starts_at: string; ends_at: string }[] }[]; absences: { starts_at: string; ends_at: string | null }[] }>(await this.api.get(`/api/v1/me/shifts?from=${oggi}&to=${oggi}`, { headers: this.h }));
+    const ora = Date.parse(n.as_of);
+    const vale = (g: { starts_at: string; ends_at: string | null }) => Date.parse(g.starts_at) <= ora && (g.ends_at === null || ora < Date.parse(g.ends_at));
+    return { avvisa: n.on_shift, dentro: t.items.flatMap((x) => x.segments).some(vale) && !t.absences.some(vale) };
   }
   /** I nomi dei file nel cui contenuto si trovano queste parole. */
   async trovati(parole: string): Promise<string[]> {

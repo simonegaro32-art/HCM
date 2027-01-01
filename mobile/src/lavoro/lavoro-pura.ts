@@ -294,6 +294,14 @@ export function annunciVisti(s: Istantanea, adesso: number): { attivi: AnnuncioV
 }
 export const annunciNuovi = (s: Istantanea, adesso: number): number => annunciVisti(s, adesso).attivi.filter((a) => a.nuovo).length;
 
+/** Ciò che c'è da leggere è arrivato tutto prima di quell'istante. Nel dubbio no: il riepilogo del rientro non deve nascondere una novità. */
+export function arrivatePrima(s: Istantanea, inizio: string | null | undefined, adesso: number): boolean {
+  if (inizio === null || inizio === undefined) return false;
+  const prima = (iso: string) => Date.parse(iso) < Date.parse(inizio);
+  const conversazioni = (s.chat?.dati.items ?? []).filter((c) => daLeggere(c, s.chatLette.get(c.id), s.messaggi.get(c.id)) > 0);
+  return conversazioni.every((c) => prima(c.last_message.sent_at)) && annunciVisti(s, adesso).attivi.filter((a) => a.nuovo).every((a) => prima(a.published_at));
+}
+
 export interface OpzioniLavoro {
   readonly ambito: Ambito;
   readonly coda: Coda;
