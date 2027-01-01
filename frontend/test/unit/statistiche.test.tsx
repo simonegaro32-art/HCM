@@ -79,6 +79,18 @@ test("numeri con il loro conto; un dato che manca è detto a parole, mai zero", 
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("dati insufficienti e periodo futuro si dicono a parole", async () => {
+  const manca = (metric_key: string, reason: "pending_outcome" | "insufficient_coverage") => ({
+    metric_key, measure: "rate" as const, unit: "percento" as const, value: null, numerator: null, denominator: 0, quality: { status: "unavailable" as const, reason, valid_count: 0, expected_count: 3 },
+  });
+  monta({ calcolo: () => json(200, esitoStat({ period_state: "futuro", results: [manca("KPI-VIS-09", "pending_outcome"), manca("KPI-VIS-22", "insufficient_coverage")] })) });
+  await apri();
+  premi();
+  await screen.findByText(/il periodo non è ancora cominciato/);
+  expect(riga(/^Completate fra/)).toContain("Non calcolabileDati insufficienti: 3 visite non hanno ancora un esito");
+  expect(riga(/^Stesso operatore/)).toContain("Non calcolabileDati insufficienti: nessuna delle 3 visite si può confrontare");
+});
+
 test("periodo in corso e filtri cambiati dopo il calcolo si dicono", async () => {
   monta({ calcolo: () => json(200, esitoStat({ period_state: "in_corso", reasons: [] })) });
   await apri();

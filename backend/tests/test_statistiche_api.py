@@ -396,6 +396,70 @@ def test_kpi_vis_09_dice_quante_visite_non_hanno_un_esito(amb: Amb, m: SimpleNam
     }  # fmt: skip
 
 
+def test_coorti_a_cavallo_del_mese(amb: Amb, m: SimpleNamespace) -> None:
+    """La prestazione sta nel mese in cui era richiesta, la visita in quello in cui era concordata."""
+    ottobre, novembre = date(2026, 10, 31), date(2026, 11, 1)
+    semina(amb.owner, m, [
+        Fatto(ottobre, [T("non_eseguita"), T("completata", giorno=date(2026, 11, 3))]),
+        Fatto(novembre, [T("completata", giorno=date(2026, 10, 30))]),
+    ])  # fmt: skip
+    chiavi = ("VIS-02", "VIS-10", "VIS-03", "VIS-04", "VIS-07")
+    n = numeri(amb, m)
+    assert [n[k] for k in chiavi] == [1, 100, 2, 1, 1]
+    n = numeri(amb, m, period_start="2026-11-01", period_end="2026-12-01")
+    assert [n[k] for k in chiavi] == [1, 100, 1, 1, 0]
+
+
+def test_visita_spostata_e_squadra_cambiata_vale_solo_l_ultima(amb: Amb, m: SimpleNamespace) -> None:
+    dopo = G + timedelta(days=7)
+    semina(amb.owner, m, [
+        Fatto(G, [T("completata", ora=10, ora_prima=9, squadra=("a",))], linea=1),
+        Fatto(dopo, [T("completata", squadra=("a",), squadra_prima=("b",))], linea=1),
+    ])  # fmt: skip
+    n = numeri(amb, m)
+    assert (n["VIS-03"], n["VIS-12"], n["VIS-13"], n["VIS-17"]) == (2, 100, 0, 0)
+    assert n["VIS-22"] == 100 and n["q"]["VIS-22"]["expected_count"] == 1
+
+
+def test_ogni_sede_ha_il_suo_orologio(amb: Amb, m: SimpleNamespace) -> None:
+    """Le 23:30 di Londra a Roma sono gia domani: contano nel giorno di Londra, insieme o da sole."""
+    with psycopg.connect(amb.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(m.az.id),))
+        c.execute("UPDATE site SET timezone = 'Europe/London' WHERE id = %s", (m.az.s2,))
+    domani, fatti = G + timedelta(days=1), []
+    for sede, scarto in ((m.sede, 0), (m.az.s2, 1)):
+        sera, notte = istante(G, 23.5 + scarto), istante(G, 24.5 + scarto)
+        # resa urgente la sera stessa: quel giorno era gia urgente
+        fatti.append(Fatto(G, [T("completata", ora=23.5 + scarto)], sede, "urgente", ricevuta=sera, cambi=[sera]))  # fmt: skip
+        fatti.append(Fatto(domani, [T("completata", ora=0.5 + scarto)], sede, ricevuta=notte))
+    semina(amb.owner, m, fatti)
+    giorno = {"period_start": G.isoformat(), "period_end": domani.isoformat()}
+    for sedi, atteso in ((None, 2), ([str(m.sede)], 1), ([str(m.az.s2)], 1)):
+        n = numeri(amb, m, site_ids=sedi, **giorno)
+        assert [n[k] for k in ("VIS-01", "VIS-02", "VIS-03", "VIS-20")] == [atteso] * 4
+
+
+def test_dati_insufficienti_non_sono_un_periodo_vuoto(amb: Amb, m: SimpleNamespace) -> None:
+    due = [Fatto(G + timedelta(days=7 * i), [T("completata", squadra=("a", "b"))], linea=1) for i in range(2)]
+    semina(amb.owner, m, due)
+    assert numeri(amb, m)["q"]["VIS-22"] == {
+        "status": "unavailable", "reason": "insufficient_coverage", "valid_count": 0, "expected_count": 1,
+    }  # fmt: skip
+    semina(amb.owner, m, [Fatto(date(2026, 11, 2), [T("confermata")]) for _ in range(3)])
+    n = numeri(amb, m, period_start="2026-11-01", period_end="2026-12-01")
+    for k in ("VIS-09", "VIS-12", "VIS-16"):
+        assert n[k] is None and n["q"][k] == {
+            "status": "unavailable", "reason": "pending_outcome", "valid_count": 0, "expected_count": 3,
+        }  # fmt: skip
+
+
+def test_stato_del_periodo(amb: Amb, m: SimpleNamespace) -> None:
+    oggi = datetime.fromisoformat(chiedi(amb, m.az, m.h).json()["data_as_of"]).astimezone(ROMA).date()
+    g = [(oggi + timedelta(days=i)).isoformat() for i in (-1, 0, 1, 2)]
+    for da, a, atteso in ((g[0], g[1], "concluso"), (g[1], g[2], "in_corso"), (g[2], g[3], "futuro")):
+        assert numeri(amb, m, period_start=da, period_end=a)["_"]["period_state"] == atteso
+
+
 # --- accesso ---
 
 
@@ -490,25 +554,29 @@ def test_ca_rep_009_mentre_si_calcola_le_urgenze_passano_e_la_coda_ha_un_limite(
 ) -> None:
     from tests.richieste_ambiente import corpo, riga
 
-    dentro = threading.Event()
+    dentro, via = threading.Event(), threading.Event()
     vera = statistiche.ServizioStatistiche._interroga
 
     async def lenta(self: Any, conn: Any, sessione: Any, domanda: Any) -> Any:
         dentro.set()
-        await conn.execute(text("SELECT pg_sleep(3)"))
+        await conn.execute(text("SELECT 1"))  # transazione aperta
+        assert await asyncio.to_thread(via.wait, 60)
         return await vera(self, conn, sessione, domanda)
 
     monkeypatch.setattr(statistiche.ServizioStatistiche, "_interroga", lenta)
     monkeypatch.setattr(statistiche.ServizioStatistiche, "attesa_massima_s", 0.2)
     with ThreadPoolExecutor(1) as fuori:
         prima = fuori.submit(chiedi, amb, m.az, m.h)
-        assert dentro.wait(10)
-        seconda = chiedi(amb, m.az, m.h)
-        assert (seconda.status_code, seconda.json()["code"]) == (503, statistiche.M_OCCUPATE)
-        nuova = corpo(m.paz, riga(m.svc, requested_date="2030-06-03"), priority="urgente")
-        h = {**m.h, "Idempotency-Key": str(uuid.uuid4())}
-        assert amb.client.post(amb.s(m.az, m.sede, "requests"), headers=h, json=nuova).status_code == 201
-        assert not prima.done(), "l'urgenza non ha aspettato la statistica"
+        try:
+            assert dentro.wait(30)
+            seconda = chiedi(amb, m.az, m.h)
+            assert (seconda.status_code, seconda.json()["code"]) == (503, statistiche.M_OCCUPATE)
+            nuova = corpo(m.paz, riga(m.svc, requested_date="2030-06-03"), priority="urgente")
+            h = {**m.h, "Idempotency-Key": str(uuid.uuid4())}
+            assert amb.client.post(amb.s(m.az, m.sede, "requests"), headers=h, json=nuova).status_code == 201
+            assert not prima.done(), "l'urgenza non ha aspettato la statistica"
+        finally:
+            via.set()
         assert prima.result(20).status_code == 200
 
 

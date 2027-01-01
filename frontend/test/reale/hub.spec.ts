@@ -115,7 +115,7 @@ test("viste salvate e storico: la vista resta dopo un nuovo accesso, lo storico 
   await expect(ancora.getByRole("table").getByText("Laura Conti").first()).toBeVisible();
 });
 
-test("statistiche: la Direzione calcola sulle due sedi, una sede sola conta meno o uguale, l'ufficio non ha la voce", async ({ browser }) => {
+test("statistiche: la Direzione calcola sulle due sedi, le sedi una per volta fanno il totale, l'ufficio non ha la voce", async ({ browser }) => {
   const page = await entra(browser, "direzione");
   await page.getByRole("button", { name: "Statistiche", exact: true }).click();
   const oggi = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
@@ -135,7 +135,11 @@ test("statistiche: la Direzione calcola sulle due sedi, una sede sola conta meno
   const una = await calcola();
   await expect(page.getByText(/^Sede: Roma Centro\./)).toBeVisible();
   expect(una).toBeGreaterThan(0);
-  expect(una).toBeLessThanOrEqual(tutte);
+  await page.getByLabel("Ostia").check();
+  await page.getByLabel("Roma Centro").uncheck();
+  const altra = await calcola();
+  await expect(page.getByText(/^Sede: Ostia\./)).toBeVisible();
+  expect(una + altra).toBe(tutte);
   await expect((await entra(browser, "laura.conti")).getByRole("button", { name: "Statistiche", exact: true })).toHaveCount(0);
 });
 

@@ -46,6 +46,8 @@ class Tentativo:
     squadra: tuple[Any, ...] = ("a",)  # operatori, uno per posto
     motivo: str | None = None
     giorno: date | None = None  # se diverso da quello richiesto
+    ora_prima: float | None = None  # orario concordato all'inizio, poi spostato
+    squadra_prima: tuple[Any, ...] = ()  # chi era assegnato prima di un cambio di squadra
 
 
 def istante(g: date, ora: float) -> datetime:
@@ -119,12 +121,24 @@ def semina(owner_dsn: str, m: Any, fatti: list[Fatto]) -> None:
                     duration_s=x.concordata * 60, service_revision_id=m.rev, address_snapshot_id=uuid.uuid4(),
                     patient_verification_id=uuid.uuid4(), confirmed_by=m.d,
                 )  # fmt: skip
+                if x.ora_prima is not None:
+                    metti(
+                        "visit_agreement_revision", site_id=s, visit_id=v, revision_no=2, agreed_start=istante(f.giorno, x.ora_prima),
+                        duration_s=7200, service_revision_id=m.rev, address_snapshot_id=uuid.uuid4(),
+                        patient_verification_id=uuid.uuid4(), confirmed_by=m.d,
+                    )  # fmt: skip
+                superata = uuid.uuid4()
                 for i, o in enumerate(x.squadra):
                     posto = metti("occurrence_role_slot", occurrence_id=occ, slot_no=i + 1, qualification_id=m.q, origin="catalogo")  # fmt: skip
                     metti(
                         "visit_role_assignment", site_id=s, visit_id=v, visit_schedule_revision_id=revisione, occurrence_id=occ,
                         occurrence_role_slot_id=posto, operator_id=persone.setdefault(o, uuid.uuid4()), route_block_id=uuid.uuid4(),
                     )  # fmt: skip
+                    for vecchio in x.squadra_prima[i : i + 1]:
+                        metti(
+                            "visit_role_assignment", site_id=s, visit_id=v, visit_schedule_revision_id=superata, occurrence_id=occ,
+                            occurrence_role_slot_id=posto, operator_id=persone.setdefault(vecchio, uuid.uuid4()), route_block_id=uuid.uuid4(),
+                        )  # fmt: skip
                 if x.esito == "annullata":
                     metti(
                         "occurrence_cancellation", site_id=s, occurrence_id=occ, visit_id=v, scope="singola", cancelled_by=m.d,
