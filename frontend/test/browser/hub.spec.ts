@@ -1103,6 +1103,7 @@ test("archivio dei messaggi: si cerca, si rilegge e si torna solo con la tastier
   await premi(/^Messaggi/);
   await premi("Cerca nell'archivio");
   await expect(page.getByRole("heading", { name: "Cercare nell'archivio" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Cerca", exact: true })).toBeEnabled(); // finché la pagina carica i più recenti, Invio non cerca
   await page.getByLabel(/^Parole da cercare/).focus();
   await page.keyboard.type("guanti");
   await page.keyboard.press("Enter");
