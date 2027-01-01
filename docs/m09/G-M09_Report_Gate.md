@@ -84,7 +84,8 @@ Nessuna blocca M10. Tutte vanno chiuse prima di dati reali.
 | 3 | Conservazione ed esportazione di messaggi, annunci, aperture e file | agente | M10, prima di dati reali |
 | 4 | Ricerca e archivio con molti anni di messaggi: da misurare | agente | M11 |
 | 5 | Caratteri molto grandi, contrasto e audit WCAG, telefoni veri | agente | M11 |
-| 6 | Residui di G-M06, G-M07 e G-M08 ancora aperti | come lì | come lì; il n.4 di G-M08 (Chat nell'app) è chiuso |
+| 6 | Aggiornare tre strumenti di costruzione dell'app (DEC-190) | agente | Dal 10 al 22 gennaio 2027 |
+| 7 | Residui di G-M06, G-M07 e G-M08 ancora aperti | come lì | come lì; il n.4 di G-M08 (Chat nell'app) è chiuso |
 
 I residui minori stanno nei record delle ondate.
 

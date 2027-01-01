@@ -888,7 +888,7 @@ approvazione = "W-ARC-003, delega del titolare DEC-20"
 eccezione_scorecard = "Scorecard 3.7 (2026-12-02): solo test, non entra nella SPA; provenienza SLSA verificata; alternativa: test con react-dom senza libreria"
 
 # --- App Android (W-ARC-004): Expo SDK 58, React Native 0.88 ---
-# 2026-12-11: Expo 58.1.2 (P9 di M04). mobile/package.json impone con "overrides" minimatch 11.0.12 alla sola
+# 2026-12-11: Expo 58.1.2 (P9 di M04). mobile/package.json impone con "overrides" minimatch 11.0.18 (2027-01-01, era 11.0.12) alla sola
 # @expo/fingerprint (dipendenza di build, non nell'APK): nessuna 10.x corregge GHSA-g3hv-75wg-m249 e GHSA-c859-jr93-m5j4;
 # provato `expo-fingerprint fingerprint:generate` con la 11.x. Da togliere quando Expo dichiara minimatch >= 11.0.8.
 

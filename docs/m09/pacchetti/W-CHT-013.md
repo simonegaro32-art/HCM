@@ -29,7 +29,7 @@ UA-09 automatica gira all'ora della CI: prova che telefono e ufficio dicano la s
 - `domain-architect` (DEC-26): 10 rilievi, nessuna lettura possibile fra aziende o sedi. Corretti otto: la durata di una risposta si misura sull'ora della sede e non su quella del telefono; senza turni salvati si tace; il riepilogo non dice più «non eri in turno» di un messaggio arrivato nella prima parte del turno; la sede di prima non sa se chi è trasferito sta lavorando; turno di notte a cavallo del mese. Gli altri due sono dichiarati in DEC-189 e nei residui.
 - Controllo di sicurezza sul diff, fatto dall'autore con la guida di `/security-review`: nessuna vulnerabilità trovata.
 - `silent-failure-hunter` e `pr-test-analyzer` non eseguiti a parte.
-- CI, primo giro: due controlli rossi per novità esterne sulle librerie, non per il codice (DEC-190).
+- CI: nei primi due giri tre controlli rossi per novità esterne sulle librerie, non per il codice (DEC-190). Nel secondo giro la prova sull'emulatore è passata.
 
 ## Da confermare con la firma di G-M09
 
@@ -41,4 +41,4 @@ UA-09 automatica gira all'ora della CI: prova che telefono e ufficio dicano la s
 - a turno finito la striscia può restare al più due minuti, se intanto manca la rete;
 - la presa in carico di un urgente si legge nella Chat, ma non fa comparire la striscia;
 - chi non può ricevere gli avvisi (PER-041) non vede la striscia, e l'ufficio non lo sa;
-- gli strumenti per costruire l'app (non l'app) hanno tre segnalazioni di gravità media su minimatch: si chiudono con il prossimo aggiornamento di Expo.
+- gli strumenti per costruire l'app (non l'app) hanno 17 avvisi con eccezione **fino al 2027-01-22**: dal 2027-01-10 vanno aggiornati, altrimenti dal 23 gennaio la CI diventa rossa (DEC-190).
