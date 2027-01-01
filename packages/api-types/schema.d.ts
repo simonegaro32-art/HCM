@@ -10654,7 +10654,7 @@ export interface components {
              * Cohort
              * @enum {string}
              */
-            cohort: "ingresso" | "domanda" | "appuntamento";
+            cohort: "ingresso" | "domanda" | "appuntamento" | "periodo";
             /** Definition */
             definition: string;
             /** Filters */
@@ -10663,7 +10663,7 @@ export interface components {
              * Group
              * @enum {string}
              */
-            group: "domanda" | "esiti" | "puntualita" | "durata" | "attesa" | "urgenze" | "continuita";
+            group: "domanda" | "esiti" | "puntualita" | "durata" | "attesa" | "urgenze" | "continuita" | "operatori" | "mezzi" | "viaggi";
             /** Label */
             label: string;
             /** Metric Key */
@@ -10718,6 +10718,8 @@ export interface components {
              * @enum {string}
              */
             period_state: "concluso" | "in_corso" | "futuro";
+            /** Qualifications */
+            qualifications: components["schemas"]["RepQualifica"][] | null;
             /** Reasons */
             reasons: components["schemas"]["RepMotivo"][] | null;
             /** Results */
@@ -10745,7 +10747,7 @@ export interface components {
              * Measure
              * @enum {string}
              */
-            measure: "count" | "satisfied" | "rate" | "mean";
+            measure: "count" | "satisfied" | "rate" | "mean" | "total" | "planned" | "actual" | "buffer" | "planned_rate" | "actual_rate" | "difference" | "people" | "vehicles";
             /** Metric Key */
             metric_key: string;
             /** Numerator */
@@ -10755,7 +10757,7 @@ export interface components {
              * Unit
              * @enum {string}
              */
-            unit: "richieste" | "prestazioni" | "visite" | "percento" | "minuti" | "ore";
+            unit: "richieste" | "prestazioni" | "visite" | "percento" | "minuti" | "ore" | "ore_persona" | "ore_mezzo" | "km" | "rientri" | "persone" | "mezzi";
             /** Value */
             value: number | null;
         };
@@ -10777,6 +10779,27 @@ export interface components {
             share: number;
         };
         /**
+         * RepQualifica
+         * @description KPI-RIS-07 e KPI-RIS-08 per una qualifica. Chi ha piu qualifiche compare in ognuna: le righe non si sommano. `people` e
+         *     quante persone ci sono dietro i numeri: con una sola i valori restano vuoti (`single_person`).
+         */
+        RepQualifica: {
+            actual_quality: components["schemas"]["RepQualita"];
+            /** Actual Service Hours */
+            actual_service_hours: number | null;
+            /** Available Hours */
+            available_hours: number | null;
+            /** Name */
+            name: string;
+            /** People */
+            people: number;
+            /** Planned Service Hours */
+            planned_service_hours: number | null;
+            quality: components["schemas"]["RepQualita"];
+            /** Saturation */
+            saturation: number | null;
+        };
+        /**
          * RepQualita
          * @description `valid_count` su `expected_count`: quanti fatti si sono potuti usare fra quelli che servivano.
          */
@@ -10784,7 +10807,7 @@ export interface components {
             /** Expected Count */
             expected_count?: number | null;
             /** Reason */
-            reason?: ("zero_denominator" | "insufficient_coverage" | "pending_outcome" | "filter_not_supported") | null;
+            reason?: ("zero_denominator" | "insufficient_coverage" | "pending_outcome" | "filter_not_supported" | "missing_data" | "not_measured" | "single_person") | null;
             /**
              * Status
              * @enum {string}

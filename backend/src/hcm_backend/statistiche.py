@@ -1,10 +1,11 @@
-"""Statistiche della Direzione sulle visite (W-REP-001, W-REP-002, W-REP-006, W-REP-008, W-REP-009; REQ-REP-001/002/006/008/009;
+"""Statistiche della Direzione su visite, operatori, mezzi e viaggi (W-REP-001, W-REP-002, W-REP-003, W-REP-004, W-REP-006, W-REP-008, W-REP-009; REQ-REP-001/002/003/004/006/008/009;
 HCM-04 PER-057; HCM-08 API-015 `T/reporting/metrics`, `T/reporting/queries`; HCM-11 §2, §4, §5, §9; DEC-191...194; DoR M10 §4).
 
 - Solo la Direzione, mai delegabile: A, O, deleghe ed eccezioni ricevono 403 registrato PRIMA di validare il corpo (un JSON illeggibile si ferma prima ancora: 422, niente esce).
 - Sedi: una, alcune o tutte quelle del proprio mandato; una sede fuori mandato, di un'altra azienda o inesistente e la stessa 404.
 - Periodo [inizio, fine) nel calendario di ogni sede: i giorni del cambio dell'ora durano 23 o 25 ore.
-- Una sola istruzione SQL di lettura: tutti i numeri della risposta vedono gli stessi fatti. Si legge a richiesta: niente si
+- Due istruzioni SQL di lettura, una sulle visite e una su operatori, mezzi e viaggi (`statistiche_risorse.py`): i numeri dello stesso
+  gruppo vedono gli stessi fatti e nessun rapporto unisce i due gruppi. Si fa solo quella che serve agli indicatori chiesti. Si legge a richiesta: niente si
   ricalcola in sottofondo, niente si salva, nessuna chiamata a servizi esterni.
 - Coorti (STAT-003): richieste per data di ingresso e sede che le ha ricevute; prestazioni per data richiesta; visite per orario
   concordato. Il recupero di una visita non eseguita resta la stessa prestazione (§4).
@@ -31,7 +32,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as AttesaConnessione
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, identita, indicatori, permessi
+from hcm_backend import account, audit, contesto, identita, indicatori, permessi, statistiche_risorse
 from hcm_backend.realtime import Sessione
 
 CH_STATISTICHE = "statistiche.consultare"  # PER-057
@@ -106,6 +107,8 @@ class RepEsito(BaseModel):
     metric_version: str
     results: list[indicatori.RepMisura]
     reasons: list[RepMotivo] | None
+    # KPI-RIS-07 e KPI-RIS-08, una riga per qualifica; nullo se non chieste o con un filtro sulle visite
+    qualifications: list[indicatori.RepQualifica] | None
 
 
 class RepRegistro(BaseModel):
@@ -342,8 +345,8 @@ class ServizioStatistiche:
             raise account.RichiestaNonValida("periodo_non_valido", campo="period_end")
         if (a - da).days > GIORNI_MASSIMI:
             raise account.RichiestaNonValida("periodo_troppo_ampio", campo="period_end")
-        chieste = set(domanda.metrics or (*indicatori.REGISTRO, indicatori.MOTIVI))
-        if not chieste <= {*indicatori.REGISTRO, indicatori.MOTIVI}:
+        chieste = set(domanda.metrics or (*indicatori.REGISTRO, *indicatori.ELENCHI))
+        if not chieste <= {*indicatori.REGISTRO, *indicatori.ELENCHI}:
             raise account.RichiestaNonValida("indicatore_sconosciuto", campo="metrics")
         scelte = mandato if domanda.site_ids is None else frozenset(domanda.site_ids)
         if not scelte <= mandato:
@@ -356,20 +359,34 @@ class ServizioStatistiche:
         ora = self.orologio()
         inizi = [confini(da, r[2]) for r in sedi]
         fini = [confini(a, r[2]) for r in sedi]
-        r = (
-            await conn.execute(
-                _CONTA,
-                {
-                    "t": attore.tenant_id, "sedi": [s[0] for s in sedi], "da": inizi, "a": fini, "fusi": [s[2] for s in sedi], "g0": da, "g1": a,
-                    "prestazione": f.service_id, "tipo": f.kind, "priorita": f.priority,
-                },
+        parametri = {"t": attore.tenant_id, "sedi": [s[0] for s in sedi], "da": inizi, "a": fini, "fusi": [s[2] for s in sedi], "g0": da, "g1": a}  # fmt: skip
+        misure: list[indicatori.RepMisura] = []
+        motivi = qualifiche = None
+        if chieste - indicatori.RISORSE:
+            filtri = {"prestazione": f.service_id, "tipo": f.kind, "priorita": f.priority}
+            r = (await conn.execute(_CONTA, {**parametri, **filtri})).one()._mapping
+            # «urgente» non toglie niente agli indicatori sulle urgenze: solo «ordinaria» li rende senza senso
+            attivi: frozenset[indicatori.Filtro] = frozenset(
+                k for k in indicatori.TUTTI if getattr(f, k) not in (None, "urgente")
             )
-        ).one()._mapping  # fmt: skip
-        # «urgente» non toglie niente agli indicatori sulle urgenze: solo «ordinaria» li rende senza senso
-        attivi: frozenset[indicatori.Filtro] = frozenset(
-            k for k in indicatori.TUTTI if getattr(f, k) not in (None, "urgente")
-        )
-        conti: dict[str, Any] = {k: v for k, v in r.items() if k != "motivi"}
+            conti: dict[str, Any] = {k: v for k, v in r.items() if k != "motivi"}
+            misure += indicatori.calcola(conti, attivi)
+            if indicatori.MOTIVI in chieste:
+                motivi = [
+                    RepMotivo(outcome=e, reason_code=m, count=n, share=100 * n / conti[_TOTALE[e]])
+                    for e, m, n in r["motivi"]
+                ]
+        if chieste & indicatori.RISORSE:
+            # turni, mezzi e giri non hanno una prestazione o una priorita: con un filtro non si legge niente
+            filtrato = any(getattr(f, k) is not None for k in indicatori.TUTTI)
+            u = (
+                None
+                if filtrato
+                else (await conn.execute(statistiche_risorse.CONTA, parametri)).one()._mapping
+            )
+            misure += indicatori.calcola_risorse(u)  # type: ignore[arg-type]
+            if u is not None and indicatori.QUALIFICHE in chieste:
+                qualifiche = indicatori.qualifiche(u["qualifiche"])
         return RepEsito(
             period_start=da,
             period_end=a,
@@ -378,11 +395,7 @@ class ServizioStatistiche:
             filters=f,
             data_as_of=ora,
             metric_version=indicatori.VERSIONE,
-            results=[m for m in indicatori.calcola(conti, attivi) if m.metric_key in chieste],
-            reasons=[
-                RepMotivo(outcome=e, reason_code=m, count=n, share=100 * n / conti[_TOTALE[e]])
-                for e, m, n in r["motivi"]
-            ]
-            if indicatori.MOTIVI in chieste
-            else None,
+            results=[m for m in misure if m.metric_key in chieste],
+            reasons=motivi,
+            qualifications=qualifiche,
         )

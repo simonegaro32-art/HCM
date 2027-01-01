@@ -11,7 +11,8 @@ const voce = (metric_key: string, group: S["RepDefinizione"]["group"], label: st
 });
 export const REGISTRO_STAT: S["RepRegistro"] = {
   version: "1.0.0", max_days: 366, sites: SEDI_STAT,
-  items: [voce("KPI-VIS-04", "esiti", "Visite completate"), voce("KPI-VIS-09", "esiti", "Completate fra quelle chiuse"), voce("KPI-VIS-13", "puntualita", "Ritardo medio all'inizio"), voce("KPI-VIS-16", "durata", "Durata media"), voce("KPI-VIS-20", "urgenze", "Urgenze richieste e completate"), voce("KPI-VIS-22", "continuita", "Stesso operatore della volta prima")],
+  items: [voce("KPI-VIS-04", "esiti", "Visite completate"), voce("KPI-VIS-09", "esiti", "Completate fra quelle chiuse"), voce("KPI-VIS-13", "puntualita", "Ritardo medio all'inizio"), voce("KPI-VIS-16", "durata", "Durata media"), voce("KPI-VIS-20", "urgenze", "Urgenze richieste e completate"), voce("KPI-VIS-22", "continuita", "Stesso operatore della volta prima"),
+    voce("KPI-RIS-05", "operatori", "Uso delle ore lavorabili"), voce("KPI-RIS-06", "operatori", "Ore impegnate effettive"), voce("KPI-RIS-07", "operatori", "Ore di visita"), voce("KPI-RIS-08", "operatori", "Per qualifica"), voce("KPI-RIS-09", "mezzi", "Mezzi disponibili"), voce("KPI-RIS-11", "mezzi", "Uso dei mezzi"), voce("KPI-RIS-13", "operatori", "Impegni fuori disponibilità"), voce("KPI-LOG-01", "viaggi", "Chilometri")],
 };
 const misura = (metric_key: string, measure: S["RepMisura"]["measure"], unit: S["RepMisura"]["unit"], value: number | null, numerator: number | null, denominator: number | null, quality: S["RepQualita"]): S["RepMisura"] =>
   ({ metric_key, measure, unit, value, numerator, denominator, quality });
@@ -24,6 +25,19 @@ export const esitoStat = (sopra: Partial<Esito> = {}): Esito => ({
     misura("KPI-VIS-16", "mean", "minuti", 31.25, 125, 4, { status: "partial", reason: "pending_outcome", valid_count: 4, expected_count: 6 }),
     misura("KPI-VIS-20", "count", "prestazioni", null, null, null, { status: "not_applicable", reason: "filter_not_supported" }),
     misura("KPI-VIS-22", "rate", "percento", 75, 3, 4, { status: "partial", reason: "insufficient_coverage", valid_count: 4, expected_count: 6 }),
+    misura("KPI-RIS-05", "planned_rate", "percento", 61.538, 4, 6.5, { status: "complete" }),
+    misura("KPI-RIS-13", "people", "ore_persona", 1, 1, null, { status: "complete" }),
+    misura("KPI-RIS-07", "actual", "ore_persona", 1, 1, null, { status: "partial", reason: "insufficient_coverage", valid_count: 3, expected_count: 5 }),
+    misura("KPI-RIS-06", "actual", "ore_persona", null, null, null, { status: "unavailable", reason: "not_measured" }),
+    misura("KPI-RIS-11", "count", "mezzi", 2, 2, null, { status: "complete" }),
+    misura("KPI-RIS-13", "vehicles", "ore_mezzo", 0, 0, null, { status: "complete" }),
+    misura("KPI-RIS-09", "count", "mezzi", null, null, null, { status: "unavailable", reason: "missing_data" }),
+    misura("KPI-LOG-01", "planned", "km", 1234.56, 1234.56, null, { status: "partial", reason: "missing_data", valid_count: 8, expected_count: 10 }),
+    misura("KPI-LOG-01", "actual", "km", null, null, null, { status: "unavailable", reason: "not_measured" }),
+  ],
+  qualifications: [
+    { name: "OSS", people: 3, available_hours: 120, saturation: 45.25, planned_service_hours: 30, actual_service_hours: 12.5, quality: { status: "complete" }, actual_quality: { status: "partial", reason: "insufficient_coverage" } },
+    { name: "Fisioterapista", people: 1, available_hours: null, saturation: null, planned_service_hours: null, actual_service_hours: null, quality: { status: "unavailable", reason: "single_person" }, actual_quality: { status: "unavailable", reason: "single_person" } },
   ],
   reasons: [{ outcome: "annullata", reason_code: "richiesta_paziente", count: 2, share: 66.666 }, { outcome: "annullata", reason_code: "ricorrenza_modificata", count: 1, share: 33.333 }, { outcome: "non_eseguita", reason_code: "paziente_assente", count: 1, share: 100 }],
   ...sopra,

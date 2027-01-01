@@ -130,6 +130,12 @@ test("statistiche: la Direzione calcola sulle due sedi, le sedi una per volta fa
   };
   const tutte = await calcola();
   expect(tutte).toBeGreaterThan(0);
+  // gli stessi giri, letti dai fatti veri: ore e chilometri ci sono, l'effettivo non si inventa
+  for (const nome of [/^Ore lavorabili /, /^Mezzi usati/, /^Chilometri previsti/, /^Viaggio dei mezzi previsto/]) {
+    await expect(page.getByRole("row", { name: nome }).getByRole("cell").first()).toHaveText(/[1-9]/);
+  }
+  await expect(page.getByText(/^Non misurati: chilometri effettivi/)).toBeVisible();
+  await expect(page.getByRole("table", { name: "Operatori per qualifica" })).toBeVisible();
   await expect(page.getByText(/il periodo non è ancora finito/)).toBeVisible();
   await page.getByLabel("Ostia").uncheck();
   const una = await calcola();

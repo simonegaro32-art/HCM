@@ -1,7 +1,7 @@
-// Pagina «Statistiche» (UI-REP-01 e UI-REP-02, parte sulle visite; W-REP-001, W-REP-002, W-REP-006, W-REP-008). Solo la Direzione: la voce di
+// Pagina «Statistiche» (UI-REP-01 e UI-REP-02, visite, operatori, mezzi e viaggi; W-REP-001…004, W-REP-006, W-REP-008). Solo la Direzione: la voce di
 // menu si vede a quel ruolo, il server decide (403). Ogni numero dice su quanti fatti è calcolato e che cosa vuol dire; un dato che manca si
 // dice a parole. Nessun calcolo qui: periodo, sedi e filtri mostrati sopra le tabelle sono quelli della risposta, non quelli del modulo.
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { Profilo } from "../api/accesso";
 import type { Client } from "../api/client";
 import { elencoPrestazioni, type Prestazione } from "../cataloghi/api";
@@ -10,8 +10,8 @@ import { MOTIVI_ESECUZIONE } from "../hub/testi";
 import { PRIORITA, testoPriorita, TESTO_RETE } from "../richieste/testi";
 import { testoMotivoAnnulla } from "../richieste/varTesti";
 import {
-  calcola, controllaDate, data, ESITI, giorniDi, GRUPPI, leggiRegistro, nomeRiga, oggiIn, PERIODI, piuGiorni, STATO_PERIODO, suCheCosa, testoErroreStatistiche, valore,
-  type Definizione, type Domanda, type EsitoStatistiche, type Periodo, type Registro,
+  calcola, controllaDate, data, ESITI, giorniDi, GRUPPI, gruppoDi, leggiRegistro, mancaSempre, nomeRiga, oggiIn, ore, percento, PERCHE_MANCA, PERIODI, piuGiorni, SENZA_FILTRI, STATO_PERIODO, suCheCosa, testoErroreStatistiche, UNA_PERSONA, valore,
+  type Definizione, type Domanda, type EsitoStatistiche, type Periodo, type Qualifica, type Registro,
 } from "../statistiche/api";
 
 interface Props { client: Client; profilo: Profilo; sessioneScaduta: () => void; fuso?: string | undefined }
@@ -95,7 +95,7 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
   return (
     <section>
       <h1>Statistiche</h1>
-      <p>Come sono andate le visite in un periodo, per una o più sedi. I numeri si calcolano al momento e non vengono salvati.</p>
+      <p>Come sono andate le visite in un periodo, per una o più sedi, e quanto sono stati impegnati operatori e mezzi. I numeri si calcolano al momento e non vengono salvati.</p>
       <form onSubmit={(e) => void invia(e)} noValidate>
         <div className="filtri">
           <Selezione id="stat-periodo" etichetta="Periodo" valore={periodo} suCambio={(v) => { if (v === "date" && periodo !== "date") { setDa(giorni.da); setA(giorni.a); } setPeriodo(v as Periodo); }} opzioni={PERIODI} />
@@ -149,25 +149,36 @@ function Risultato({ esito, definizioni, prestazioni, fuso }: { esito: EsitoStat
         {esito.sites.length === 1 ? "Sede" : "Sedi"}: {esito.sites.map((s) => s.name).join(", ")}. {filtri.length ? `Filtri: ${filtri.join(", ")}.` : "Nessun filtro."} Dati aggiornati alle {ora} del {data(oggiIn(fuso, letti))}.
       </p>
       {GRUPPI.map(({ gruppo, titolo }) => {
-        const righe = esito.results.flatMap((m) => { const d = perChiave.get(m.metric_key); return d?.group === gruppo ? [{ m, d }] : []; });
-        return righe.length === 0 ? null : (
-          <div className="tabella-statistiche" key={gruppo}>
-            <table>
-              <caption>{titolo}</caption>
-              <thead><tr><th scope="col">Indicatore</th><th scope="col" className="numero">Valore</th><th scope="col">Su che cosa è calcolato</th></tr></thead>
-              <tbody>
-                {righe.map(({ m, d }, i) => (
-                  <tr key={`${m.metric_key}-${m.measure}`}>
-                    <th scope="row">{nomeRiga(m, d)}{righe[i - 1]?.d !== d && <p className="aiuto">{d.definition}</p>}</th>
-                    <td className="numero">{valore(m)}</td>
-                    <td>{suCheCosa(m)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        const tutte = esito.results.flatMap((m) => { const d = perChiave.get(m.metric_key); return d && gruppoDi(m, d) === gruppo ? [{ m, d }] : []; });
+        // con un filtro sulle visite questi gruppi non hanno numeri: lo dice una frase sola, sotto
+        const righe = tutte.filter(({ m }) => !mancaSempre(m) && !(SENZA_FILTRI.includes(gruppo) && m.quality.reason === "filter_not_supported"));
+        const mancano = PERCHE_MANCA.flatMap((p) => { const nomi = tutte.filter(({ m }) => mancaSempre(m) && m.quality.reason === p.motivo).map(({ m, d }) => nomeRiga(m, d)); return nomi.length ? [{ ...p, nomi }] : []; });
+        if (righe.length === 0 && mancano.length === 0) return null;
+        return (
+          <Fragment key={gruppo}>
+            {righe.length > 0 && (
+              <div className="tabella-statistiche">
+                <table>
+                  <caption>{titolo}</caption>
+                  <thead><tr><th scope="col">Indicatore</th><th scope="col" className="numero">Valore</th><th scope="col">Su che cosa è calcolato</th></tr></thead>
+                  <tbody>
+                    {righe.map(({ m, d }, i) => (
+                      <tr key={`${m.metric_key}-${m.measure}`}>
+                        <th scope="row">{nomeRiga(m, d)}{righe[i - 1]?.d !== d && <p className="aiuto">{d.definition}</p>}</th>
+                        <td className="numero">{valore(m)}</td>
+                        <td>{suCheCosa(m)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {mancano.map((x) => <p key={x.motivo} className="aiuto">{x.titolo}: {x.nomi.map((t) => t.charAt(0).toLowerCase() + t.slice(1)).join(", ")}. {x.perche}</p>)}
+            {gruppo === "operatori" && esito.qualifications && <PerQualifica righe={esito.qualifications} definizione={perChiave.get("KPI-RIS-08")?.definition} />}
+          </Fragment>
         );
       })}
+      {filtri.length > 0 && <p>Operatori, mezzi e viaggi non dipendono da prestazione, priorità o tipo di richiesta: togli i filtri per vederli.</p>}
       {esito.reasons && (
         <>
           <h3>Perché le visite non sono state completate</h3>
@@ -189,6 +200,39 @@ function Risultato({ esito, definizioni, prestazioni, fuso }: { esito: EsitoStat
           )}
         </>
       )}
+    </>
+  );
+}
+
+function PerQualifica({ righe, definizione }: { righe: Qualifica[]; definizione: string | undefined }) {
+  if (righe.length === 0) return <p>Nessuna qualifica con ore lavorabili o visite nel periodo.</p>;
+  return (
+    <>
+      <div className="tabella-statistiche">
+        <table>
+          <caption>Operatori per qualifica</caption>
+          <thead>
+            <tr>
+              <th scope="col">Qualifica</th><th scope="col" className="numero">Persone</th><th scope="col" className="numero">Ore lavorabili</th><th scope="col" className="numero">Parte impegnata</th>
+              <th scope="col" className="numero">Ore di visita previste</th><th scope="col" className="numero">Ore di visita svolte</th>
+            </tr>
+          </thead>
+          <tbody>
+            {righe.map((q, i) => (
+              <tr key={`${q.name}-${i}`}>
+                <th scope="row">{q.name}</th><td className="numero">{q.people.toLocaleString("it-IT")}</td>
+                {q.quality.reason === "single_person" ? <td colSpan={4}>{UNA_PERSONA}</td> : (
+                  <>
+                    <td className="numero">{ore(q.available_hours)}</td><td className="numero">{percento(q.saturation)}</td><td className="numero">{ore(q.planned_service_hours)}</td>
+                    <td className="numero">{ore(q.actual_service_hours)}{q.actual_quality.status === "partial" && <span className="aiuto"> (dato parziale)</span>}</td>
+                  </>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="aiuto">{definizione}</p>
     </>
   );
 }

@@ -79,6 +79,34 @@ test("numeri con il loro conto; un dato che manca è detto a parole, mai zero", 
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("operatori, mezzi e viaggi: previsto e mancante a parole, mai uno zero né il numero di una persona", async () => {
+  monta();
+  await apri();
+  premi();
+  await screen.findByRole("table", { name: "Viaggi" });
+  const tabella = (name: string) => within(screen.getByRole("table", { name })).getAllByRole("row").slice(1).map((r) => r.textContent);
+  expect(riga(/^Uso delle ore lavorabili/)).toContain("61,5%4,0 ore su 6,5");
+  expect(riga(/^Ore di visita svolte/)).toContain("1,0 oreDato parziale: si conoscono 3 visite su 5");
+  expect(tabella("Mezzi")).toHaveLength(2);
+  expect(riga(/^Mezzi usati/)).toContain("2");
+  expect(riga(/^Ore impegnate con il mezzo fermo/)).toContain("0,0 ore");
+  expect(tabella("Viaggi")).toHaveLength(1);
+  expect(riga(/^Chilometri previsti/)).toContain("1.234,6 kmDato parziale: 8 tratte su 10 hanno i chilometri");
+  expect(screen.getByText(/^Non misurati: chilometri effettivi\. Il programma non segue/)).toBeTruthy();
+  expect(screen.getByText(/^Non calcolabili: mezzi disponibili\. Servono gli orari/)).toBeTruthy();
+  expect(tabella("Operatori per qualifica")).toEqual(["OSS3120,0 ore45,3%30,0 ore12,5 ore (dato parziale)", "Fisioterapista1Non mostrato: c'è una sola persona"]);
+  expect(screen.queryByText(/togli i filtri per vederli/)).toBeNull();
+});
+
+test("con un filtro sulle visite operatori e mezzi lasciano il posto a una frase", async () => {
+  const senza = esitoStat().results.map((m) => (m.metric_key.startsWith("KPI-VIS") ? m : { ...m, value: null, numerator: null, denominator: null, quality: { status: "not_applicable" as const, reason: "filter_not_supported" as const } }));
+  monta({ calcolo: () => json(200, esitoStat({ filters: { kind: "singola" }, results: senza, qualifications: null })) });
+  await apri();
+  premi();
+  await screen.findByText(/togli i filtri per vederli/);
+  for (const name of ["Operatori", "Mezzi", "Viaggi", "Operatori per qualifica"]) expect(screen.queryByRole("table", { name })).toBeNull();
+});
+
 test("dati insufficienti e periodo futuro si dicono a parole", async () => {
   const manca = (metric_key: string, reason: "pending_outcome" | "insufficient_coverage") => ({
     metric_key, measure: "rate" as const, unit: "percento" as const, value: null, numerator: null, denominator: 0, quality: { status: "unavailable" as const, reason, valid_count: 0, expected_count: 3 },

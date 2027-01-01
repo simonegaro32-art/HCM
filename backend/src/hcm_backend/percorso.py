@@ -23,7 +23,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import giri, storico, viaggi
+from hcm_backend import giri, stime, storico, viaggi
 from hcm_backend.occupazioni import NuovaOccupazione, Sostituita
 
 EVENTO_GIRO = "visita.giro_aggiornato"
@@ -50,8 +50,30 @@ _FERMATA = text(
 )
 _TRATTA = text(
     "INSERT INTO route_leg (tenant_id, site_id, route_block_id, from_stop_id, to_stop_id, planned_departure, "
-    "planned_arrival, nominal_travel_s, buffer_s, travel_source) "
-    "VALUES (:t, :s, :b, :da, :a, :pd, :pa, :nom, :buf, 'matrice_finta')"
+    "planned_arrival, planned_distance_m, nominal_travel_s, buffer_s, travel_source) "
+    "VALUES (:t, :s, :b, :da, :a, :pd, :pa, :m, :nom, :buf, 'matrice_finta')"
+)
+_COORDINATE_SEDE = text("SELECT coordinates[0], coordinates[1] FROM site WHERE tenant_id = :t AND id = :s")
+# la stima della stessa tratta, nello stesso verso, piu vicina all'ora in cui si parte
+_METRI_STIMATI = text(
+    "SELECT e.distance_m FROM travel_estimate e WHERE e.tenant_id = :t AND e.site_id = :s AND e.origin_ref = :da "
+    "AND e.destination_ref = :a AND e.source = 'matrice_finta' "
+    "ORDER BY abs(extract(epoch FROM e.departure_at - CAST(:quando AS timestamptz))) LIMIT 1"
+)
+# stima scaduta: i minuti vengono dal giro di prima (DEC-122 p.3), quindi anche i metri. Nulla = la sede
+_METRI_DI_PRIMA = text(
+    "SELECT l.planned_distance_m FROM route_leg l "
+    "JOIN route_block b ON b.tenant_id = l.tenant_id AND b.id = l.route_block_id "
+    "JOIN route_stop da ON da.tenant_id = l.tenant_id AND da.id = l.from_stop_id "
+    "JOIN route_stop a ON a.tenant_id = l.tenant_id AND a.id = l.to_stop_id "
+    "LEFT JOIN visit_schedule_revision p ON p.tenant_id = l.tenant_id AND p.id = da.visit_schedule_revision_id "
+    "LEFT JOIN visit_schedule_revision d ON d.tenant_id = l.tenant_id AND d.id = a.visit_schedule_revision_id "
+    "WHERE l.tenant_id = :t AND l.site_id = :s AND b.id IN (SELECT r.route_block_id FROM route_stop r "
+    "JOIN visit_schedule_revision x ON x.tenant_id = r.tenant_id AND x.id = r.visit_schedule_revision_id "
+    "WHERE r.tenant_id = :t AND x.visit_id = COALESCE(CAST(:prima AS uuid), CAST(:dopo AS uuid))) "
+    "AND p.visit_id IS NOT DISTINCT FROM CAST(:prima AS uuid) AND d.visit_id IS NOT DISTINCT FROM CAST(:dopo AS uuid) "
+    "AND l.nominal_travel_s = :nom AND l.planned_distance_m IS NOT NULL "
+    "ORDER BY b.created_at DESC, b.id LIMIT 1"
 )
 _ASSEGNA = text(
     "INSERT INTO visit_role_assignment (tenant_id, site_id, visit_id, visit_schedule_revision_id, occurrence_id, "
@@ -176,11 +198,12 @@ async def scrivi_giro(
             {**base, "id": tappe[i], "n": i + 1, "k": "visita", "vr": revisione, "ar": arrivo, "st": f.inizio, "dp": f.fine},
         )  # fmt: skip
     await conn.execute(_FERMATA, {**riga, "id": tappe[-1], "n": len(tappe), "ar": p.rientro})
+    metri = await _metri(conn, x, p)
     for i, ((da, a), tr) in enumerate(zip(pairwise(tappe), p.tratte, strict=False)):
         partenza = p.partenza if i == 0 else tr.partenza  # la preparazione del mezzo sta nella prima
         await conn.execute(
             _TRATTA,
-            {**base, "da": da, "a": a, "pd": partenza, "pa": max(tr.arrivo, partenza), "nom": tr.viaggio_min * 60,
+            {**base, "da": da, "a": a, "pd": partenza, "pa": max(tr.arrivo, partenza), "m": metri[i], "nom": tr.viaggio_min * 60,
              "buf": tr.margine_min * 60},
         )  # fmt: skip
     periodo = (s, p.partenza, p.rientro, blocco, x.revisione)
@@ -188,6 +211,40 @@ async def scrivi_giro(
         *(NuovaOccupazione("operatore", o, *periodo) for o in squadra),
         NuovaOccupazione("veicolo", veicolo, *periodo),
     ]
+
+
+async def _metri(conn: AsyncConnection, x: Contesto, p: giri.Percorso) -> list[int | None]:
+    """La lunghezza di ogni tratta, dalle stime gia ricevute: nessuna richiesta in piu. Se non si trova resta nulla, mai ricavata
+    dai minuti ne dalle coordinate (REQ-REP-003, DEC-197)."""
+    if not p.tratte:
+        return []
+    r = (await conn.execute(_COORDINATE_SEDE, {"t": x.tenant, "s": x.sede})).one()
+    sede = viaggi.Punto(float(r[0]), float(r[1])) if r[0] is not None else None
+    punti = [sede, *(f.domicilio for f in p.fermate), sede]
+    visite = [None, *(f.visita for f in p.fermate), None]
+    esito: list[int | None] = []
+    for i, tr in enumerate(p.tratte):
+        da, a = punti[i], punti[i + 1]
+        metri: int | None = None
+        if da is not None and da == a:
+            metri = 0
+        elif da is not None and a is not None:
+            rif = {
+                "da": stime.impronta(x.tenant, da),
+                "a": stime.impronta(x.tenant, a),
+                "quando": tr.partenza,
+            }
+            metri = (
+                await conn.execute(_METRI_STIMATI, {"t": x.tenant, "s": x.sede, **rif})
+            ).scalar_one_or_none()
+            prima, dopo = visite[i], visite[i + 1]
+            if metri is None and (i == 0 or prima is not None) and (i == len(p.fermate) or dopo is not None):
+                vecchia = {"prima": prima, "dopo": dopo, "nom": tr.viaggio_min * 60}
+                metri = (
+                    await conn.execute(_METRI_DI_PRIMA, {"t": x.tenant, "s": x.sede, **vecchia})
+                ).scalar_one_or_none()
+        esito.append(metri)
+    return esito
 
 
 async def _sposta(
