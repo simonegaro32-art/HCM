@@ -14621,6 +14621,488 @@
         "title": "ReimpostazionePassword",
         "type": "object"
       },
+      "RepDefinizione": {
+        "description": "Una voce del registro: che cosa si misura e come, uguale per schermo ed esportazioni.",
+        "properties": {
+          "basis": {
+            "enum": [
+              "actual",
+              "planned"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "cohort": {
+            "enum": [
+              "ingresso",
+              "domanda",
+              "appuntamento"
+            ],
+            "title": "Cohort",
+            "type": "string"
+          },
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "filters": {
+            "items": {
+              "enum": [
+                "service_id",
+                "priority",
+                "kind"
+              ],
+              "type": "string"
+            },
+            "title": "Filters",
+            "type": "array"
+          },
+          "group": {
+            "enum": [
+              "domanda",
+              "esiti",
+              "puntualita",
+              "durata",
+              "attesa",
+              "urgenze",
+              "continuita"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "metric_key": {
+            "title": "Metric Key",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "metric_key",
+          "version",
+          "group",
+          "label",
+          "definition",
+          "cohort",
+          "basis",
+          "filters"
+        ],
+        "title": "RepDefinizione",
+        "type": "object"
+      },
+      "RepDomanda": {
+        "additionalProperties": false,
+        "description": "`period_end` escluso. Senza `site_ids` valgono tutte le sedi del mandato; senza `metrics` tutti gli indicatori.",
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/RepFiltri",
+            "default": {}
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metrics"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "site_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site Ids"
+          }
+        },
+        "required": [
+          "period_start",
+          "period_end"
+        ],
+        "title": "RepDomanda",
+        "type": "object"
+      },
+      "RepEsito": {
+        "properties": {
+          "data_as_of": {
+            "format": "date-time",
+            "title": "Data As Of",
+            "type": "string"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/RepFiltri"
+          },
+          "metric_version": {
+            "title": "Metric Version",
+            "type": "string"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "period_state": {
+            "enum": [
+              "concluso",
+              "in_corso",
+              "futuro"
+            ],
+            "title": "Period State",
+            "type": "string"
+          },
+          "reasons": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RepMotivo"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasons"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/RepMisura"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/RepSede"
+            },
+            "title": "Sites",
+            "type": "array"
+          }
+        },
+        "required": [
+          "period_start",
+          "period_end",
+          "period_state",
+          "sites",
+          "filters",
+          "data_as_of",
+          "metric_version",
+          "results",
+          "reasons"
+        ],
+        "title": "RepEsito",
+        "type": "object"
+      },
+      "RepFiltri": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "singola",
+                  "ricorrente"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ordinaria",
+                  "urgente"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
+          "service_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service Id"
+          }
+        },
+        "title": "RepFiltri",
+        "type": "object"
+      },
+      "RepMisura": {
+        "description": "`numerator` nella stessa unita di `value`, tranne che per le percentuali (conteggio). Nessun arrotondamento.",
+        "properties": {
+          "denominator": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Denominator"
+          },
+          "measure": {
+            "enum": [
+              "count",
+              "satisfied",
+              "rate",
+              "mean"
+            ],
+            "title": "Measure",
+            "type": "string"
+          },
+          "metric_key": {
+            "title": "Metric Key",
+            "type": "string"
+          },
+          "numerator": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numerator"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/RepQualita"
+          },
+          "unit": {
+            "enum": [
+              "richieste",
+              "prestazioni",
+              "visite",
+              "percento",
+              "minuti",
+              "ore"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "metric_key",
+          "measure",
+          "unit",
+          "value",
+          "numerator",
+          "denominator",
+          "quality"
+        ],
+        "title": "RepMisura",
+        "type": "object"
+      },
+      "RepMotivo": {
+        "description": "KPI-VIS-19. `share`: percentuale sulle visite con quell'esito.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": [
+              "annullata",
+              "interrotta",
+              "non_eseguita"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason_code": {
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "share": {
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "outcome",
+          "reason_code",
+          "count",
+          "share"
+        ],
+        "title": "RepMotivo",
+        "type": "object"
+      },
+      "RepQualita": {
+        "description": "`valid_count` su `expected_count`: quanti fatti si sono potuti usare fra quelli che servivano.",
+        "properties": {
+          "expected_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Count"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "zero_denominator",
+                  "insufficient_coverage",
+                  "filter_not_supported"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "complete",
+              "partial",
+              "unavailable",
+              "not_applicable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "valid_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Count"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "RepQualita",
+        "type": "object"
+      },
+      "RepRegistro": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RepDefinizione"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "max_days": {
+            "title": "Max Days",
+            "type": "integer"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/RepSede"
+            },
+            "title": "Sites",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "max_days",
+          "sites",
+          "items"
+        ],
+        "title": "RepRegistro",
+        "type": "object"
+      },
+      "RepSede": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "RepSede",
+        "type": "object"
+      },
       "RetAnteprima": {
         "properties": {
           "after": {
@@ -34558,6 +35040,216 @@
         "summary": "Qualifiche Modifica",
         "tags": [
           "cataloghi"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/reporting/metrics": {
+      "get": {
+        "description": "Gli indicatori disponibili, come si calcolano, con quali filtri, e le sedi fra cui scegliere.",
+        "operationId": "statistiche_indicatori",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepRegistro"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Statistiche Indicatori",
+        "tags": [
+          "statistiche"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/reporting/queries": {
+      "post": {
+        "description": "Calcola gli indicatori adesso, per un periodo e una o piu sedi del proprio mandato, senza salvarli.\nUn dato che non si puo calcolare ha `value` nullo e il motivo in `quality`, mai zero.",
+        "operationId": "statistiche_interroga",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepDomanda"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepEsito"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Statistiche Interroga",
+        "tags": [
+          "statistiche"
         ]
       }
     },

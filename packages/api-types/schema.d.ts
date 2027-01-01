@@ -1867,6 +1867,47 @@ export interface paths {
         patch: operations["qualifiche_modifica"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/reporting/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Statistiche Indicatori
+         * @description Gli indicatori disponibili, come si calcolano, con quali filtri, e le sedi fra cui scegliere.
+         */
+        get: operations["statistiche_indicatori"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/reporting/queries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Statistiche Interroga
+         * @description Calcola gli indicatori adesso, per un periodo e una o piu sedi del proprio mandato, senza salvarli.
+         *     Un dato che non si puo calcolare ha `value` nullo e il motivo in `quality`, mai zero.
+         */
+        post: operations["statistiche_interroga"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/retention/legal-holds": {
         parameters: {
             query?: never;
@@ -10598,6 +10639,180 @@ export interface components {
              * Format: date-time
              */
             temp_expires_at: string;
+        };
+        /**
+         * RepDefinizione
+         * @description Una voce del registro: che cosa si misura e come, uguale per schermo ed esportazioni.
+         */
+        RepDefinizione: {
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "actual" | "planned";
+            /**
+             * Cohort
+             * @enum {string}
+             */
+            cohort: "ingresso" | "domanda" | "appuntamento";
+            /** Definition */
+            definition: string;
+            /** Filters */
+            filters: ("service_id" | "priority" | "kind")[];
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "domanda" | "esiti" | "puntualita" | "durata" | "attesa" | "urgenze" | "continuita";
+            /** Label */
+            label: string;
+            /** Metric Key */
+            metric_key: string;
+            /** Version */
+            version: string;
+        };
+        /**
+         * RepDomanda
+         * @description `period_end` escluso. Senza `site_ids` valgono tutte le sedi del mandato; senza `metrics` tutti gli indicatori.
+         */
+        RepDomanda: {
+            /** @default {} */
+            filters: components["schemas"]["RepFiltri"];
+            /** Metrics */
+            metrics?: string[] | null;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /** Site Ids */
+            site_ids?: string[] | null;
+        };
+        /** RepEsito */
+        RepEsito: {
+            /**
+             * Data As Of
+             * Format: date-time
+             */
+            data_as_of: string;
+            filters: components["schemas"]["RepFiltri"];
+            /** Metric Version */
+            metric_version: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Period State
+             * @enum {string}
+             */
+            period_state: "concluso" | "in_corso" | "futuro";
+            /** Reasons */
+            reasons: components["schemas"]["RepMotivo"][] | null;
+            /** Results */
+            results: components["schemas"]["RepMisura"][];
+            /** Sites */
+            sites: components["schemas"]["RepSede"][];
+        };
+        /** RepFiltri */
+        RepFiltri: {
+            /** Kind */
+            kind?: ("singola" | "ricorrente") | null;
+            /** Priority */
+            priority?: ("ordinaria" | "urgente") | null;
+            /** Service Id */
+            service_id?: string | null;
+        };
+        /**
+         * RepMisura
+         * @description `numerator` nella stessa unita di `value`, tranne che per le percentuali (conteggio). Nessun arrotondamento.
+         */
+        RepMisura: {
+            /** Denominator */
+            denominator: number | null;
+            /**
+             * Measure
+             * @enum {string}
+             */
+            measure: "count" | "satisfied" | "rate" | "mean";
+            /** Metric Key */
+            metric_key: string;
+            /** Numerator */
+            numerator: number | null;
+            quality: components["schemas"]["RepQualita"];
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "richieste" | "prestazioni" | "visite" | "percento" | "minuti" | "ore";
+            /** Value */
+            value: number | null;
+        };
+        /**
+         * RepMotivo
+         * @description KPI-VIS-19. `share`: percentuale sulle visite con quell'esito.
+         */
+        RepMotivo: {
+            /** Count */
+            count: number;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "annullata" | "interrotta" | "non_eseguita";
+            /** Reason Code */
+            reason_code: string;
+            /** Share */
+            share: number;
+        };
+        /**
+         * RepQualita
+         * @description `valid_count` su `expected_count`: quanti fatti si sono potuti usare fra quelli che servivano.
+         */
+        RepQualita: {
+            /** Expected Count */
+            expected_count?: number | null;
+            /** Reason */
+            reason?: ("zero_denominator" | "insufficient_coverage" | "filter_not_supported") | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "complete" | "partial" | "unavailable" | "not_applicable";
+            /** Valid Count */
+            valid_count?: number | null;
+        };
+        /** RepRegistro */
+        RepRegistro: {
+            /** Items */
+            items: components["schemas"]["RepDefinizione"][];
+            /** Max Days */
+            max_days: number;
+            /** Sites */
+            sites: components["schemas"]["RepSede"][];
+            /** Version */
+            version: string;
+        };
+        /** RepSede */
+        RepSede: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** RetAnteprima */
         RetAnteprima: {
@@ -21621,6 +21836,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    statistiche_indicatori: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepRegistro"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    statistiche_interroga: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepDomanda"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepEsito"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

@@ -26,6 +26,7 @@ import type { Destinazione } from "./pagine/Onboarding";
 // Pagine di amministrazione (UI-ADM-01, 02, 04): pezzi separati del bundle, scaricati solo quando servono.
 const GestioneAccount = lazy(() => import("./gestione/GestioneAccount"));
 const Permessi = lazy(() => import("./gestione/Permessi"));
+const StatistichePagina = lazy(() => import("./pagine/Statistiche"));
 const Cataloghi = lazy(() => import("./pagine/Cataloghi"));
 const OperatoriPagina = lazy(() => import("./pagine/Operatori"));
 const VeicoliPagina = lazy(() => import("./pagine/Veicoli"));
@@ -50,7 +51,7 @@ function testoMenuAvvisi(a: ContoAvvisi): string {
   const parti = [a?.daLeggere ? `${a.daLeggere} da leggere` : "", a?.urgenti ? `${a.urgenti} ${a.urgenti === 1 ? "urgente" : "urgenti"}` : ""].filter(Boolean);
   return parti.length ? `Avvisi (${parti.join(", ")})` : "Avvisi";
 }
-type Vista = "lavoro" | "avvisi" | "messaggi" | "annunci" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "pazienti" | "richieste" | "conflitti" | "mappa" | "indirizzi" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
+type Vista = "lavoro" | "avvisi" | "messaggi" | "annunci" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "pazienti" | "richieste" | "conflitti" | "mappa" | "indirizzi" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding" | "statistiche";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -483,6 +484,9 @@ export default function App({ client: dato }: { client?: Client }) {
           <button type="button" aria-current={vista === "formati" ? "page" : undefined} onClick={() => setVista("formati")}>Formati Excel</button>
         )}
         {direzione && (
+          <button type="button" aria-current={vista === "statistiche" ? "page" : undefined} onClick={() => setVista("statistiche")}>Statistiche</button>
+        )}
+        {direzione && (
           <button type="button" aria-current={vista === "permessi" ? "page" : undefined} onClick={() => { setPermessiDi(undefined); setVista("permessi"); }}>Permessi e deleghe</button>
         )}
         <button type="button" aria-current={vista === "mio" ? "page" : undefined} onClick={() => setVista("mio")}>Il mio account</button>
@@ -653,6 +657,10 @@ export default function App({ client: dato }: { client?: Client }) {
         ) : vista === "marchio" ? (
           <Suspense fallback={<p>Caricamento pagina…</p>}>
             <MarchioPagina client={client} profilo={profilo} logoUrl={logoUrl} suAggiornato={marchioAggiornato} sessioneScaduta={sessioneScaduta} />
+          </Suspense>
+        ) : vista === "statistiche" ? (
+          <Suspense fallback={<p>Caricamento pagina…</p>}>
+            <StatistichePagina client={client} profilo={profilo} sessioneScaduta={sessioneScaduta} fuso={attiva?.timezone} />
           </Suspense>
         ) : vista === "permessi" ? (
           <Suspense fallback={<p>Caricamento pagina…</p>}>
