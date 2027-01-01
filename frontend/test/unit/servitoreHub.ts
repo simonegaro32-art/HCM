@@ -60,6 +60,11 @@ export const annuncio = (n: number, over: Partial<S["AnnVoce"]> = {}): S["AnnVoc
 });
 /** Un file ricevuto. */
 export const allegato = (n: number, name = "turni.pdf", media_type = "application/pdf"): S["FilAllegato"] => ({ id: `f1000000-0000-4000-8000-${String(n).padStart(12, "0")}`, name, media_type, size_bytes: 2048, client_file_id: null });
+/** Un risultato dell'archivio: un messaggio di Neri Anna. */
+export const trovato = (n: number, over: Partial<S["CerVoce"]> = {}): S["CerVoce"] => ({
+  id: `ce000000-0000-4000-8000-${String(n).padStart(12, "0")}`, kind: "sede", conversation_id: "cb000000-0000-4000-8000-000000000001", operator_id: OPA, operator_name: "Neri Anna", office_account_id: null, office_name: null, sequence: n, title: null, body: `Risultato ${n}`,
+  preview: false, archived_at: null, author_side: "operatore", author_name: "Neri Anna", mine: false, sent_at: "2026-12-14T08:00:00Z", urgent: null, attachments: [], found_in_files: [], ...over,
+});
 /** Il messaggio urgente `n` di Neri Anna, che nessuno ha ancora preso. */
 export const urgenza = (n: number, over: Partial<S["UrgVoce"]> = {}): S["UrgVoce"] => ({
   id: `cc000000-0000-4000-8000-${String(n).padStart(12, "0")}`, state: "in_attesa", version: 1, opened_at: "2026-12-14T08:00:02Z", assigned_name: null, assigned_to_me: false, claimed_at: null, resolved_at: null, outcome: null,
@@ -98,6 +103,8 @@ export interface OpzioniHub {
   urgenzeA?: Partial<Pick<S["UrgElenco"], "people" | "can_manage">>;
   riepilogo?: Partial<S["UrgQuadro"]>;
   chatA?: Partial<Pick<S["MesElenco"], "operators" | "can_write_site" | "can_write_direct" | "can_attach">>;
+  /** Risposte dell'archivio, in ordine; finite quelle, vuoto. */
+  archivio?: Partial<S["CerPagina"]>[];
   /** Annunci della sede: l'array cambia come farebbe il server. */
   annunci?: S["AnnVoce"][];
   /** Il contenuto di ogni file aperto. */
@@ -188,6 +195,7 @@ export function creaHub(opz: OpzioniHub = {}) {
       const tutte = opz.urgenze ?? [];
       const aperte = tutte.filter((x) => x.state !== "risolta");
       const conta = (f: (x: S["UrgVoce"]) => boolean) => tutte.filter(f).length;
+      if (figlio === "search") return json(200, { items: [], next_cursor: null, searches_files: true, pending_files: 0, partial_files: 0, unreadable_files: 0, as_of: TS, ...opz.archivio?.shift() } satisfies S["CerPagina"]);
       if (figlio === "dashboard") return json(200, { waiting_count: conta((x) => x.state === "in_attesa"), in_charge_count: conta((x) => x.state === "in_carico"), mine_count: conta((x) => x.state === "in_carico" && x.assigned_to_me), resolved_count: conta((x) => x.state === "risolta"), unread_count: 0, unread_conversations: 0, conversations: [], as_of: TS, ...opz.riepilogo } satisfies S["UrgQuadro"]);
       if (r.method === "GET") return json(200, { items: u.searchParams.get("state") === "risolte" ? tutte.filter((x) => x.state === "risolta") : aperte, truncated: false, waiting_count: conta((x) => x.state === "in_attesa"), mine_count: conta((x) => x.state === "in_carico" && x.assigned_to_me), people: [{ account_id: "cd000000-0000-4000-8000-000000000001", name: "Utente Prova", me: true }, COLLEGA], can_manage: true, me: io, as_of: TS, ...opz.urgenzeA } satisfies S["UrgElenco"]);
       const [, quale, azione] = figlio!.split("/");

@@ -24,6 +24,7 @@ import {
   contenutoMessaggio, conversazioneCon, daConservare, daLeggere, fileDi, leggiChat, leggiPagina, mancano, righe, segnaLetti, testoPulito, TIPO_MESSAGGIO, ultimoNumero, unisci, validaChat, validaPagina,
   type Chat, type Destinatario, type Letto, type Locale, type Pagina, type Riga, type StatoRiga,
 } from "../messaggi/messaggi-pura";
+import { cerca, type Risultati } from "../messaggi/ricerca-pura";
 import { leggiAnnuncio, leggiAnnunci, leggiArchivio, scaduto, segnaAperto, validaAnnunci, type Annunci, type Annuncio, type AnnuncioIntero } from "../annunci/annunci-pura";
 import {
   chiediFile, mandaFile, scaricaFile, SPAZIO_RICEVUTI, type Allegato, type ArchivioFile, type EsitoFile, type FileInUscita, type FileLetto, type FileRicevuto, type FileScelto, type ProblemaFile, type StatoFile,
@@ -1055,6 +1056,10 @@ export class Lavoro {
     const c = this.s.chat === null ? undefined : conversazioneCon(this.s.chat.dati, d);
     const primo = c === undefined ? undefined : this.s.messaggi.get(c.id)?.items[0]?.sequence;
     return c === undefined || primo === undefined || (await this.leggiMessaggi(c.id, primo)) === null;
+  }
+  /** Solo con la rete; parole e risultati non restano sul telefono. */
+  cercaMessaggi(parole: string, cursore?: string): Promise<Letto<Risultati>> {
+    return cerca(this.o.fetch, this.o.base, parole, cursore);
   }
   private async tieniConversazioni(ids: ReadonlySet<string>): Promise<void> {
     const via = [...this.s.messaggi.keys()].filter((id) => !ids.has(id));

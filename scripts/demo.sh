@@ -97,6 +97,16 @@ for i in range(30):
   fi
 }
 
+# Il lettore dei file per la ricerca (W-CHT-020): se non si prepara o non legge, il resto della demo funziona lo stesso.
+accendi_lettore() {
+  local giro
+  if { [ -n "${HCM_DEMO_SENZA_COSTRUIRE:-}" ] || dc build -q lettore; } && dc up -d --no-build lettore \
+    && giro="$(dc run --rm -T lettore python -m hcm_backend.worker --once testi 2>/dev/null)" && printf '%s\n' "$giro" | grep -q '^testi: aziende .*, errori 0$'; then
+    return 0
+  fi
+  echo "        Attenzione: la ricerca non guarda dentro i file. Messaggi, annunci e allegati funzionano. Mandami: docker logs hcm-demo-lettore-1"
+}
+
 avvia() {
   serve_docker
   mkdir -p "$STATO"
@@ -125,9 +135,10 @@ avvia() {
   # i lavori in sottofondo: orari ricalcolati, avvisi, mappa dei mezzi (M08)
   if grep -q '^HCM_DB_MAINT_PASSWORD=' "$ENV_FILE"; then
     dc up -d hub worker worker-urgente programmatore
+    accendi_lettore
   else
     dc up -d hub worker worker-urgente
-    echo "Questa demo è di prima di M08: la mappa dei mezzi resta vuota. Per averla: bash scripts/demo.sh azzera, poi di nuovo avvia."
+    echo "Questa demo è di prima di M08: la mappa dei mezzi resta vuota e la ricerca non guarda dentro i file. Per averle: bash scripts/demo.sh azzera, poi di nuovo avvia."
   fi
   if [ ! -f "$STATO/pronta" ]; then
     echo "4 di 4. Creo l'azienda inventata con operatori, turni, veicoli, pazienti e visite…"

@@ -27,7 +27,7 @@ function Aggiornamento({ s, fuso }: { s: Istantanea; fuso: string }) {
 }
 
 /** A chi si può scrivere e che cosa c'è da leggere (UI-APP-08): prima tutto l'ufficio, poi le persone. Nessun numero di telefono. */
-export function Chat({ attiva, apri, apriAnnunci }: { attiva: boolean; apri: (con: Destinatario) => void; apriAnnunci: () => void }) {
+export function Chat({ attiva, apri, apriAnnunci, apriRicerca }: { attiva: boolean; apri: (con: Destinatario) => void; apriAnnunci: () => void; apriRicerca: () => void }) {
   const { lavoro, s } = useLavoro();
   useAdesso();
   const [tira, setTira] = useState(false);
@@ -54,6 +54,7 @@ export function Chat({ attiva, apri, apriAnnunci }: { attiva: boolean; apri: (co
     >
       {!visibile && <Text style={stili.avviso}>{TITOLO_SCADUTO}</Text>}
       {visibile && s.problemaAnnunci !== "negato" && <VoceAnnunci nuovi={annunciNuovi(s, lavoro.adesso())} vecchi={s.problemaAnnunci === "errore" || (s.problemaAnnunci === "rete" && s.problemaChat !== "rete")} apri={apriAnnunci} />}
+      {visibile && !(s.problemaAnnunci === "negato" && s.problemaChat === "negato") && <Pulsante secondario titolo="Cercare nei messaggi" onPress={apriRicerca} />}
       {visibile && <Aggiornamento s={s} fuso={sede?.timezone ?? lavoro.fuso()} />}
       {visibile && chat === null && (
         <Text style={s.problemaChat === null ? stili.testo : stili.avviso}>

@@ -224,6 +224,12 @@ jobs:
           mapfile -t FILES < <(python ../scripts/ci/ripartisci_test_backend.py "$PARTE" 6)
           [ "${#FILES[@]}" -gt 0 ] || { echo "Nessun file di test nella parte $PARTE"; exit 1; }
           echo "Parte $PARTE: ${#FILES[@]} file di test"
+          # W-CHT-020: poppler e Tesseract veri per leggere i file. Dove servono devono esserci: mancando, le prove falliscono.
+          if printf '%s\n' "${FILES[@]}" | grep -q 'test_testo_file\.py$'; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-ita
+            export HCM_STRUMENTI_REQUIRED=1
+          fi
           python -m pytest -q -rs "${FILES[@]}"
       - name: Contratto OpenAPI (un cambio non registrato fa fallire)
         if: steps.present.outputs.backend == 'true' && matrix.parte == 1
@@ -406,7 +412,9 @@ jobs:
           fi
       - name: Build immagine backend
         if: steps.changed.outputs.run == 'true'
-        run: docker build -t "hcm-backend:${HCM_IMAGE_TAG}" backend
+        run: |
+          docker build -t "hcm-backend:${HCM_IMAGE_TAG}" backend
+          docker build -t "hcm-lettore:${HCM_IMAGE_TAG}" --target lettore backend
       - name: Trivy fissato con verifica SHA-256
         if: steps.changed.outputs.run == 'true'
         run: |
@@ -416,7 +424,10 @@ jobs:
           tar -xzf trivy.tgz trivy
       - name: Scansione immagine (vulnerabilità critiche con correzione disponibile bloccano)
         if: steps.changed.outputs.run == 'true'
-        run: ./trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress "hcm-backend:${HCM_IMAGE_TAG}"
+        run: |
+          for immagine in hcm-backend hcm-lettore; do
+            ./trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress "$immagine:${HCM_IMAGE_TAG}"
+          done
       - name: Node fissato con verifica SHA-256 (prova del client dell'hub contro l'API)
         if: steps.changed.outputs.run == 'true'
         run: scripts/ci/installa_node.sh

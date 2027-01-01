@@ -50,7 +50,7 @@ export function statoUrgenza(u: Pick<Urgenza, "state" | "assigned_name" | "assig
 }
 
 /** Sul messaggio, nella conversazione. Le aperte arrivano ogni pochi secondi: una che non c'è più è stata risolta. */
-export function statoNelMessaggio(m: MessaggioChat, aperte: ElencoUrgenze | null): string | null {
+export function statoNelMessaggio(m: Pick<MessaggioChat, "id" | "urgent">, aperte: ElencoUrgenze | null): string | null {
   if (!m.urgent) return null;
   const adesso = aperte?.items.find((u) => u.message_id === m.id);
   if (adesso) return `Urgente. ${statoUrgenza(adesso)}.`;

@@ -115,6 +115,7 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/announcements/{announcement_id}/archive",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/announcements/{announcement_id}/views",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/dashboard",  # M09 ondata 2, W-CHT-004…007
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/search",  # M09 ondata 5, W-CHT-020
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases/{case_id}/claim",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases/{case_id}/reassign",
@@ -325,6 +326,7 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/announcements/{{announcement_id}}/archive", "POST"),
         (f"{base}/announcements/{{announcement_id}}/views", "GET"),
         (f"{base}/chat/dashboard", "GET"),  # W-CHT-004…007
+        (f"{base}/chat/search", "GET"),  # W-CHT-020
         (f"{base}/chat/urgent-cases", "GET"),
         (f"{base}/chat/urgent-cases/{{case_id}}/claim", "POST"),
         (f"{base}/chat/urgent-cases/{{case_id}}/reassign", "POST"),

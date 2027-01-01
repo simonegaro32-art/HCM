@@ -55,7 +55,7 @@ export function Principale({ navigation }: NativeStackScreenProps<Rotte, "Princi
       )}
       {sezione === "Chat" && (
         <View style={stili.contenuto}>
-          <Chat attiva={davanti} apri={(con) => navigation.navigate("Conversazione", { con })} apriAnnunci={() => navigation.navigate("Annunci")} />
+          <Chat attiva={davanti} apri={(con) => navigation.navigate("Conversazione", { con })} apriAnnunci={() => navigation.navigate("Annunci")} apriRicerca={() => navigation.navigate("Ricerca")} />
         </View>
       )}
       {sezione === "Profilo" && (

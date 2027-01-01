@@ -4,7 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { RICORRENZA, PNG_BLU, PNG_ROSSO, PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
 import { VISITE } from "../unit/datiScenari";
-import { allegato, annuncio, avviso, visita, conversazione, mappa, messaggio, proposta, urgenza } from "../unit/servitoreHub";
+import { allegato, annuncio, avviso, visita, conversazione, mappa, messaggio, proposta, trovato, urgenza } from "../unit/servitoreHub";
 
 const NOME_PARAM = "Margine di viaggio in percentuale";
 
@@ -1087,6 +1087,37 @@ test("mappa dei mezzi e indirizzo corretto solo con la tastiera; testo ingrandit
   await premi("Conferma la correzione");
   await expect(page.getByText("Fatto: l'indirizzo di Rosa Bianchi è corretto.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Indirizzi da controllare" })).toBeFocused();
+  expect(new URL(page.url()).search).toBe("");
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("archivio dei messaggi: si cerca, si rilegge e si torna solo con la tastiera; testo ingrandito senza tagli; parole mai nell'indirizzo", async ({ page }) => {
+  const c = conversazione(1, Array.from({ length: 12 }, (_, i) => messaggio(i + 1, `Messaggio ${i + 1}`)), { letti: 12 });
+  const file = allegato(1, `verbale ${"x".repeat(100)}.pdf`);
+  const items = [trovato(8, { id: c.messaggi[7]!.id, body: `Ecco ${"y".repeat(150)}`, attachments: [file], found_in_files: [file.id] }), trovato(9, { kind: "annuncio", conversation_id: null, operator_name: null, operator_id: null, sequence: null, title: "Orario estivo", body: "Dal lunedì" })];
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, hub: { chat: [c], archivio: [{}, { items, pending_files: 1 }] } });
+  await api.pronto;
+  await page.goto("/");
+  const premi = async (nome: string | RegExp) => { await page.getByRole("button", { name: nome }).first().focus(); await page.keyboard.press("Enter"); };
+  await premi(/^Messaggi/);
+  await premi("Cerca nell'archivio");
+  await expect(page.getByRole("heading", { name: "Cercare nell'archivio" })).toBeFocused();
+  await page.getByLabel(/^Parole da cercare/).focus();
+  await page.keyboard.type("guanti");
+  await page.keyboard.press("Enter");
+  const risultati = page.getByRole("list", { name: "Risultati" });
+  await expect(risultati).toContainText("Trovato dentro il file");
+  await premi("Leggi i messaggi vicini");
+  await expect(page.getByRole("region", { name: "Messaggi vicini" })).toContainText("quello trovato");
+  await expect(page.getByText("· quello trovato")).toBeInViewport();
+  if (process.env["HCM_SCATTI"]) await page.screenshot({ path: `${process.env["HCM_SCATTI"]}/archivio.png`, fullPage: true });
+  await page.setViewportSize({ width: 640, height: 800 }); // come un ingrandimento al 200%
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await premi("Apri la conversazione");
+  await expect(page.getByRole("heading", { name: "Neri Anna: canale della sede" })).toBeFocused();
+  await premi("Torna ai risultati della ricerca");
+  await expect(risultati).toBeVisible();
   expect(new URL(page.url()).search).toBe("");
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);

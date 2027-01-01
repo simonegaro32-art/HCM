@@ -9,7 +9,7 @@ Questo file è l'**indice** di M09: evidenze, revisioni e residui stanno in `pac
 | Milestone | M09 — Comunicazioni (HCM-15 §M09, r.205-215; tabella r.565-590) |
 | Prerequisiti | G-M06, G-M07 e G-M08 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2026-12-27 |
-| Decisioni | Ondate = DEC-171; ondata 1 = DEC-172…174; ondata 2 = DEC-175…177; ondata 3 = DEC-178…180; ondata 4 = DEC-181…184 |
+| Decisioni | Ondate = DEC-171; ondata 1 = DEC-172…174; ondata 2 = DEC-175…177; ondata 3 = DEC-178…180; ondata 4 = DEC-181…184; ondata 5 = DEC-185…188 |
 | Gate | G-M09: da preparare nell'ondata 6 |
 | Revisione baseline | 1.1 |
 
@@ -29,10 +29,12 @@ Questo file è l'**indice** di M09: evidenze, revisioni e residui stanno in `pac
 | 2 | W-CHT-004 Messaggi urgenti (record dell'ondata: [W-CHT-004.md](pacchetti/W-CHT-004.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata |
 | 2 | W-CHT-005 Riassegnazione | IMPLEMENTED | come sopra |
 | 2 | W-CHT-006 Disponibilità dell'ufficio | IMPLEMENTED; tempi provvisori (TBD-18) | come sopra |
-| 2 | W-CHT-007 Riepilogo | IMPLEMENTED per il riepilogo; archivio nell'ondata 5 | come sopra, CA parziale |
+| 2 | W-CHT-007 Riepilogo | IMPLEMENTED per il riepilogo; archivio: vedi ondata 5 | come sopra, CA parziale |
 | 3 | W-CHT-010 Annunci della sede (record dell'ondata: [W-CHT-010.md](pacchetti/W-CHT-010.md)) | IMPLEMENTED; allegati con l'ondata 4, notifiche nell'ondata 6 | PASS solo con `ci-ok` verde della PR dell'ondata, CA parziale |
 | 3 | W-CHT-011 Chi ha aperto un annuncio | IMPLEMENTED | come sopra |
 | 3 | W-CHT-012 Scadenza e archivio | IMPLEMENTED | come sopra |
 | 3 | W-CHT-014 Trasferimento, parte annunci | IMPLEMENTED | come sopra |
 | 4 | W-CHT-003 Allegati nei messaggi (record dell'ondata: [W-CHT-003.md](pacchetti/W-CHT-003.md)) | IMPLEMENTED; limiti provvisori (TBD-23) | PASS solo con `ci-ok` verde della PR dell'ondata |
 | 4 | W-CHT-010 Annunci, parte allegati | IMPLEMENTED | come sopra |
+| 5 | W-CHT-020 Ricerca nei testi, nei documenti e nelle scansioni (record dell'ondata: [W-CHT-020.md](pacchetti/W-CHT-020.md)) | IMPLEMENTED; limiti provvisori (TBD-23) | PASS solo con `ci-ok` verde della PR dell'ondata |
+| 5 | W-CHT-007 Archivio | IMPLEMENTED | come sopra |

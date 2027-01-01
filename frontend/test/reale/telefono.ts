@@ -66,6 +66,11 @@ export class Telefono {
     }
     throw new Error(`${nome} non è arrivato al telefono`);
   }
+  /** I nomi dei file nel cui contenuto si trovano queste parole. */
+  async trovati(parole: string): Promise<string[]> {
+    const { items } = await corpo<{ items: { attachments: { id: string; name: string }[]; found_in_files: string[] }[] }>(await this.api.get(`/api/v1/me/chat/search?q=${encodeURIComponent(parole)}`, { headers: this.h }));
+    return items.flatMap((x) => x.attachments.filter((f) => x.found_in_files.includes(f.id)).map((f) => f.name));
+  }
   private async invia(comando: Record<string, unknown>): Promise<void> {
     const id = comando["type"] === "incident.reported" ? comando["target_id"] : randomUUID();
     const tutto = { client_event_id: id, schema_version: 1, occurred_at: new Date().toISOString(), ...comando };
