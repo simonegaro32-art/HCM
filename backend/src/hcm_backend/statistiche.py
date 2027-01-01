@@ -116,8 +116,6 @@ class RepRegistro(BaseModel):
 
 
 _SEDI = text("SELECT id, name, timezone FROM site WHERE tenant_id = :t AND id = ANY(:sedi) ORDER BY name, id")
-# solo per questa transazione; la compilazione JIT qui costa piu della lettura
-_TEMPO = text("SELECT set_config('statement_timeout', :ms, true), set_config('jit', 'off', true)")
 
 _PRESTAZIONE = text("SELECT 1 FROM service_catalog WHERE tenant_id = :t AND id = :i")
 
@@ -335,7 +333,9 @@ class ServizioStatistiche:
             raise
 
     async def _interroga(self, conn: AsyncConnection, sessione: Sessione, domanda: RepDomanda) -> RepEsito:
-        await conn.execute(_TEMPO, {"ms": str(self.tempo_massimo_ms)})
+        # solo per questa transazione; la compilazione JIT qui costa piu della lettura
+        await conn.execute(text(f"SET LOCAL statement_timeout = {int(self.tempo_massimo_ms)}"))
+        await conn.execute(text("SET LOCAL jit = off"))
         attore, mandato = await self._direzione(conn, sessione)
         da, a, f = domanda.period_start, domanda.period_end, domanda.filters
         if not da < a:

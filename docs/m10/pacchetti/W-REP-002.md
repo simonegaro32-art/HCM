@@ -31,6 +31,7 @@ NOT_RUN: misura con molto carico insieme (ST-T31 completo, ondata 5); prova guid
 - `pr-test-analyzer`: 6 rilievi sulle prove, tutti accolti: coorti a cavallo del mese, visita spostata e squadra cambiata, sedi con fusi diversi, dati insufficienti, prova reale sul filtro delle sedi, attesa fissa tolta.
 - `/security-review`, letta dall'autore senza sotto-revisori: nessun rilievo. Frammenti SQL costanti e ogni valore come parametro; ruolo e sedi riletti dal database a ogni richiesta.
 - `type-design-analyzer` non eseguito a parte.
+- CI: il primo giro ha trovato due prove da sistemare. Il limite di tempo ora si imposta come nel resto del progetto (`SET LOCAL`); il controllo di ruolo delle statistiche è aggiunto all'elenco dei controlli conosciuti di `test_tenant_percorso.py`, che ne verifica la forma come per gli altri quattro. Una prova dell'hub sull'archivio dei messaggi scriveva prima che si potesse cercare: ora aspetta.
 
 ## Da confermare con la firma di G-M10
 
