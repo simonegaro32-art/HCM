@@ -10,7 +10,7 @@ import { MOTIVI_ESECUZIONE } from "../hub/testi";
 import { PRIORITA, testoPriorita, TESTO_RETE } from "../richieste/testi";
 import { testoMotivoAnnulla } from "../richieste/varTesti";
 import {
-  calcola, controllaDate, data, ESITI, giorniDi, GRUPPI, gruppoDi, leggiRegistro, mancaSempre, nomeRiga, oggiIn, ore, percento, PERCHE_MANCA, PERIODI, piuGiorni, SENZA_FILTRI, STATO_PERIODO, suCheCosa, testoErroreStatistiche, NASCOSTO, valore,
+  calcola, controllaDate, data, ESITI, giorniDi, GRUPPI, gruppoDi, leggiRegistro, mancaSempre, nomeRiga, oggiIn, ore, percento, PERCHE_MANCA, PERIODI, piuGiorni, SENZA_FILTRI, STATO_PERIODO, suCheCosa, testoErroreStatistiche, NASCOSTO, valore, visiteNote,
   type Definizione, type Domanda, type EsitoStatistiche, type Periodo, type Qualifica, type Registro,
 } from "../statistiche/api";
 
@@ -225,7 +225,7 @@ function PerQualifica({ righe, definizione }: { righe: Qualifica[]; definizione:
               <tr key={`${q.name}-${i}`}>
                 <th scope="row">{q.name}</th><td className="numero">{q.people.toLocaleString("it-IT")}</td>
                 <td className="numero">{cella(q, "available_hours", ore)}</td><td className="numero">{cella(q, "saturation", percento)}</td><td className="numero">{cella(q, "planned_service_hours", ore)}</td>
-                <td className="numero">{cella(q, "actual_service_hours", ore)}{q.actual_service_hours !== null && q.actual_quality.status === "partial" && <span className="aiuto"> (dato parziale)</span>}</td>
+                <td className="numero">{cella(q, "actual_service_hours", ore)}{visiteNote(q) && <span className="aiuto">{visiteNote(q)}</span>}</td>
               </tr>
             ))}
           </tbody>

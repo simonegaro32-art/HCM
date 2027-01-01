@@ -36,8 +36,8 @@ export const esitoStat = (sopra: Partial<Esito> = {}): Esito => ({
     misura("KPI-LOG-01", "actual", "km", null, null, null, { status: "unavailable", reason: "not_measured" }),
   ],
   qualifications: [
-    { name: "OSS", people: 3, available_hours: 120, saturation: 45.25, planned_service_hours: 30, actual_service_hours: 12.5, actual_quality: { status: "partial", reason: "insufficient_coverage" }, hidden: [] },
-    { name: "Fisioterapista", people: 1, available_hours: null, saturation: null, planned_service_hours: 0, actual_service_hours: null, actual_quality: { status: "unavailable", reason: "insufficient_coverage" }, hidden: ["available_hours", "saturation"] },
+    { name: "OSS", people: 3, available_hours: 120, saturation: 45.25, planned_service_hours: 30, actual_service_hours: 12.5, actual_quality: { status: "partial", reason: "insufficient_coverage", valid_count: 20, expected_count: 24 }, hidden: [] },
+    { name: "Fisioterapista", people: 1, available_hours: null, saturation: null, planned_service_hours: 0, actual_service_hours: null, actual_quality: { status: "unavailable", reason: "insufficient_coverage", valid_count: 0, expected_count: 2 }, hidden: ["available_hours", "saturation"] },
   ],
   reasons: [{ outcome: "annullata", reason_code: "richiesta_paziente", count: 2, share: 66.666 }, { outcome: "annullata", reason_code: "ricorrenza_modificata", count: 1, share: 33.333 }, { outcome: "non_eseguita", reason_code: "paziente_assente", count: 1, share: 100 }],
   ...sopra,

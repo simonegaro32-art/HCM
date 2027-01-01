@@ -94,7 +94,7 @@ test("operatori, mezzi e viaggi: previsto e mancante a parole, mai uno zero né 
   expect(riga(/^Chilometri previsti/)).toContain("1.234,6 kmDato parziale: 8 tratte su 10 hanno i chilometri");
   expect(screen.getByText(/^Non misurati: chilometri effettivi\. Il programma non segue/)).toBeTruthy();
   expect(screen.getByText(/^Non calcolabili: mezzi disponibili\. Servono gli orari/)).toBeTruthy();
-  expect(tabella("Operatori per qualifica")).toEqual(["OSS3120,0 ore45,3%30,0 ore12,5 ore (dato parziale)", "Fisioterapista1Non mostratoNon mostrato0,0 oreNon calcolabile"]);
+  expect(tabella("Operatori per qualifica")).toEqual(["OSS3120,0 ore45,3%30,0 ore12,5 ore (si conoscono 20 visite su 24)", "Fisioterapista1Non mostratoNon mostrato0,0 oreNon calcolabile (si conoscono 0 visite su 2)"]);
   expect(screen.getByText(/^«Non mostrato»: il numero riguarda una persona sola/)).toBeTruthy();
   expect(screen.queryByText(/togli i filtri per vederli/)).toBeNull();
 });

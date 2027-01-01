@@ -375,10 +375,10 @@ def calcola_risorse(c: Mapping[str, Any] | None) -> list[RepMisura]:
 
 
 def qualifiche(righe: Sequence[Sequence[Any]]) -> list[RepQualifica]:
-    """Righe di `statistiche_risorse.py`: nome, persone, secondi disponibili, impegnati, di visita previsti e svolti, visite ignote, e
-    quante persone ci sono dietro ognuno dei quattro numeri."""
+    """Righe di `statistiche_risorse.py`: nome, persone, secondi disponibili, impegnati, di visita previsti e svolti, visite note, attese e con piu
+    operatori, e quante persone ci sono dietro ognuno dei quattro numeri."""
     esito = []
-    for nome, persone, disponibili, impegnate, previsto, svolto, ignote, dietro in righe:
+    for nome, persone, disponibili, impegnate, previsto, svolto, (note, attese, in_piu), dietro in righe:
         lavorabili, occupate, previste, svolte = dietro
         sole: list[Nascosto] = []
         if lavorabili == 1:
@@ -389,19 +389,19 @@ def qualifiche(righe: Sequence[Sequence[Any]]) -> list[RepQualifica]:
             sole.append("planned_service_hours")
         if svolte == 1:
             sole.append("actual_service_hours")
-        stato: StatoQualita = "complete" if not ignote else "partial" if svolto else "unavailable"
+        qualita = _qualita(note, attese, "insufficient_coverage" if in_piu else "pending_outcome")
         valori: dict[Nascosto, float | None] = {
             "available_hours": disponibili / 3600,
             "saturation": 100 * impegnate / disponibili if disponibili else None,
             "planned_service_hours": previsto / 3600,
-            "actual_service_hours": None if stato == "unavailable" else svolto / 3600,
+            "actual_service_hours": None if qualita.status == "unavailable" else svolto / 3600,
         }
         esito.append(
             RepQualifica(
                 name=nome,
                 people=persone,
                 **{k: None if k in sole else v for k, v in valori.items()},
-                actual_quality=RepQualita(status=stato, reason="insufficient_coverage" if ignote else None),
+                actual_quality=qualita,
                 hidden=sole,
             )
         )

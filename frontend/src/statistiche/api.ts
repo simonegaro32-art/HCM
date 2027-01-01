@@ -117,6 +117,8 @@ export const PERCHE_MANCA: { motivo: NonNullable<Misura["quality"]["reason"]>; t
 export type Qualifica = NonNullable<EsitoStatistiche["qualifications"]>[number];
 export const ore = (x: number | null) => (x === null ? "Non calcolabile" : `${n(x, 1)} ore`);
 export const percento = (x: number | null) => (x === null ? "Non calcolabile" : `${n(x, 1)}%`);
+/** Ore svolte di una qualifica: quante visite si conoscono, quando non sono tutte. */
+export const visiteNote = (q: Qualifica) => (q.actual_quality.status === "complete" ? "" : ` (si conoscono ${n(q.actual_quality.valid_count ?? 0)} visite su ${n(q.actual_quality.expected_count ?? 0)})`);
 export const NASCOSTO = "Non mostrato";
 
 export const ESITI: Record<NonNullable<EsitoStatistiche["reasons"]>[number]["outcome"], string> = { annullata: "Annullata", interrotta: "Interrotta", non_eseguita: "Non eseguita" };

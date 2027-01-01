@@ -170,13 +170,22 @@ def test_rientro_a_mezzanotte_e_deviazione_per_una_visita_tolta(amb: Amb, m: Sim
     assert oggi["q"]["LOG-02 planned"]["status"] == "partial"
 
 
-def test_un_rientro_accorciato_non_conta_viaggio_durante_la_visita(amb: Amb, m: SimpleNamespace) -> None:
+def test_un_rientro_accorciato_non_e_un_viaggio_completo(amb: Amb, m: SimpleNamespace) -> None:
     semina_risorse(amb.owner, m, Risorse(giri=[Giro(G, 9, [Visita(40)], [(10, 0, 1000)] * 2)]))
     with psycopg.connect(_superutente(amb.owner)) as c:
         c.execute("SET LOCAL session_replication_role = replica")
         q = "UPDATE route_leg SET nominal_travel_s = 1800 WHERE tenant_id = %s AND planned_departure > %s"
         assert c.execute(q, (m.az.id, istante(G, 9.5))).rowcount == 1
-    assert leggi(amb, m)["LOG-02 planned"] == pytest.approx(20 / 60)
+    n = leggi(amb, m)
+    assert n["LOG-02 planned"] is None and n["LOG-01 planned"] is None, (
+        "durata e minuti non tornano: non si sa"
+    )
+    assert n["q"]["LOG-02 planned"] == {
+        "status": "unavailable",
+        "reason": "missing_data",
+        "valid_count": 0,
+        "expected_count": 1,
+    }
 
 
 def test_il_valore_di_una_persona_sola_non_si_ricava_dal_totale(amb: Amb, m: SimpleNamespace) -> None:
@@ -301,12 +310,13 @@ def test_ore_svolte_solo_dove_si_sa_chi_ha_lavorato(amb: Amb, m: SimpleNamespace
         "partial",
         None,
     )
-    assert oss["hidden"] == []
+    assert oss["hidden"] == [] and oss["actual_quality"] == n["q"]["RIS-07 actual"]
     assert all(str(i) not in str(n["_"]) for i in ids.values())
     domani = Giro(DOPO, 9, [Visita(30)], z)
     semina_risorse(amb.owner, m, Risorse(giri=[domani]))
     n = leggi(amb, m, period_start=DOPO.isoformat())
     assert n["RIS-07 actual"] is None and n["q"]["RIS-07 actual"]["reason"] == "pending_outcome"
+    assert n["per"]["oss"]["actual_quality"]["reason"] == "pending_outcome"
 
 
 def test_confini_del_periodo_tagliano_i_tempi_non_i_chilometri(amb: Amb, m: SimpleNamespace) -> None:
