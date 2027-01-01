@@ -12,6 +12,7 @@ from typing import Any
 import psycopg
 import pytest
 
+from hcm_backend import indicatori, stime, viaggi
 from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import Amb, D
 from tests.pian_ambiente import mondo
@@ -423,18 +424,43 @@ def test_calcolo_indipendente_minuto_per_minuto(amb: Amb, m: SimpleNamespace) ->
         assert n["per"][q]["saturation"] == pytest.approx(100 * minuti / sum(len(liberi[p]) for p in di_q))
 
 
+def _tratte_attive(amb: Amb, az: Azienda, con_stime: bool = True) -> dict[tuple[str | None, str | None], int]:
+    """I metri di ogni tratta in vigore, per visita di partenza e di arrivo (nulla = sede). Con `con_stime` controlla che siano quelli
+    di stime ricevute davvero, una in fila all'altra: dalla sede, di casa in casa, alla sede."""
+    with psycopg.connect(_superutente(amb.owner)) as c:
+        righe = c.execute(
+            "SELECT vd.visit_id::text, va.visit_id::text, l.planned_distance_m, l.site_id FROM route_leg l "
+            "JOIN vehicle_commitment k ON k.route_block_id = l.route_block_id AND k.active "
+            "JOIN route_stop d ON d.id = l.from_stop_id JOIN route_stop a ON a.id = l.to_stop_id "
+            "LEFT JOIN visit_schedule_revision vd ON vd.id = d.visit_schedule_revision_id "
+            "LEFT JOIN visit_schedule_revision va ON va.id = a.visit_schedule_revision_id WHERE l.tenant_id = %s ORDER BY d.stop_order",
+            (az.id,),
+        ).fetchall()
+        if con_stime:
+            x, y = c.execute(
+                "SELECT coordinates[0], coordinates[1] FROM site WHERE id = %s", (righe[0][3],)
+            ).fetchone() or (0, 0)
+            sede = stime.impronta(az.id, viaggi.Punto(x, y))
+            punti = {sede}
+            for _, _, metri, _ in righe:
+                punti = {
+                    q[0]
+                    for q in c.execute(
+                        "SELECT destination_ref FROM travel_estimate WHERE tenant_id = %s AND origin_ref = ANY(%s) AND distance_m = %s",
+                        (az.id, list(punti), metri),
+                    )
+                }
+            assert sede in punti
+    return {(da, a): metri for da, a, metri, _ in righe}
+
+
 def test_sui_giri_confermati_dalle_rotte_i_chilometri_sono_quelli_delle_stime(amb: Amb, az: Azienda) -> None:
     """Tre visite in fila: ogni tratta porta i metri della stima usata; una visita annullata ricompone il giro con i suoi."""
     m, visite = tre(amb, az)
     p = {"period_start": "2030-06-03", "period_end": "2030-06-04"}
     n = leggi(amb, m, **p)
-    with psycopg.connect(amb.owner) as c:
-        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
-        attive = (
-            "FROM route_leg l JOIN vehicle_commitment k ON k.route_block_id = l.route_block_id AND k.active"
-        )
-        metri = [x[0] for x in c.execute(f"SELECT l.planned_distance_m {attive}").fetchall()]
-        assert metri and all(metri) and n["LOG-01 planned"] == pytest.approx(sum(metri) / 1000)
+    prima = _tratte_attive(amb, az)
+    assert len(prima) == 4 and n["LOG-01 planned"] == pytest.approx(sum(prima.values()) / 1000)
     with psycopg.connect(
         _superutente(amb.owner)
     ) as c:  # stime scadute: il giro ricomposto tiene minuti e metri di prima
@@ -448,6 +474,12 @@ def test_sui_giri_confermati_dalle_rotte_i_chilometri_sono_quelli_delle_stime(am
     dopo = leggi(amb, m, **p)
     assert dopo["RIS-07 planned"] == pytest.approx(1) and 0 < dopo["LOG-01 planned"] <= n["LOG-01 planned"]
     assert dopo["q"]["LOG-01 planned"]["status"] == "complete"
+    a, b = visite[0].id, visite[1].id
+    nuove = _tratte_attive(amb, az, con_stime=False)
+    assert set(nuove) == {(None, a), (a, b), (b, None)} and dopo["LOG-01 planned"] == pytest.approx(
+        sum(nuove.values()) / 1000
+    )
+    assert {k: nuove[k] for k in ((None, a), (a, b))} == {k: prima[k] for k in ((None, a), (a, b))}
 
 
 def test_un_filtro_sulle_visite_non_vale_per_persone_e_mezzi(amb: Amb, m: SimpleNamespace) -> None:
@@ -488,3 +520,55 @@ def test_solo_le_sedi_del_mandato_e_mai_un_altra_azienda(amb: Amb, m: SimpleName
     _, estranea = amb.utente(altra, D, [altra.s1])
     e = leggi(amb, SimpleNamespace(az=altra, h=estranea))
     assert (e["RIS-02 total"], e["RIS-11 count"], e["LOG-01 planned"]) == (0, 0, 0)
+
+
+def test_contano_solo_i_fatti_in_vigore(amb: Amb, m: SimpleNamespace) -> None:
+    """Turni sostituiti, assenze, trasferimenti e fermi annullati non contano; chi torna attivo torna disponibile."""
+    ieri = G - timedelta(days=1)
+    notte = [("lavoro", 22.0, 30.0)]
+    semina_risorse(
+        amb.owner,
+        m,
+        Risorse(
+            turni=[
+                ("a", G, [*OTTO, ("pausa", 16.0, 17.0)]),
+                ("b", G, OTTO),
+                ("c", G, OTTO),
+                ("d", ieri, notte),
+            ],
+            assenze=[("b", istante(G, 8), istante(G, 12))],
+            trasferimenti=[("b", istante(G, 12), istante(G, 16))],
+            non_attivi=[("c", istante(G, 8))],
+            fermi=[("m1", istante(G, 9), istante(G, 10))],
+            giri=[Giro(G, 16, [Visita(30, attesa=30)], [(0, 0, 0)] * 2)],
+        ),
+    )
+    with psycopg.connect(_superutente(amb.owner)) as c:
+        c.execute("SET LOCAL session_replication_role = replica")
+        t = m.az.id
+        sostituito = "UPDATE shift_revision SET superseded_at = clock_timestamp() WHERE tenant_id = %s AND id IN (SELECT shift_revision_id FROM shift_segment WHERE kind = 'pausa')"
+        assert c.execute(sostituito, (t,)).rowcount == 1
+        for tabella in ("operator_unavailability", "operator_site_assignment", "vehicle_unavailability"):
+            q = f"UPDATE {tabella} SET cancelled_at = clock_timestamp(), cancelled_by = %s WHERE tenant_id = %s"  # noqa: S608
+            assert c.execute(q, (m.d, t)).rowcount == 1
+        torna = "INSERT INTO operator_event (tenant_id, operator_id, action, actor_account_id, status_after, created_at) SELECT tenant_id, operator_id, action, actor_account_id, 'attivo', %s FROM operator_event WHERE tenant_id = %s AND status_after = 'non_attivo'"
+        assert c.execute(torna, (istante(G, 10), t)).rowcount == 1
+        for stato, ora in (("non_attivo", 16.0), ("attivo", 16.25)):
+            mezzo = "INSERT INTO vehicle_event (tenant_id, vehicle_id, action, actor_account_id, status_after, created_at) SELECT tenant_id, id, 'stato_cambiato', %s, %s, %s FROM vehicle WHERE tenant_id = %s AND id IN (SELECT vehicle_id FROM vehicle_commitment)"
+            assert c.execute(mezzo, (m.d, stato, istante(G, ora), t)).rowcount == 1
+    n = leggi(amb, m, period_start=G.isoformat())
+    assert (n["RIS-01 count"], n["RIS-02 total"]) == (3, 8 + 6 + 6), (
+        "b intero, c dalle dieci, d dopo mezzanotte"
+    )
+    assert n["RIS-13 vehicles"] == 0.25
+    assert n["LOG-04 planned"] == 0.5, "la pausa del turno sostituito non toglie attesa"
+
+
+def test_anche_uso_e_ore_svolte_coprono_la_seconda_cella() -> None:
+    righe = [
+        ["OSS", 2, 7200, 3600, 3600, 3600, [2, 2, 0], [2, 2, 2, 2]],
+        ["INF", 2, 7200, 1800, 1800, 1800, [2, 2, 0], [2, 1, 2, 1]],
+    ]
+    oss, inf = indicatori.qualifiche(righe)
+    assert oss.hidden == inf.hidden == ["saturation", "actual_service_hours"]
+    assert oss.saturation is oss.actual_service_hours is None and oss.available_hours == 2
