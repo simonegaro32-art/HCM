@@ -117,7 +117,7 @@ export const PERCHE_MANCA: { motivo: NonNullable<Misura["quality"]["reason"]>; t
 export type Qualifica = NonNullable<EsitoStatistiche["qualifications"]>[number];
 export const ore = (x: number | null) => (x === null ? "Non calcolabile" : `${n(x, 1)} ore`);
 export const percento = (x: number | null) => (x === null ? "Non calcolabile" : `${n(x, 1)}%`);
-export const UNA_PERSONA = "Una sola persona: non mostrato";
+export const NASCOSTO = "Non mostrato";
 
 export const ESITI: Record<NonNullable<EsitoStatistiche["reasons"]>[number]["outcome"], string> = { annullata: "Annullata", interrotta: "Interrotta", non_eseguita: "Non eseguita" };
 export const STATO_PERIODO: Record<EsitoStatistiche["period_state"], string | undefined> = {

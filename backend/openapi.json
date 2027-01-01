@@ -15027,7 +15027,7 @@
         "type": "object"
       },
       "RepQualifica": {
-        "description": "KPI-RIS-07 e KPI-RIS-08 per una qualifica. Chi ha piu qualifiche compare in ognuna: le righe non si sommano.\n`single_person`: i valori lasciati vuoti perche dietro c'e una persona sola (REQ-REP-008).",
+        "description": "KPI-RIS-07 e KPI-RIS-08 per una qualifica. Chi ha piu qualifiche compare in ognuna: le righe non si sommano.\n`hidden`: i valori lasciati vuoti perche dietro c'e una persona sola, o perche dal totale si ricaverebbe quello di una persona\nsola (REQ-REP-008, HCM-11 §9).",
         "properties": {
           "actual_quality": {
             "$ref": "#/components/schemas/RepQualita"
@@ -15053,6 +15053,19 @@
               }
             ],
             "title": "Available Hours"
+          },
+          "hidden": {
+            "items": {
+              "enum": [
+                "available_hours",
+                "saturation",
+                "planned_service_hours",
+                "actual_service_hours"
+              ],
+              "type": "string"
+            },
+            "title": "Hidden",
+            "type": "array"
           },
           "name": {
             "title": "Name",
@@ -15083,19 +15096,6 @@
               }
             ],
             "title": "Saturation"
-          },
-          "single_person": {
-            "items": {
-              "enum": [
-                "available_hours",
-                "saturation",
-                "planned_service_hours",
-                "actual_service_hours"
-              ],
-              "type": "string"
-            },
-            "title": "Single Person",
-            "type": "array"
           }
         },
         "required": [
@@ -15106,7 +15106,7 @@
           "planned_service_hours",
           "actual_service_hours",
           "actual_quality",
-          "single_person"
+          "hidden"
         ],
         "title": "RepQualifica",
         "type": "object"

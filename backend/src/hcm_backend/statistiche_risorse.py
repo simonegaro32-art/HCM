@@ -98,7 +98,7 @@ mezzi AS (
 ),
 giri AS MATERIALIZED (
     SELECT z.*, z.scritte = z.attese AND z.senza_deviazioni AS completo FROM (
-    SELECT u.route_block_id AS id, u.site_id, u.periodo, u.da, u.a, b.planned_return, b.out_until IS NULL AND b.next_from IS NULL AS senza_deviazioni,
+    SELECT u.route_block_id AS id, u.site_id, u.periodo, u.da, u.a, b.planned_return, NOT b.rewritten_en_route AS senza_deviazioni,
         (SELECT count(*) FROM route_block_member m WHERE m.tenant_id = :t AND m.route_block_id = b.id) AS persone,
         (SELECT count(*) - 1 FROM route_stop f WHERE f.tenant_id = :t AND f.route_block_id = b.id) AS attese,
         (SELECT count(*) FROM route_leg l WHERE l.tenant_id = :t AND l.route_block_id = b.id) AS scritte
@@ -112,14 +112,15 @@ uscite AS (
         COALESCE(sum(attese) FILTER (WHERE NOT completo), 0) AS tratte_mancanti
     FROM giri
 ),
--- la prima tratta comprende la preparazione del mezzo, che non e viaggio: si conta all'indietro dall'arrivo
+-- la prima tratta comprende la preparazione del mezzo, che non e viaggio: si conta all'indietro dall'arrivo.
+-- Un rientro accorciato ai confini del turno dura meno dei suoi minuti: mai prima della partenza, che e ancora visita
 tratte AS (
     SELECT g.persone, l.planned_distance_m AS metri, v.partenza >= g.da AND v.partenza < g.a AS parte_qui,
         {_secondi("tstzrange(v.partenza, v.arrivo) * g.periodo")} AS viaggio,
         {_secondi("tstzrange(v.arrivo, l.planned_arrival) * g.periodo")} AS margine
     FROM giri g JOIN route_leg l ON l.tenant_id = :t AND l.route_block_id = g.id
-    CROSS JOIN LATERAL (SELECT l.planned_arrival - make_interval(secs => l.buffer_s) AS arrivo,
-        l.planned_arrival - make_interval(secs => l.buffer_s + l.nominal_travel_s) AS partenza) v
+    CROSS JOIN LATERAL (SELECT greatest(l.planned_departure, l.planned_arrival - make_interval(secs => l.buffer_s)) AS arrivo,
+        greatest(l.planned_departure, l.planned_arrival - make_interval(secs => l.buffer_s + l.nominal_travel_s)) AS partenza) v
     WHERE g.completo
 ),
 strada AS (

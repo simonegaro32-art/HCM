@@ -105,7 +105,8 @@ Nascosto = Literal["available_hours", "saturation", "planned_service_hours", "ac
 
 class RepQualifica(BaseModel):
     """KPI-RIS-07 e KPI-RIS-08 per una qualifica. Chi ha piu qualifiche compare in ognuna: le righe non si sommano.
-    `single_person`: i valori lasciati vuoti perche dietro c'e una persona sola (REQ-REP-008)."""
+    `hidden`: i valori lasciati vuoti perche dietro c'e una persona sola, o perche dal totale si ricaverebbe quello di una persona
+    sola (REQ-REP-008, HCM-11 §9)."""
 
     name: str
     people: int
@@ -114,7 +115,7 @@ class RepQualifica(BaseModel):
     planned_service_hours: float | None
     actual_service_hours: float | None
     actual_quality: RepQualita
-    single_person: list[Nascosto]
+    hidden: list[Nascosto]
 
 
 @dataclass(frozen=True)
@@ -401,7 +402,24 @@ def qualifiche(righe: Sequence[Sequence[Any]]) -> list[RepQualifica]:
                 people=persone,
                 **{k: None if k in sole else v for k, v in valori.items()},
                 actual_quality=RepQualita(status=stato, reason="insufficient_coverage" if ignote else None),
-                single_person=sole,
+                hidden=sole,
             )
         )
+    _copri(esito)
     return esito
+
+
+def _copri(righe: list[RepQualifica]) -> None:
+    """Con una sola cella nascosta in una colonna, il totale meno le altre la direbbe: si nasconde anche la piu piccola fra le altre."""
+    campi: tuple[Nascosto, ...] = (
+        "available_hours",
+        "saturation",
+        "planned_service_hours",
+        "actual_service_hours",
+    )
+    for campo in campi:
+        altre = [r for r in righe if campo not in r.hidden and getattr(r, campo)]
+        if altre and sum(campo in r.hidden for r in righe) == 1:
+            scelta = min(altre, key=lambda r: float(getattr(r, campo)))
+            setattr(scelta, campo, None)
+            scelta.hidden.append(campo)

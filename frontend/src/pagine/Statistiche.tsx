@@ -10,7 +10,7 @@ import { MOTIVI_ESECUZIONE } from "../hub/testi";
 import { PRIORITA, testoPriorita, TESTO_RETE } from "../richieste/testi";
 import { testoMotivoAnnulla } from "../richieste/varTesti";
 import {
-  calcola, controllaDate, data, ESITI, giorniDi, GRUPPI, gruppoDi, leggiRegistro, mancaSempre, nomeRiga, oggiIn, ore, percento, PERCHE_MANCA, PERIODI, piuGiorni, SENZA_FILTRI, STATO_PERIODO, suCheCosa, testoErroreStatistiche, UNA_PERSONA, valore,
+  calcola, controllaDate, data, ESITI, giorniDi, GRUPPI, gruppoDi, leggiRegistro, mancaSempre, nomeRiga, oggiIn, ore, percento, PERCHE_MANCA, PERIODI, piuGiorni, SENZA_FILTRI, STATO_PERIODO, suCheCosa, testoErroreStatistiche, NASCOSTO, valore,
   type Definizione, type Domanda, type EsitoStatistiche, type Periodo, type Qualifica, type Registro,
 } from "../statistiche/api";
 
@@ -204,8 +204,8 @@ function Risultato({ esito, definizioni, prestazioni, fuso }: { esito: EsitoStat
   );
 }
 
-/** Il numero, o perché non c'è: quello di una persona sola non si mostra. */
-const cella = (q: Qualifica, campo: Qualifica["single_person"][number], scrivi: (x: number | null) => string) => (q.single_person.includes(campo) ? UNA_PERSONA : scrivi(q[campo]));
+/** Il numero, o perché non c'è: quello di una persona sola non si mostra, né quello che lo farebbe ricavare. */
+const cella = (q: Qualifica, campo: Qualifica["hidden"][number], scrivi: (x: number | null) => string) => (q.hidden.includes(campo) ? NASCOSTO : scrivi(q[campo]));
 
 function PerQualifica({ righe, definizione }: { righe: Qualifica[]; definizione: string | undefined }) {
   if (righe.length === 0) return <p>Nessuna qualifica con ore lavorabili o visite nel periodo.</p>;
@@ -232,6 +232,7 @@ function PerQualifica({ righe, definizione }: { righe: Qualifica[]; definizione:
         </table>
       </div>
       <p className="aiuto">{definizione}</p>
+      {righe.some((q) => q.hidden.length > 0) && <p className="aiuto">«Non mostrato»: il numero riguarda una persona sola, o permetterebbe di ricavare quello di una persona sola.</p>}
     </>
   );
 }

@@ -10781,7 +10781,8 @@ export interface components {
         /**
          * RepQualifica
          * @description KPI-RIS-07 e KPI-RIS-08 per una qualifica. Chi ha piu qualifiche compare in ognuna: le righe non si sommano.
-         *     `single_person`: i valori lasciati vuoti perche dietro c'e una persona sola (REQ-REP-008).
+         *     `hidden`: i valori lasciati vuoti perche dietro c'e una persona sola, o perche dal totale si ricaverebbe quello di una persona
+         *     sola (REQ-REP-008, HCM-11 §9).
          */
         RepQualifica: {
             actual_quality: components["schemas"]["RepQualita"];
@@ -10789,6 +10790,8 @@ export interface components {
             actual_service_hours: number | null;
             /** Available Hours */
             available_hours: number | null;
+            /** Hidden */
+            hidden: ("available_hours" | "saturation" | "planned_service_hours" | "actual_service_hours")[];
             /** Name */
             name: string;
             /** People */
@@ -10797,8 +10800,6 @@ export interface components {
             planned_service_hours: number | null;
             /** Saturation */
             saturation: number | null;
-            /** Single Person */
-            single_person: ("available_hours" | "saturation" | "planned_service_hours" | "actual_service_hours")[];
         };
         /**
          * RepQualita
