@@ -186,3 +186,10 @@ summary { cursor: pointer; min-height: 2.5rem; padding: var(--spazio-2) 0; font-
 .riepilogo-chat { display: grid; gap: var(--spazio-2); margin: var(--spazio-3) 0; }
 .riepilogo-chat div { display: flex; justify-content: space-between; gap: var(--spazio-4); border-bottom: var(--bordo); padding-bottom: var(--spazio-1); }
 .riepilogo-chat dd { margin: 0; text-align: right; font-variant-numeric: var(--font-numeri); font-weight: var(--peso-forte); }
+/* Statistiche (W-REP-002): colonne allineate fra una tabella e l'altra; su schermi stretti scorre la tabella, non la pagina. */
+.tabella-statistiche { overflow-x: auto; max-width: 70rem; }
+.tabella-statistiche table { min-width: 40rem; table-layout: fixed; }
+.tabella-statistiche th:first-child { width: 45%; }
+form + .titolo-statistiche { margin-top: var(--spazio-6); }
+.tabella-statistiche :is(th, td) { vertical-align: top; }
+.tabella-statistiche th[scope="row"] .aiuto { font-weight: var(--peso-normale); }

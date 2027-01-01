@@ -104,6 +104,7 @@ from hcm_backend import (
     sforamenti,
     sicurezza,
     sincronizzazione,
+    statistiche,
     storico,
     titolo_offline,
     totp,
@@ -291,6 +292,8 @@ AZIONI_AUDIT = {
     "passaggio_dettaglio": consegne.A_LEGGI,
     "passaggio_verifica": consegne.A_VERIFICA,
     "visite_storia": storico.A_CONSULTAZIONE,
+    "statistiche_indicatori": statistiche.A_CONSULTA,
+    "statistiche_interroga": statistiche.A_CONSULTA,
     "hub_quadro": cruscotto.A_QUADRO,
     "hub_ricerca": cruscotto.A_RICERCA,
     "hub_disposizione": hub_personale.A_DISPOSIZIONE,
@@ -481,6 +484,9 @@ def create_app(
         agenda.ServizioAgenda(servizio_visite, previsioni_job.pubblica if settings.broker_url else None)
         if servizio_visite is not None
         else None
+    )
+    servizio_statistiche = (
+        statistiche.ServizioStatistiche(engine, registro, orologio) if engine is not None else None
     )
     servizio_cruscotto = (
         cruscotto.ServizioCruscotto(engine, registro, orologio) if engine is not None else None
@@ -5321,6 +5327,44 @@ def create_app(
         e conferma del rischio). Revoca il dispositivo e i titoli; le sessioni legate restano ma limitate al
         solo wipe fino alla conferma (DEC-43). Non annullabile; ripetuta, 200 con lo stesso stato."""
         return await dispositivi_o_503().wipe(sessione, account_id, device_id, dati)
+
+    # --- Statistiche della Direzione (W-REP-001/002; HCM-08 API-015; PER-057, mai delegabile) ---
+
+    def statistiche_o_503() -> statistiche.ServizioStatistiche:
+        if servizio_statistiche is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_statistiche
+
+    async def solo_direzione_statistiche(sessione: realtime.Sessione = identita_tenant) -> None:
+        await statistiche_o_503().verifica_direzione(sessione)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/reporting/metrics",
+        response_model=statistiche.RepRegistro,
+        tags=["statistiche"],
+        operation_id="statistiche_indicatori",
+        responses=ERRORI_LETTURA,
+    )
+    async def statistiche_indicatori(
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> statistiche.RepRegistro:
+        """Gli indicatori disponibili, come si calcolano, con quali filtri, e le sedi fra cui scegliere."""
+        return await statistiche_o_503().definizioni(sessione)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/reporting/queries",
+        response_model=statistiche.RepEsito,
+        tags=["statistiche"],
+        operation_id="statistiche_interroga",
+        dependencies=[Depends(solo_direzione_statistiche)],
+        responses=ERRORI_LETTURA,
+    )
+    async def statistiche_interroga(
+        dati: statistiche.RepDomanda, sessione: realtime.Sessione = identita_tenant
+    ) -> statistiche.RepEsito:
+        """Calcola gli indicatori adesso, per un periodo e una o piu sedi del proprio mandato, senza salvarli.
+        Un dato che non si puo calcolare ha `value` nullo e il motivo in `quality`, mai zero."""
+        return await statistiche_o_503().interroga(sessione, dati)
 
     # --- Registro di sicurezza e alert (W-SEC-009; HCM-08 API-024; solo la Direzione, PER-060) ---
 

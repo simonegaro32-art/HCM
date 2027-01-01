@@ -115,6 +115,34 @@ test("viste salvate e storico: la vista resta dopo un nuovo accesso, lo storico 
   await expect(ancora.getByRole("table").getByText("Laura Conti").first()).toBeVisible();
 });
 
+test("statistiche: la Direzione calcola sulle due sedi, le sedi una per volta fanno il totale, l'ufficio non ha la voce", async ({ browser }) => {
+  const page = await entra(browser, "direzione");
+  await page.getByRole("button", { name: "Statistiche", exact: true }).click();
+  const oggi = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
+  await page.getByLabel("Periodo").selectOption("date");
+  await page.getByLabel("Primo giorno").fill(oggi);
+  await page.getByLabel("Ultimo giorno (compreso)").fill(new Date(Date.parse(oggi) + 13 * 86_400_000).toISOString().slice(0, 10));
+  const calcola = async () => {
+    await page.getByRole("button", { name: "Calcola", exact: true }).click();
+    await expect(page.getByText(/ancora quelli di prima/)).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: /^Dal / })).toBeVisible();
+    return Number((await page.getByRole("row", { name: /^Visite confermate/ }).getByRole("cell").first().innerText()).replace(/\./g, ""));
+  };
+  const tutte = await calcola();
+  expect(tutte).toBeGreaterThan(0);
+  await expect(page.getByText(/il periodo non è ancora finito/)).toBeVisible();
+  await page.getByLabel("Ostia").uncheck();
+  const una = await calcola();
+  await expect(page.getByText(/^Sede: Roma Centro\./)).toBeVisible();
+  expect(una).toBeGreaterThan(0);
+  await page.getByLabel("Ostia").check();
+  await page.getByLabel("Roma Centro").uncheck();
+  const altra = await calcola();
+  await expect(page.getByText(/^Sede: Ostia\./)).toBeVisible();
+  expect(una + altra).toBe(tutte);
+  await expect((await entra(browser, "laura.conti")).getByRole("button", { name: "Statistiche", exact: true })).toHaveCount(0);
+});
+
 test("UA-12: il gestore attiva un'azienda, la sua Direzione entra e non vede i dati delle altre", async ({ browser }) => {
   const gestore = await (await browser.newContext()).newPage();
   await gestore.goto("/#/piattaforma");
