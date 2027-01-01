@@ -58,7 +58,7 @@ Filtro = Literal["service_id", "priority", "kind"]
 StatoQualita = Literal["complete", "partial", "unavailable", "not_applicable"]
 MotivoQualita = Literal[
     "zero_denominator", "insufficient_coverage", "pending_outcome", "filter_not_supported",
-    "missing_data", "not_measured", "single_person",
+    "missing_data", "not_measured",
 ]  # fmt: skip
 
 TUTTI: tuple[Filtro, ...] = ("service_id", "priority", "kind")
@@ -100,9 +100,12 @@ class RepMisura(BaseModel):
     quality: RepQualita
 
 
+Nascosto = Literal["available_hours", "saturation", "planned_service_hours", "actual_service_hours"]
+
+
 class RepQualifica(BaseModel):
-    """KPI-RIS-07 e KPI-RIS-08 per una qualifica. Chi ha piu qualifiche compare in ognuna: le righe non si sommano. `people` e
-    quante persone ci sono dietro i numeri: con una sola i valori restano vuoti (`single_person`)."""
+    """KPI-RIS-07 e KPI-RIS-08 per una qualifica. Chi ha piu qualifiche compare in ognuna: le righe non si sommano.
+    `single_person`: i valori lasciati vuoti perche dietro c'e una persona sola (REQ-REP-008)."""
 
     name: str
     people: int
@@ -110,8 +113,8 @@ class RepQualifica(BaseModel):
     saturation: float | None
     planned_service_hours: float | None
     actual_service_hours: float | None
-    quality: RepQualita
     actual_quality: RepQualita
+    single_person: list[Nascosto]
 
 
 @dataclass(frozen=True)
@@ -371,26 +374,34 @@ def calcola_risorse(c: Mapping[str, Any] | None) -> list[RepMisura]:
 
 
 def qualifiche(righe: Sequence[Sequence[Any]]) -> list[RepQualifica]:
-    """Righe di `statistiche_risorse.py`: nome, persone, secondi disponibili, impegnati, di visita previsti e svolti, visite ignote."""
+    """Righe di `statistiche_risorse.py`: nome, persone, secondi disponibili, impegnati, di visita previsti e svolti, visite ignote, e
+    quante persone ci sono dietro ognuno dei quattro numeri."""
     esito = []
-    for nome, persone, disponibili, impegnate, previsto, svolto, ignote in righe:
-        una = RepQualita(status="unavailable", reason="single_person")
-        sola = persone < 2  # sarebbe l'indicatore di una persona (REQ-REP-008)
-        piena = RepQualita(status="complete")
-        effettiva = piena if not ignote else RepQualita(
-            status="partial" if svolto else "unavailable", reason="insufficient_coverage", valid_count=None, expected_count=None
-        )  # fmt: skip
-        vuota = sola or effettiva.status == "unavailable"
+    for nome, persone, disponibili, impegnate, previsto, svolto, ignote, dietro in righe:
+        lavorabili, occupate, previste, svolte = dietro
+        sole: list[Nascosto] = []
+        if lavorabili == 1:
+            sole.append("available_hours")
+        if 1 in (lavorabili, occupate):
+            sole.append("saturation")
+        if previste == 1:
+            sole.append("planned_service_hours")
+        if svolte == 1:
+            sole.append("actual_service_hours")
+        stato: StatoQualita = "complete" if not ignote else "partial" if svolto else "unavailable"
+        valori: dict[Nascosto, float | None] = {
+            "available_hours": disponibili / 3600,
+            "saturation": 100 * impegnate / disponibili if disponibili else None,
+            "planned_service_hours": previsto / 3600,
+            "actual_service_hours": None if stato == "unavailable" else svolto / 3600,
+        }
         esito.append(
             RepQualifica(
                 name=nome,
                 people=persone,
-                available_hours=None if sola else disponibili / 3600,
-                saturation=None if sola or not disponibili else 100 * impegnate / disponibili,
-                planned_service_hours=None if sola else previsto / 3600,
-                actual_service_hours=None if vuota else svolto / 3600,
-                quality=una if sola else piena,
-                actual_quality=una if sola else effettiva,
+                **{k: None if k in sole else v for k, v in valori.items()},
+                actual_quality=RepQualita(status=stato, reason="insufficient_coverage" if ignote else None),
+                single_person=sole,
             )
         )
     return esito

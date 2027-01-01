@@ -57,7 +57,7 @@ _COORDINATE_SEDE = text("SELECT coordinates[0], coordinates[1] FROM site WHERE t
 # la stima della stessa tratta, nello stesso verso, piu vicina all'ora in cui si parte
 _METRI_STIMATI = text(
     "SELECT e.distance_m FROM travel_estimate e WHERE e.tenant_id = :t AND e.site_id = :s AND e.origin_ref = :da "
-    "AND e.destination_ref = :a AND e.source = 'matrice_finta' "
+    "AND e.destination_ref = :a AND e.source = :fonte AND e.reuse_policy_version = :regola AND e.valid_until > clock_timestamp() "
     "ORDER BY abs(extract(epoch FROM e.departure_at - CAST(:quando AS timestamptz))) LIMIT 1"
 )
 # stima scaduta: i minuti vengono dal giro di prima (DEC-122 p.3), quindi anche i metri. Nulla = la sede
@@ -233,6 +233,8 @@ async def _metri(conn: AsyncConnection, x: Contesto, p: giri.Percorso) -> list[i
                 "da": stime.impronta(x.tenant, da),
                 "a": stime.impronta(x.tenant, a),
                 "quando": tr.partenza,
+                "fonte": viaggi.NOME_PROVIDER,
+                "regola": stime.REGOLA_RIUSO,
             }
             metri = (
                 await conn.execute(_METRI_STIMATI, {"t": x.tenant, "s": x.sede, **rif})

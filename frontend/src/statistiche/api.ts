@@ -102,7 +102,7 @@ function suCheCosaRisorse(m: Misura): string {
   if (q.reason === "zero_denominator") return m.metric_key === "KPI-LOG-06" ? "Nessuna visita nei giri del periodo" : "Nessuna ora lavorabile nel periodo: controlla i turni";
   const base = m.numerator !== null && m.denominator !== null ? `${n(m.numerator, 1)} ore su ${n(m.denominator, 1)}` : "";
   if (q.status === "complete") return base;
-  const fatti = m.metric_key === "KPI-LOG-01" ? `${n(validi)} tratte su ${n(attesi)} hanno i chilometri` : m.metric_key === "KPI-RIS-07" ? `si conoscono ${n(validi)} visite su ${n(attesi)}` : `${n(validi)} giri su ${n(attesi)} hanno i tempi di viaggio`;
+  const fatti = m.metric_key === "KPI-LOG-01" ? `${n(validi)} tratte su ${n(attesi)} hanno i chilometri` : m.metric_key === "KPI-RIS-07" ? `si conoscono ${n(validi)} visite su ${n(attesi)}` : `${n(validi)} giri su ${n(attesi)} hanno tempi di viaggio completi`;
   if (q.status === "unavailable") return `Dati insufficienti: ${fatti}`;
   return `${base ? `${base}. ` : ""}Dato parziale: ${fatti}`;
 }
@@ -117,7 +117,7 @@ export const PERCHE_MANCA: { motivo: NonNullable<Misura["quality"]["reason"]>; t
 export type Qualifica = NonNullable<EsitoStatistiche["qualifications"]>[number];
 export const ore = (x: number | null) => (x === null ? "Non calcolabile" : `${n(x, 1)} ore`);
 export const percento = (x: number | null) => (x === null ? "Non calcolabile" : `${n(x, 1)}%`);
-export const UNA_PERSONA = "Non mostrato: c'è una sola persona";
+export const UNA_PERSONA = "Una sola persona: non mostrato";
 
 export const ESITI: Record<NonNullable<EsitoStatistiche["reasons"]>[number]["outcome"], string> = { annullata: "Annullata", interrotta: "Interrotta", non_eseguita: "Non eseguita" };
 export const STATO_PERIODO: Record<EsitoStatistiche["period_state"], string | undefined> = {

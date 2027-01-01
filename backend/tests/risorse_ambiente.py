@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 import psycopg
+from psycopg.types.range import TimestamptzRange
 
 from tests.statistiche_ambiente import _superutente, istante
 
@@ -75,7 +76,7 @@ def semina_risorse(owner_dsn: str, m: Any, r: Risorse) -> dict[str, uuid.UUID]:
             return id_
 
         def intervallo(da: datetime, a: datetime | None) -> Any:
-            return psycopg.types.range.TimestamptzRange(da, a, "[)")
+            return TimestamptzRange(da, a, "[)")
 
         def persona(nome: str) -> uuid.UUID:
             if nome not in ids:

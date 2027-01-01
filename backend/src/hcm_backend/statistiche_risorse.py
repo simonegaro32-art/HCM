@@ -7,7 +7,8 @@ calcoli in `indicatori.py`.
   sede, meno assenze e periodi da non attivo. Impegno I: giri confermati in vigore, dalla partenza al rientro. I dentro D e I fuori D
   restano distinti (CON-03): un'assenza dopo la conferma non cancella l'impegno.
 - Un mezzo con due persone occupa il mezzo una volta; una persona con due qualifiche vale una persona nel totale.
-- Un giro ricomposto senza tempi di viaggio non ha tratte scritte: resta fuori da viaggi e attese e si conta fra i mancanti.
+- Un giro ricomposto senza tempi di viaggio non ha tratte scritte; uno riscritto con la squadra per strada non ha quelle della deviazione
+  verso la visita tolta (DEC-154). Restano fuori da viaggi e attese e si contano fra i mancanti.
 - I chilometri sono quelli salvati con la tratta quando il giro e stato confermato: nessuna chiamata, nessuna distanza ricavata dai minuti.
 - Le tratte si attribuiscono al giorno in cui si parte; i tempi si tagliano ai confini del periodo.
 """
@@ -96,16 +97,19 @@ mezzi AS (
     FROM usi
 ),
 giri AS MATERIALIZED (
-    SELECT u.route_block_id AS id, u.periodo, u.da, u.a, b.planned_return,
+    SELECT z.*, z.scritte = z.attese AND z.senza_deviazioni AS completo FROM (
+    SELECT u.route_block_id AS id, u.site_id, u.periodo, u.da, u.a, b.planned_return, b.out_until IS NULL AND b.next_from IS NULL AS senza_deviazioni,
         (SELECT count(*) FROM route_block_member m WHERE m.tenant_id = :t AND m.route_block_id = b.id) AS persone,
         (SELECT count(*) - 1 FROM route_stop f WHERE f.tenant_id = :t AND f.route_block_id = b.id) AS attese,
         (SELECT count(*) FROM route_leg l WHERE l.tenant_id = :t AND l.route_block_id = b.id) AS scritte
     FROM usi u JOIN route_block b ON b.tenant_id = :t AND b.id = u.route_block_id
+    ) z
 ),
+-- un rientro a mezzanotte in punto chiude il giorno che finisce
 uscite AS (
-    SELECT count(*) AS giri, count(*) FILTER (WHERE scritte = attese) AS giri_con_tempi,
-        count(*) FILTER (WHERE planned_return >= da AND planned_return < a) AS rientri,
-        COALESCE(sum(attese) FILTER (WHERE scritte <> attese), 0) AS tratte_mancanti
+    SELECT count(*) AS giri, count(*) FILTER (WHERE completo) AS giri_con_tempi,
+        count(*) FILTER (WHERE planned_return <= a) AS rientri,
+        COALESCE(sum(attese) FILTER (WHERE NOT completo), 0) AS tratte_mancanti
     FROM giri
 ),
 -- la prima tratta comprende la preparazione del mezzo, che non e viaggio: si conta all'indietro dall'arrivo
@@ -116,7 +120,7 @@ tratte AS (
     FROM giri g JOIN route_leg l ON l.tenant_id = :t AND l.route_block_id = g.id
     CROSS JOIN LATERAL (SELECT l.planned_arrival - make_interval(secs => l.buffer_s) AS arrivo,
         l.planned_arrival - make_interval(secs => l.buffer_s + l.nominal_travel_s) AS partenza) v
-    WHERE g.scritte = g.attese
+    WHERE g.completo
 ),
 strada AS (
     SELECT COALESCE(sum(metri) FILTER (WHERE parte_qui), 0) AS metri, count(*) FILTER (WHERE parte_qui) AS tratte,
@@ -125,10 +129,10 @@ strada AS (
     FROM tratte
 ),
 pause AS MATERIALIZED (
-    SELECT r.operator_id, range_agg(s.period) AS ore
+    SELECT r.site_id, r.operator_id, range_agg(s.period) AS ore
     FROM shift_revision r JOIN shift_segment s ON s.tenant_id = r.tenant_id AND s.shift_revision_id = r.id AND s.kind = 'pausa'
     WHERE r.tenant_id = :t AND r.superseded_at IS NULL AND r.service_date >= CAST(:g0 AS date) - 1 AND r.service_date <= CAST(:g1 AS date)
-    GROUP BY r.operator_id
+    GROUP BY r.site_id, r.operator_id
 ),
 soste AS (
     SELECT COALESCE(sum({
@@ -139,12 +143,12 @@ soste AS (
     FROM giri g
     JOIN route_stop f ON f.tenant_id = :t AND f.route_block_id = g.id AND f.kind = 'visita' AND f.planned_arrival < f.planned_start
     JOIN route_block_member m ON m.tenant_id = :t AND m.route_block_id = g.id
-    LEFT JOIN pause p ON p.operator_id = m.operator_id
-    WHERE g.scritte = g.attese
+    LEFT JOIN pause p ON p.operator_id = m.operator_id AND p.site_id = g.site_id
+    WHERE g.completo
 ),
 -- una riga per persona e posto coperto
 servizio AS MATERIALIZED (
-    SELECT a.visit_id, a.route_block_id, a.operator_id, p.qualification_id, g.scritte = g.attese AS con_tempi,
+    SELECT a.visit_id, a.route_block_id, a.operator_id, p.qualification_id, g.completo AS con_tempi,
         {_secondi("tstzrange(f.planned_start, f.planned_departure) * g.periodo")} AS s,
         extract(epoch FROM f.planned_departure - f.planned_start) AS peso
     FROM giri g
@@ -215,12 +219,15 @@ ignote AS MATERIALIZED (
 qualifiche AS (
     SELECT p.qualification_id, n.label, count(DISTINCT p.operator_id) FILTER (WHERE p.disponibili > 0 OR p.previsto > 0 OR p.svolto > 0) AS persone, sum(p.disponibili) AS disponibili, sum(p.impegnate) AS impegnate,
         sum(p.previsto) AS previsto, sum(p.svolto) AS svolto,
+        -- quante persone ci sono dietro ogni numero: con una sola non si mostra
+        jsonb_build_array(count(DISTINCT p.operator_id) FILTER (WHERE p.disponibili > 0), count(DISTINCT p.operator_id) FILTER (WHERE p.impegnate > 0),
+            count(DISTINCT p.operator_id) FILTER (WHERE p.previsto > 0), count(DISTINCT p.operator_id) FILTER (WHERE p.svolto > 0)) AS dietro,
         COALESCE((SELECT g.visite FROM ignote g WHERE g.qualification_id = p.qualification_id), 0) AS visite_ignote
     FROM per_persona p JOIN qualification n ON n.tenant_id = :t AND n.id = p.qualification_id
     GROUP BY p.qualification_id, n.label HAVING sum(p.disponibili + p.previsto + p.svolto) > 0
 )
 SELECT c.*, i.*, m.*, u.*, s.*, w.*, k.*,
-    (SELECT COALESCE(jsonb_agg(jsonb_build_array(label, persone, disponibili, impegnate, previsto, svolto, visite_ignote) ORDER BY label, qualification_id), '[]')
+    (SELECT COALESCE(jsonb_agg(jsonb_build_array(label, persone, disponibili, impegnate, previsto, svolto, visite_ignote, dietro) ORDER BY label, qualification_id), '[]')
         FROM qualifiche) AS qualifiche
 FROM capacita c CROSS JOIN impegno i CROSS JOIN mezzi m CROSS JOIN uscite u CROSS JOIN strada s CROSS JOIN soste w CROSS JOIN carico k
 """

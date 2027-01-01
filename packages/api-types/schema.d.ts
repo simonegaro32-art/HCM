@@ -10780,8 +10780,8 @@ export interface components {
         };
         /**
          * RepQualifica
-         * @description KPI-RIS-07 e KPI-RIS-08 per una qualifica. Chi ha piu qualifiche compare in ognuna: le righe non si sommano. `people` e
-         *     quante persone ci sono dietro i numeri: con una sola i valori restano vuoti (`single_person`).
+         * @description KPI-RIS-07 e KPI-RIS-08 per una qualifica. Chi ha piu qualifiche compare in ognuna: le righe non si sommano.
+         *     `single_person`: i valori lasciati vuoti perche dietro c'e una persona sola (REQ-REP-008).
          */
         RepQualifica: {
             actual_quality: components["schemas"]["RepQualita"];
@@ -10795,9 +10795,10 @@ export interface components {
             people: number;
             /** Planned Service Hours */
             planned_service_hours: number | null;
-            quality: components["schemas"]["RepQualita"];
             /** Saturation */
             saturation: number | null;
+            /** Single Person */
+            single_person: ("available_hours" | "saturation" | "planned_service_hours" | "actual_service_hours")[];
         };
         /**
          * RepQualita
@@ -10807,7 +10808,7 @@ export interface components {
             /** Expected Count */
             expected_count?: number | null;
             /** Reason */
-            reason?: ("zero_denominator" | "insufficient_coverage" | "pending_outcome" | "filter_not_supported" | "missing_data" | "not_measured" | "single_person") | null;
+            reason?: ("zero_denominator" | "insufficient_coverage" | "pending_outcome" | "filter_not_supported" | "missing_data" | "not_measured") | null;
             /**
              * Status
              * @enum {string}

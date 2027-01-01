@@ -97,29 +97,68 @@ def test_ca_rep_004_st_t15_due_qualifiche_una_persona(amb: Amb, m: SimpleNamespa
         qualifiche={"a": [oss, inf], "b": [oss, ("inf", SEMPRE, DOPO), ("solo", SEMPRE, None)]},
         giri=[
             Giro(
-                G, 8, [Visita(60, chi=(("a", "oss"),)), Visita(30, chi=(("a", "inf"),))], [(10, 0, None)] * 3
+                G,
+                8,
+                [Visita(60, chi=((p, "oss"),)), Visita(30, chi=((p, "inf"),))],
+                [(10, 0, None)] * 3,
+                (p,),
+                f"m{p}",
             )
+            for p in "ab"
         ],
     )
     semina_risorse(amb.owner, m, r)
     n = leggi(amb, m)
-    assert (n["RIS-01 count"], n["RIS-02 total"], n["RIS-03 planned"]) == (2, 14, 2)
+    assert (n["RIS-01 count"], n["RIS-02 total"], n["RIS-03 planned"]) == (2, 14, 4)
     per = n["per"]
     assert per["oss"]["available_hours"] == per["inf"]["available_hours"] == 14, (
         "insiemi sovrapposti, non si sommano"
     )
-    # due ore di giro divise 60 a 30 fra i due posti: viaggi compresi
-    assert per["oss"]["saturation"] == pytest.approx(100 * (4 / 3) / 14)
-    assert per["inf"]["saturation"] == pytest.approx(100 * (2 / 3) / 14)
-    assert (per["oss"]["planned_service_hours"], per["inf"]["planned_service_hours"]) == (1, 0.5)
+    # due ore di giro a testa divise 60 a 30 fra i due posti: viaggi compresi
+    assert per["oss"]["saturation"] == pytest.approx(100 * 2 * (4 / 3) / 14)
+    assert per["inf"]["saturation"] == pytest.approx(100 * 2 * (2 / 3) / 14)
+    assert (per["oss"]["planned_service_hours"], per["inf"]["planned_service_hours"]) == (2, 1)
     # una sola persona dietro al numero: sarebbe il suo indicatore
     sola = per["solo"]
-    assert sola["people"] == 1 and sola["quality"]["reason"] == "single_person"
-    assert {
-        sola[k] for k in ("available_hours", "saturation", "planned_service_hours", "actual_service_hours")
-    } == {None}
+    assert sola["people"] == 1 and sola["single_person"] == ["available_hours", "saturation"]
+    assert sola["available_hours"] is sola["saturation"] is None and sola["planned_service_hours"] == 0
     # la qualifica tolta dal 6 ottobre non vale piu; il turno del 5 si
     assert leggi(amb, m, period_start=DOPO.isoformat())["per"] == {}
+
+
+def test_due_persone_in_turno_ma_una_sola_ha_lavorato(amb: Amb, m: SimpleNamespace) -> None:
+    """REQ-REP-008: ogni numero guarda chi ci sta dietro, non quante persone ha la riga."""
+    giro = Giro(G, 9, [Visita(60, esito="completata")], [(0, 0, 0)] * 2)
+    oss: dict[str, list[tuple[str, date, date | None]]] = {p: [("oss", SEMPRE, None)] for p in "ab"}
+    semina_risorse(amb.owner, m, Risorse(turni=[(p, G, OTTO) for p in "ab"], qualifiche=oss, giri=[giro]))
+    r = leggi(amb, m)["per"]["oss"]
+    assert (r["people"], r["available_hours"]) == (2, 16)
+    assert r["single_person"] == ["saturation", "planned_service_hours", "actual_service_hours"]
+    assert r["saturation"] is r["planned_service_hours"] is r["actual_service_hours"] is None
+
+
+def test_rientro_a_mezzanotte_e_deviazione_per_una_visita_tolta(amb: Amb, m: SimpleNamespace) -> None:
+    sera = Giro(G, 23, [Visita(40)], [(10, 0, 1000)] * 2)
+    deviato = Giro(G, 9, [Visita(40)], [(10, 0, 1000)] * 2, mezzo="m2")
+    semina_risorse(amb.owner, m, Risorse(giri=[sera, deviato]))
+    with psycopg.connect(_superutente(amb.owner)) as c:
+        c.execute("SET LOCAL session_replication_role = replica")
+        q = "UPDATE route_block SET rewritten_en_route = true, out_until = planned_return WHERE tenant_id = %s AND planned_departure = %s"
+        assert c.execute(q, (m.az.id, istante(G, 9))).rowcount == 1
+    oggi, domani = leggi(amb, m, period_end=DOPO.isoformat()), leggi(amb, m, period_start=DOPO.isoformat())
+    assert (oggi["LOG-05 planned"], domani["LOG-05 planned"]) == (2, 0)
+    q1 = oggi["q"]["LOG-01 planned"]
+    assert (oggi["LOG-01 planned"], q1["valid_count"], q1["expected_count"]) == (2, 2, 4)
+    assert oggi["q"]["LOG-02 planned"]["status"] == "partial"
+
+
+def test_la_pausa_dell_altra_sede_non_toglie_attesa(amb: Amb, m: SimpleNamespace) -> None:
+    vecchio = [("lavoro", 8.0, 9.0), ("pausa", 9.0, 9.5), ("lavoro", 9.5, 16.0)]
+    giro = Giro(G, 9, [Visita(30, attesa=30)], [(0, 0, 0)] * 2, sede=m.az.s2)
+    semina_risorse(
+        amb.owner, m, Risorse(turni=[("a", G, vecchio)], turni_altrove=[("a", G, OTTO)], giri=[giro])
+    )
+    assert leggi(amb, m)["LOG-04 planned"] == 0.5
 
 
 def test_qualifica_scaduta_a_meta_periodo(amb: Amb, m: SimpleNamespace) -> None:
@@ -221,6 +260,7 @@ def test_ore_svolte_solo_dove_si_sa_chi_ha_lavorato(amb: Amb, m: SimpleNamespace
         "partial",
         None,
     )
+    assert oss["single_person"] == []
     assert all(str(i) not in str(n["_"]) for i in ids.values())
     domani = Giro(DOPO, 9, [Visita(30)], z)
     semina_risorse(amb.owner, m, Risorse(giri=[domani]))

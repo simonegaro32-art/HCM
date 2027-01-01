@@ -204,6 +204,9 @@ function Risultato({ esito, definizioni, prestazioni, fuso }: { esito: EsitoStat
   );
 }
 
+/** Il numero, o perché non c'è: quello di una persona sola non si mostra. */
+const cella = (q: Qualifica, campo: Qualifica["single_person"][number], scrivi: (x: number | null) => string) => (q.single_person.includes(campo) ? UNA_PERSONA : scrivi(q[campo]));
+
 function PerQualifica({ righe, definizione }: { righe: Qualifica[]; definizione: string | undefined }) {
   if (righe.length === 0) return <p>Nessuna qualifica con ore lavorabili o visite nel periodo.</p>;
   return (
@@ -221,12 +224,8 @@ function PerQualifica({ righe, definizione }: { righe: Qualifica[]; definizione:
             {righe.map((q, i) => (
               <tr key={`${q.name}-${i}`}>
                 <th scope="row">{q.name}</th><td className="numero">{q.people.toLocaleString("it-IT")}</td>
-                {q.quality.reason === "single_person" ? <td colSpan={4}>{UNA_PERSONA}</td> : (
-                  <>
-                    <td className="numero">{ore(q.available_hours)}</td><td className="numero">{percento(q.saturation)}</td><td className="numero">{ore(q.planned_service_hours)}</td>
-                    <td className="numero">{ore(q.actual_service_hours)}{q.actual_quality.status === "partial" && <span className="aiuto"> (dato parziale)</span>}</td>
-                  </>
-                )}
+                <td className="numero">{cella(q, "available_hours", ore)}</td><td className="numero">{cella(q, "saturation", percento)}</td><td className="numero">{cella(q, "planned_service_hours", ore)}</td>
+                <td className="numero">{cella(q, "actual_service_hours", ore)}{q.actual_service_hours !== null && q.actual_quality.status === "partial" && <span className="aiuto"> (dato parziale)</span>}</td>
               </tr>
             ))}
           </tbody>
