@@ -48,7 +48,7 @@ export const proposta = (over: Partial<S["CorProposta"]> = {}): S["CorProposta"]
   address_changed: true, coordinates_origin: "segno", distance_m: 1360, visit_address: null, note: "Il cancello è dietro", proposed_at: "2026-12-14T08:05:00Z", received_at: "2026-12-14T08:05:02Z", state: "in_attesa", resolved_at: null, future_visits: [{ visit_id: VIS, starts_at: "2026-12-21T08:00:00Z" }], ...over,
 });
 
-export type Chat = Pick<S["MesConversazione"], "id" | "kind" | "operator_id" | "operator_name" | "can_write" | "operator_here"> & { messaggi: S["MesMessaggio"][]; letti: number };
+export type Chat = Pick<S["MesConversazione"], "id" | "kind" | "operator_id" | "operator_name" | "can_write" | "operator_here" | "on_shift"> & { messaggi: S["MesMessaggio"][]; letti: number };
 export const messaggio = (n: number, body: string, over: Partial<S["MesMessaggio"]> = {}): S["MesMessaggio"] => ({
   id: `ca000000-0000-4000-8000-${String(n).padStart(12, "0")}`, sequence: n, author_side: "operatore", author_name: "Anna Neri", mine: false, body, written_at: "2026-12-14T08:00:00Z", sent_at: "2026-12-14T08:00:02Z", client_message_id: null, urgent: null, attachments: [], ...over,
 });
@@ -72,7 +72,7 @@ export const urgenza = (n: number, over: Partial<S["UrgVoce"]> = {}): S["UrgVoce
   passed_to_me: false, left_without: false, history: [{ kind: "aperta", from_name: null, to_name: null, by_name: null, occurred_at: "2026-12-14T08:00:02Z" }], ...over,
 });
 export const conversazione = (n: number, messaggi: S["MesMessaggio"][], over: Partial<Chat> = {}): Chat => ({
-  id: `cb000000-0000-4000-8000-${String(n).padStart(12, "0")}`, kind: "sede", operator_id: OPA, operator_name: "Neri Anna", can_write: true, operator_here: true, messaggi, letti: 0, ...over,
+  id: `cb000000-0000-4000-8000-${String(n).padStart(12, "0")}`, kind: "sede", operator_id: OPA, operator_name: "Neri Anna", can_write: true, operator_here: true, on_shift: true, messaggi, letti: 0, ...over,
 });
 
 export interface OpzioniHub {
@@ -260,7 +260,7 @@ export function creaHub(opz: OpzioniHub = {}) {
         const solo = u.searchParams.get("operator");
         const visti = items.filter((c) => !solo || c.operator_id === solo);
         const limite = opz.chatLimite ?? 200;
-        return json(200, { items: visti.slice(0, limite), truncated: visti.length > limite, unread_count: items.reduce((t, c) => t + c.unread_count, 0), operators: [{ operator_id: OPA, operator_name: "Neri Anna", reads_site: true, reads_direct: true, operator_here: true }], can_write_site: true, can_write_direct: true, can_attach: true, as_of: TS, ...opz.chatA } satisfies S["MesElenco"]);
+        return json(200, { items: visti.slice(0, limite), truncated: visti.length > limite, unread_count: items.reduce((t, c) => t + c.unread_count, 0), operators: [{ operator_id: OPA, operator_name: "Neri Anna", reads_site: true, reads_direct: true, operator_here: true, on_shift: true }], can_write_site: true, can_write_direct: true, can_attach: true, as_of: TS, ...opz.chatA } satisfies S["MesElenco"]);
       }
       if (figlio === "messages") {
         const x = corpo as unknown as S["MesInvia"];

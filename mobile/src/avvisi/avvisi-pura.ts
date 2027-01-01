@@ -16,7 +16,7 @@ export interface Avviso {
   last_at: string;
   read: boolean;
 }
-export interface Avvisi { items: Avviso[]; /** Ce ne sono altri: qui i più importanti. */ truncated?: boolean; unread_count: number; on_shift: boolean; as_of: string }
+export interface Avvisi { items: Avviso[]; /** Ce ne sono altri: qui i più importanti. */ truncated?: boolean; unread_count: number; on_shift: boolean; /** Da quando è in turno, senza interruzioni. Assente nelle copie salvate da una versione di prima. */ on_shift_since?: string | null; as_of: string }
 
 const istante = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
 const GRAVITA = new Set<unknown>(["urgente", "importante", "informativa"]);
@@ -25,6 +25,7 @@ export function validaAvvisi(corpo: unknown): Avvisi | null {
   if (typeof corpo !== "object" || corpo === null) return null;
   const c = corpo as Record<string, unknown>;
   if (!Array.isArray(c["items"]) || typeof c["on_shift"] !== "boolean" || typeof c["unread_count"] !== "number" || (c["truncated"] !== undefined && typeof c["truncated"] !== "boolean") || !istante(c["as_of"])) return null;
+  if (c["on_shift_since"] !== undefined && c["on_shift_since"] !== null && !istante(c["on_shift_since"])) return null;
   const buono = (c["items"] as unknown[]).every((v) => {
     if (typeof v !== "object" || v === null) return false;
     const x = v as Record<string, unknown>;
@@ -61,6 +62,16 @@ export function testoBanda(avvisi: readonly Avviso[], turno: boolean): string | 
   const nuovi = avvisi.filter((a) => !a.read && a.severity !== "informativa");
   if (!turno || nuovi[0] === undefined) return null;
   return nuovi.length === 1 ? `${titoloAvviso(nuovi[0])}.` : `${nuovi.length} avvisi da leggere. ${titoloAvviso(nuovi[0])}.`;
+}
+
+/**
+ * La striscia dei messaggi e degli annunci da leggere (W-CHT-013, W-CHT-015, DEC-189): solo in turno, anche durante una visita o una
+ * pausa. Fuori turno niente, nemmeno per ciò che è urgente. `primaDelTurno`: sono arrivati tutti prima che cominciasse, o prima della sua seconda parte.
+ */
+export function testoNovita(messaggi: number, annunci: number, primaDelTurno: boolean, turno: boolean): string | null {
+  if (!turno || messaggi + annunci === 0) return null;
+  const parti = [messaggi > 0 ? `${messaggi} ${messaggi === 1 ? "messaggio" : "messaggi"}` : "", annunci > 0 ? `${annunci} ${annunci === 1 ? "annuncio" : "annunci"}` : ""].filter((x) => x !== "");
+  return `${primaDelTurno ? "Arrivati prima di questo turno: " : ""}${parti.join(" e ")} da leggere.`;
 }
 
 // --- Testi -------------------------------------------------------------------------------------------------------------

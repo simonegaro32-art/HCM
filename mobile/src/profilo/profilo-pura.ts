@@ -52,9 +52,10 @@ export const leggiTurni = (fetch: Fetch, base: string, da: string, a: string) =>
 // --- Periodi -----------------------------------------------------------------------------------------------------------
 
 export type Periodo = "oggi" | "settimana" | "mese";
-/** Che cosa si tiene sul telefono: dal lunedì in cui comincia il mese, 42 giorni (il massimo del server). Comprende sempre la settimana. */
+/** Che cosa si tiene sul telefono: dal lunedì in cui comincia il mese (o dal giorno prima, se il mese comincia di lunedì), 42 giorni (il massimo del server). Comprende sempre la settimana. */
 export function finestraTurni(oggi: string): { da: string; a: string } {
-  const da = lunedi(primoDelMese(oggi));
+  const primo = primoDelMese(oggi);
+  const da = lunedi(primo) === primo ? piuGiorni(primo, -1) : lunedi(primo); // serve anche la notte cominciata il giorno prima
   return { da, a: piuGiorni(da, 41) };
 }
 export function giorniPeriodo(p: Periodo, oggi: string): string[] {
@@ -92,9 +93,27 @@ export function turnoDiAdesso(t: Turni, adesso: number): { fine: string; timezon
   return null;
 }
 const RISPOSTA_FRESCA_MS = 2 * 60_000;
-/** In turno: vale la risposta della sede finché è fresca; poi, senza rete, resta ferma mentre l'ora va avanti e valgono i turni sul telefono. */
-export const inTurno = (secondoLaSede: boolean, alle: number, t: Turni | null, adesso: number): boolean =>
-  secondoLaSede && (adesso - alle < RISPOSTA_FRESCA_MS || t === null || turnoDiAdesso(t, adesso) !== null);
+/**
+ * Da quando si è in turno senza interruzioni, dai turni sul telefono; `null` se adesso no. Lavoro e pausa attaccati sono un tratto solo,
+ * l'intervallo di un turno spezzato no. La stessa regola della sede (`turno_adesso.py`, DEC-189).
+ */
+export function inizioTurno(t: Turni, adesso: number): number | null {
+  if (turnoDiAdesso(t, adesso) === null) return null;
+  const tratti = t.items.flatMap((x) => x.segments.map((s) => [Date.parse(s.starts_at), Date.parse(s.ends_at)] as const)).sort((a, b) => b[0] - a[0]);
+  let da = Math.min(...tratti.filter(([x, y]) => x <= adesso && adesso < y).map(([x]) => x));
+  for (const [x, y] of tratti) if (x < da && da <= y) da = x;
+  return Math.max(da, ...t.absences.flatMap((a) => (a.ends_at !== null && Date.parse(a.ends_at) <= adesso ? [Date.parse(a.ends_at)] : [])));
+}
+/**
+ * In turno, e da quando: vale la risposta della sede finché è fresca, misurata sull'ora della sede (`as_of`) e non su quella del telefono.
+ * Poi, senza rete, resta ferma mentre l'ora va avanti: valgono i turni sul telefono, così il silenzio finisce anche se il turno comincia
+ * senza rete. Senza nemmeno quelli, silenzio.
+ */
+export function turnoAdesso(sede: { on_shift: boolean; on_shift_since?: string | null; as_of: string }, t: Turni | null, adesso: number): { turno: boolean; da: string | null } {
+  if (Math.abs(adesso - Date.parse(sede.as_of)) < RISPOSTA_FRESCA_MS) return { turno: sede.on_shift, da: sede.on_shift_since ?? null };
+  const da = t === null ? null : inizioTurno(t, adesso);
+  return { turno: da !== null, da: da === null ? null : new Date(da).toISOString() };
+}
 /** Le assenze di quel giorno, nell'ora della sede. */
 export function assenzeDel(t: Turni, giorno: string): string[] {
   return t.absences.flatMap((a) => {

@@ -8380,7 +8380,8 @@ export interface components {
         /**
          * MesConversazione
          * @description `can_write` falso: account chiuso, l'operatore non lavora piu qui, o non puo leggere questi messaggi. `operator_here` falso: adesso lavora in
-         *     un'altra sede e legge quando torna.
+         *     un'altra sede e legge quando torna. `on_shift` falso: adesso l'app non lo avvisa, lo trova al
+         *     prossimo turno (DEC-189); assente se lavora altrove o non puo ricevere.
          */
         MesConversazione: {
             /** Can Write */
@@ -8398,6 +8399,8 @@ export interface components {
             last_message: components["schemas"]["MesUltimo"];
             /** Last Sequence */
             last_sequence: number;
+            /** On Shift */
+            on_shift: boolean | null;
             /** Operator Here */
             operator_here: boolean;
             /**
@@ -8626,9 +8629,11 @@ export interface components {
         /**
          * MesOperatore
          * @description `reads_site`, `reads_direct`: se puo leggere il canale della sede e i messaggi individuali. `operator_here` falso: adesso
-         *     lavora in un'altra sede e legge quando torna.
+         *     lavora in un'altra sede e legge quando torna. `on_shift`: come in `MesConversazione`.
          */
         MesOperatore: {
+            /** On Shift */
+            on_shift: boolean | null;
             /** Operator Here */
             operator_here: boolean;
             /**
@@ -8971,7 +8976,8 @@ export interface components {
         };
         /**
          * NotMiei
-         * @description Prima quelli urgenti da leggere, poi dal piu recente. `on_shift`: chi chiede e in turno adesso.
+         * @description Prima quelli urgenti da leggere, poi dal piu recente. `on_shift`: chi chiede e in turno adesso;
+         *     `on_shift_since`: da quando, senza interruzioni. Cio che e arrivato prima si riepiloga al rientro.
          */
         NotMiei: {
             /**
@@ -8983,6 +8989,8 @@ export interface components {
             items: components["schemas"]["NotMio"][];
             /** On Shift */
             on_shift: boolean;
+            /** On Shift Since */
+            on_shift_since: string | null;
             /** Truncated */
             truncated: boolean;
             /** Unread Count */

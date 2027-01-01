@@ -4,10 +4,10 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "r
 
 import { useAdesso } from "../agenda/usoAgenda";
 import { ora } from "../agenda/date-pura";
-import { arrivato, perQuando, testoArgomento, testoBanda, testoGravita, titoloAvviso, type Avviso } from "../avvisi/avvisi-pura";
-import { avvisiVisti } from "../lavoro/lavoro-pura";
+import { arrivato, perQuando, testoArgomento, testoBanda, testoGravita, testoNovita, titoloAvviso, type Avviso } from "../avvisi/avvisi-pura";
+import { annunciNuovi, arrivatePrima, avvisiVisti, chatDaLeggere } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
-import { inTurno } from "../profilo/profilo-pura";
+import { turnoAdesso } from "../profilo/profilo-pura";
 import type { Rotte } from "../rotte";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
 import { Pulsante } from "./Accesso";
@@ -31,10 +31,25 @@ export function BandaAvvisi({ apri }: { apri: () => void }) {
   const { lavoro, s } = useLavoro();
   useAdesso();
   if (s.avvisi === null || lavoro.visibilita() !== "tutto") return null;
-  const testo = testoBanda(avvisiVisti(s), inTurno(s.avvisi.dati.on_shift, s.avvisi.alle, s.turni?.dati ?? null, lavoro.adesso()));
-  if (testo === null) return null;
+  const testo = testoBanda(avvisiVisti(s), turnoAdesso(s.avvisi.dati, s.turni?.dati ?? null, lavoro.adesso()).turno);
+  return testo === null ? null : <Banda testo={testo} azione="Leggere gli avvisi" apri={apri} />;
+}
+
+/** Messaggi e annunci da leggere, solo in turno (W-CHT-013, W-CHT-015). Resta ferma in alto e non chiede niente: si legge quando si può. */
+export function BandaMessaggi({ apri }: { apri: () => void }) {
+  const { lavoro, s } = useLavoro();
+  useAdesso();
+  if (s.avvisi === null || lavoro.visibilita() !== "tutto") return null;
+  const { dati } = s.avvisi;
+  const adesso = lavoro.adesso();
+  const { turno, da } = turnoAdesso(dati, s.turni?.dati ?? null, adesso);
+  const testo = testoNovita(chatDaLeggere(s), annunciNuovi(s, adesso), arrivatePrima(s, da, adesso), turno);
+  return testo === null ? null : <Banda testo={testo} azione="Aprire la chat" apri={apri} />;
+}
+
+function Banda({ testo, azione, apri }: { testo: string; azione: string; apri: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${testo} Leggere gli avvisi`} onPress={apri} style={({ pressed }) => [stili.banda, pressed && stili.premuta]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${testo} ${azione}`} onPress={apri} style={({ pressed }) => [stili.banda, pressed && stili.premuta]}>
       <Text style={stili.avviso} accessibilityLiveRegion="polite">
         {testo}
       </Text>

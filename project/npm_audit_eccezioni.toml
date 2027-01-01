@@ -9,6 +9,176 @@
 # - solo strumenti di build o di test: il motivo indica da dove arriva il pacchetto e perché non finisce nell'app.
 # L'hub web (frontend/) non ha eccezioni: lì npm audit resta senza tolleranza.
 #
-# Nessuna eccezione attiva: le voci di cross-spawn, minimatch, node-forge e terser sono state tolte con
-# l'aggiornamento a Expo 58.1.2 del 2026-12-11 (minimatch 11.0.12 imposto a @expo/fingerprint con
-# "overrides" in mobile/package.json). Storia delle voci: git log di questo file.
+# 2027-01-01 (DEC-190): avvisi nuovi su strumenti di build. Le versioni corrette sono uscite fra il 22 e il 27 dicembre
+# e si prendono quando hanno due settimane (mobile/.npmrc). Dal 2027-01-10: node-forge >= 1.5.0, minimatch >= 11.0.25 in
+# "overrides" e @isaacs/nonrecursive-glob-match >= 1.1.11, poi togliere queste voci.
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-69rp-mmxg-f33g"
+pacchetto = "@isaacs/nonrecursive-glob-match"
+percorso = "expo > @expo/fingerprint > minimatch > @isaacs/nonrecursive-glob-match"
+motivo = "Come minimatch, da cui dipende. Non entra nell'APK. Corretto dalla 1.1.11 del 2026-12-25"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-69rp-mmxg-f33g"
+pacchetto = "minimatch"
+percorso = "expo > @expo/fingerprint > minimatch"
+motivo = "Confronta nomi di file con modelli scritti da noi durante la build. Non entra nell'APK. Corretto dalla 11.0.25 del 2026-12-25"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-p9q2-3w37-w9wr"
+pacchetto = "minimatch"
+percorso = "expo > @expo/fingerprint > minimatch"
+motivo = "Confronta nomi di file con modelli scritti da noi durante la build. Non entra nell'APK. Corretto dalla 11.0.25 del 2026-12-25"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-2c5r-wgj8-9fr5"
+pacchetto = "node-forge"
+percorso = "expo > @expo/cli (anche @expo/code-signing-certificates)"
+motivo = "Certificati della riga di comando di Expo; qui firma degli aggiornamenti ed EAS non si usano. Non entra nell'APK. Corretto dalla 1.5.0 del 2026-12-27"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-4f24-j528-49r3"
+pacchetto = "node-forge"
+percorso = "expo > @expo/cli (anche @expo/code-signing-certificates)"
+motivo = "Certificati della riga di comando di Expo; qui firma degli aggiornamenti ed EAS non si usano. Non entra nell'APK. Corretto dalla 1.5.0 del 2026-12-27"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-54mv-5qqw-jjmg"
+pacchetto = "node-forge"
+percorso = "expo > @expo/cli (anche @expo/code-signing-certificates)"
+motivo = "Certificati della riga di comando di Expo; qui firma degli aggiornamenti ed EAS non si usano. Non entra nell'APK. Corretto dalla 1.5.0 del 2026-12-27"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-6jp5-wpxx-g65c"
+pacchetto = "node-forge"
+percorso = "expo > @expo/cli (anche @expo/code-signing-certificates)"
+motivo = "Certificati della riga di comando di Expo; qui firma degli aggiornamenti ed EAS non si usano. Non entra nell'APK. Corretto dalla 1.5.0 del 2026-12-27"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-7v6x-962f-pq9p"
+pacchetto = "node-forge"
+percorso = "expo > @expo/cli (anche @expo/code-signing-certificates)"
+motivo = "Certificati della riga di comando di Expo; qui firma degli aggiornamenti ed EAS non si usano. Non entra nell'APK. Corretto dalla 1.5.0 del 2026-12-27"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-8vcw-c7rf-mfwq"
+pacchetto = "node-forge"
+percorso = "expo > @expo/cli (anche @expo/code-signing-certificates)"
+motivo = "Certificati della riga di comando di Expo; qui firma degli aggiornamenti ed EAS non si usano. Non entra nell'APK. Corretto dalla 1.5.0 del 2026-12-27"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-9qhm-wq3j-j774"
+pacchetto = "node-forge"
+percorso = "expo > @expo/cli (anche @expo/code-signing-certificates)"
+motivo = "Certificati della riga di comando di Expo; qui firma degli aggiornamenti ed EAS non si usano. Non entra nell'APK. Corretto dalla 1.5.0 del 2026-12-27"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-cr65-7wx4-q5vw"
+pacchetto = "node-forge"
+percorso = "expo > @expo/cli (anche @expo/code-signing-certificates)"
+motivo = "Certificati della riga di comando di Expo; qui firma degli aggiornamenti ed EAS non si usano. Non entra nell'APK. Corretto dalla 1.5.0 del 2026-12-27"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-gf9w-p28v-g2cc"
+pacchetto = "node-forge"
+percorso = "expo > @expo/cli (anche @expo/code-signing-certificates)"
+motivo = "Certificati della riga di comando di Expo; qui firma degli aggiornamenti ed EAS non si usano. Non entra nell'APK. Corretto dalla 1.5.0 del 2026-12-27"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-j9p8-jr9h-jf4f"
+pacchetto = "node-forge"
+percorso = "expo > @expo/cli (anche @expo/code-signing-certificates)"
+motivo = "Certificati della riga di comando di Expo; qui firma degli aggiornamenti ed EAS non si usano. Non entra nell'APK. Corretto dalla 1.5.0 del 2026-12-27"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-q5xr-2c22-5qfr"
+pacchetto = "node-forge"
+percorso = "expo > @expo/cli (anche @expo/code-signing-certificates)"
+motivo = "Certificati della riga di comando di Expo; qui firma degli aggiornamenti ed EAS non si usano. Non entra nell'APK. Corretto dalla 1.5.0 del 2026-12-27"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-v27q-xm59-5w47"
+pacchetto = "node-forge"
+percorso = "expo > @expo/cli (anche @expo/code-signing-certificates)"
+motivo = "Certificati della riga di comando di Expo; qui firma degli aggiornamenti ed EAS non si usano. Non entra nell'APK. Corretto dalla 1.5.0 del 2026-12-27"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-w9q8-q27m-pgqx"
+pacchetto = "node-forge"
+percorso = "expo > @expo/cli (anche @expo/code-signing-certificates)"
+motivo = "Certificati della riga di comando di Expo; qui firma degli aggiornamenti ed EAS non si usano. Non entra nell'APK. Corretto dalla 1.5.0 del 2026-12-27"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"
+
+[[eccezione]]
+progetto = "mobile"
+avviso = "GHSA-wh4r-fjr5-fj52"
+pacchetto = "node-forge"
+percorso = "expo > @expo/cli (anche @expo/code-signing-certificates)"
+motivo = "Certificati della riga di comando di Expo; qui firma degli aggiornamenti ed EAS non si usano. Non entra nell'APK. Corretto dalla 1.5.0 del 2026-12-27"
+registrata = "2027-01-01"
+scadenza = "2027-01-22"
+approvazione = "Titolare 2026-12-02 (eccezioni con scadenza); DEC-190, delega DEC-20"

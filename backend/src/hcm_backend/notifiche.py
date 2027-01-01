@@ -26,7 +26,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import account, identita, permessi, sedi, visite
+from hcm_backend import account, identita, permessi, sedi, turno_adesso, visite
 from hcm_backend.realtime import Sessione
 
 A_ELENCO = "avvisi.elenco"
@@ -172,12 +172,14 @@ class NotMio(BaseModel):
 
 
 class NotMiei(BaseModel):
-    """Prima quelli urgenti da leggere, poi dal piu recente. `on_shift`: chi chiede e in turno adesso."""
+    """Prima quelli urgenti da leggere, poi dal piu recente. `on_shift`: chi chiede e in turno adesso;
+    `on_shift_since`: da quando, senza interruzioni. Cio che e arrivato prima si riepiloga al rientro."""
 
     items: list[NotMio]
     truncated: bool
     unread_count: int
     on_shift: bool
+    on_shift_since: datetime | None
     as_of: datetime
 
 
@@ -251,17 +253,6 @@ _MIEI = text(
     "ORDER BY (COALESCE(r.seen_through >= n.last_at, false) = false AND (n.severity = 'urgente' "
     "OR (n.severity = 'importante' AND COALESCE(n.starts_at <= :vicina, false)))) DESC, n.last_at DESC, n.id LIMIT :lim"
 )
-_IN_TURNO = text(
-    "SELECT EXISTS (SELECT 1 FROM shift_revision r JOIN shift_segment g ON g.tenant_id = r.tenant_id AND g.shift_revision_id = r.id "
-    "WHERE r.tenant_id = :t AND r.operator_id = :op AND r.superseded_at IS NULL AND g.period @> CAST(:ora AS timestamptz)) "
-    "AND NOT EXISTS (SELECT 1 FROM operator_unavailability u WHERE u.tenant_id = :t AND u.operator_id = :op AND u.cancelled_at IS NULL "
-    "AND u.period @> CAST(:ora AS timestamptz))"
-)
-
-
-async def in_turno(conn: AsyncConnection, t: uuid.UUID, op: uuid.UUID, ora: datetime) -> bool:
-    """Dentro un segmento del turno, pause comprese, e non assente."""
-    return bool((await conn.execute(_IN_TURNO, {"t": t, "op": op, "ora": ora})).scalar_one())
 
 
 def gravita(base: Gravita, inizio: datetime | None, ora: datetime) -> Gravita:
@@ -464,13 +455,15 @@ class ServizioNotifiche:
             attore, op, ammesse = await self._mio(conn, sessione)
             ora = self.orologio()
             if op is None:
-                return NotMiei(items=[], truncated=False, unread_count=0, on_shift=False, as_of=ora)
+                return NotMiei(
+                    items=[], truncated=False, unread_count=0, on_shift=False, on_shift_since=None, as_of=ora
+                )
             valori = {
                 "t": attore.tenant_id, "a": attore.account_id, "op": op, "sedi": ammesse, "giorni": GIORNI_OPERATORE,
                 "soglia": ora - VISITA_PASSATA, "vicina": ora + URGENTE_ENTRO, "lim": LIMITE_OPERATORE,
             }  # fmt: skip
             righe = (await conn.execute(_MIEI, valori)).all()
-            turno = await in_turno(conn, attore.tenant_id, op, ora)
+            turno = await turno_adesso.da_quando(conn, attore.tenant_id, op, ora)
         voci = [
             NotMio(
                 id=r[0], site_name=r[1], timezone=r[2], category=r[3], code=r[4], severity=gravita(r[5], r[6], ora), starts_at=r[6],
@@ -481,7 +474,7 @@ class ServizioNotifiche:
         voci.sort(key=lambda x: x.read or x.severity != "urgente")
         return NotMiei(
             items=voci, truncated=bool(righe) and righe[0][10] > len(righe), unread_count=righe[0][11] if righe else 0,
-            on_shift=turno, as_of=ora,
+            on_shift=turno is not None, on_shift_since=turno, as_of=ora,
         )  # fmt: skip
 
     async def mio_letto(self, sessione: Sessione, avviso: uuid.UUID, dati: NotLetto) -> None:

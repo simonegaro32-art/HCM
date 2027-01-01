@@ -60,3 +60,9 @@ SET LOCAL session_replication_role = origin;
 SELECT set_config('hcm.tenant_id', t::text, true) FROM prova;
 INSERT INTO visit_note_revision (tenant_id, site_id, visit_id, note_kind, revision_no, body, author_account_id)
   SELECT t, s, visita, 'istruzioni', 1, 'Suonare due volte al cancello', acc FROM prova;
+-- il turno di adesso: solo in turno l'app segnala avvisi, messaggi e annunci (DEC-189)
+WITH turno AS (
+  INSERT INTO shift_revision (tenant_id, site_id, operator_id, service_date, revision_no, source_kind, created_by)
+  SELECT t, s, op, inizio::date, 1, 'manuale', acc FROM prova RETURNING id, tenant_id)
+INSERT INTO shift_segment (tenant_id, shift_revision_id, period, kind)
+  SELECT tenant_id, id, tstzrange(now() - interval '6 hours', now() + interval '6 hours', '[)'), 'lavoro' FROM turno;

@@ -28,7 +28,7 @@ from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Fie
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import account, file_comunicazioni, identita, permessi, sedi, visite
+from hcm_backend import account, file_comunicazioni, identita, permessi, sedi, turno_adesso, visite
 from hcm_backend.realtime import Sessione
 
 A_ELENCO = "messaggi.elenco"
@@ -142,7 +142,8 @@ class MesUltimo(BaseModel):
 
 class MesConversazione(BaseModel):
     """`can_write` falso: account chiuso, l'operatore non lavora piu qui, o non puo leggere questi messaggi. `operator_here` falso: adesso lavora in
-    un'altra sede e legge quando torna."""
+    un'altra sede e legge quando torna. `on_shift` falso: adesso l'app non lo avvisa, lo trova al
+    prossimo turno (DEC-189); assente se lavora altrove o non puo ricevere."""
 
     id: uuid.UUID
     kind: Tipo
@@ -153,17 +154,19 @@ class MesConversazione(BaseModel):
     last_message: MesUltimo
     can_write: bool
     operator_here: bool
+    on_shift: bool | None
 
 
 class MesOperatore(BaseModel):
     """`reads_site`, `reads_direct`: se puo leggere il canale della sede e i messaggi individuali. `operator_here` falso: adesso
-    lavora in un'altra sede e legge quando torna."""
+    lavora in un'altra sede e legge quando torna. `on_shift`: come in `MesConversazione`."""
 
     operator_id: uuid.UUID
     operator_name: str
     reads_site: bool
     reads_direct: bool
     operator_here: bool
+    on_shift: bool | None
 
 
 class MesElenco(BaseModel):
@@ -320,13 +323,14 @@ _UFFICIO = text(
     f"{_OPERATORE_ATTIVO} AND (o.main_site_id = :s OR {SEDE_ADESSO} = :s) "
     f"AND CASE c.kind WHEN 'sede' THEN {_LEGGE_SEDE} ELSE {_LEGGE_INDIVIDUALE} END, {SEDE_ADESSO} = :s, "
     "sum(" + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + ") OVER (), "
-    "count(*) FILTER (WHERE " + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + " > 0) OVER (), m.attachment_count "
+    "count(*) FILTER (WHERE " + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + " > 0) OVER (), m.attachment_count, "
+    f"{turno_adesso.IN_TURNO} "
     "FROM conversation c JOIN operator o ON o.tenant_id = c.tenant_id AND o.id = c.operator_id " + _ULTIMO +
     f"WHERE c.tenant_id = :t AND c.site_id = :s AND {AMMESSA} "
     "AND (CAST(:solo AS uuid) IS NULL OR c.operator_id = :solo)) q ORDER BY (q.nuovi = 0), q.sent_at DESC, q.id LIMIT :lim"
 )  # fmt: skip
 _OPERATORI = text(
-    f"SELECT o.id, o.last_name || ' ' || o.first_name, {_LEGGE_SEDE}, {_LEGGE_INDIVIDUALE}, {SEDE_ADESSO} = :s "
+    f"SELECT o.id, o.last_name || ' ' || o.first_name, {_LEGGE_SEDE}, {_LEGGE_INDIVIDUALE}, {SEDE_ADESSO} = :s, {turno_adesso.IN_TURNO} "
     f"FROM operator o WHERE o.tenant_id = :t AND {_OPERATORE_ATTIVO} "
     f"AND (o.main_site_id = :s OR {SEDE_ADESSO} = :s) ORDER BY o.last_name, o.first_name, o.id"
 )
@@ -430,6 +434,7 @@ def _conversazione(r: Any) -> MesConversazione:
         id=r[0], kind=r[1], operator_id=r[2], operator_name=r[3], last_sequence=r[4], unread_count=r[5],
         last_message=MesUltimo(author_side=r[6], author_name=r[7], preview=r[8], sent_at=r[9], attachment_count=r[14]),
         can_write=r[10], operator_here=r[11],
+        on_shift=r[15] if r[10] and r[11] else None,
     )  # fmt: skip
 
 
@@ -624,7 +629,8 @@ class ServizioMessaggi:
             unread_count=int(righe[0][12]) if righe else 0,
             operators=[
                 MesOperatore(
-                    operator_id=r[0], operator_name=r[1], reads_site=r[2], reads_direct=r[3], operator_here=r[4]
+                    operator_id=r[0], operator_name=r[1], reads_site=r[2], reads_direct=r[3], operator_here=r[4],
+                    on_shift=r[5] if r[4] and (r[2] or r[3]) else None,
                 )
                 for r in operatori
             ],
