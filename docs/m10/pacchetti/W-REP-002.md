@@ -29,7 +29,7 @@ NOT_RUN: misura con molto carico insieme (ST-T31 completo, ondata 5); prova guid
 - `domain-architect` (DEC-26): 10 rilievi, nessuna lettura possibile fra aziende o sedi. Corretti otto, fra cui: posto unico per azienda e attesa con un limite; visite senza esito dichiarate accanto alla percentuale; prestazione inesistente rifiutata invece di contare zero. Gli altri due sono nei residui.
 - `silent-failure-hunter`: 3 rilievi, corretti: puntualità e durata dicono quante visite mancano; nessuna connessione libera dà un messaggio chiaro; il limite di tempo vale per tutte le letture.
 - `pr-test-analyzer`: 6 rilievi sulle prove, tutti accolti: coorti a cavallo del mese, visita spostata e squadra cambiata, sedi con fusi diversi, dati insufficienti, prova reale sul filtro delle sedi, attesa fissa tolta.
-- Controllo di sicurezza sul diff, fatto dall'autore: solo frammenti SQL costanti, ogni valore è un parametro; nessuna vulnerabilità trovata. La skill `/security-review` non parte in questo ambiente (manca `origin/HEAD`): NOT_RUN.
+- `/security-review`, letta dall'autore senza sotto-revisori: nessun rilievo. Frammenti SQL costanti e ogni valore come parametro; ruolo e sedi riletti dal database a ogni richiesta.
 - `type-design-analyzer` non eseguito a parte.
 
 ## Da confermare con la firma di G-M10
