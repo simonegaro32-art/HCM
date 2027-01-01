@@ -14,7 +14,7 @@ test("UA-09: un urgente trova sempre chi se ne occupa; annuncio e avvisi solo in
   test.setTimeout(5 * 60_000);
   const tel = await Telefono.accendi(await playwright.request.newContext({ baseURL: baseURL! }), "elena.azzurri");
   const laura = await entra(browser, "laura.conti");
-  await expect(laura.getByText("Per le urgenze sei:").locator("..")).toContainText("disponibile", { timeout: 15_000 });
+  await expect(laura.getByText("Per le urgenze sei:").locator("..")).toHaveText(/sei:\s*disponibile$/, { timeout: 15_000 });
   await tel.messaggio("Ho bisogno di una mano", true);
   const caso = async () => (await tel.conversazioni()).items.find((c) => c.kind === "sede")!.urgent_cases[0]!;
   expect((await caso()).state).toBe("in_attesa"); // non si assegna da sola
@@ -26,7 +26,7 @@ test("UA-09: un urgente trova sempre chi se ne occupa; annuncio e avvisi solo in
   const primo = (await caso()).assigned_name;
 
   const marco = await entra(browser, "marco.riva");
-  await expect(marco.getByText("Per le urgenze sei:").locator("..")).toContainText("disponibile", { timeout: 15_000 });
+  await expect(marco.getByText("Per le urgenze sei:").locator("..")).toHaveText(/sei:\s*disponibile$/, { timeout: 15_000 });
   await laura.getByRole("button", { name: "Non sono disponibile" }).click();
   await expect.poll(async () => (await caso()).assigned_name, { timeout: 15_000 }).not.toBe(primo); // passa da sola
   expect((await caso()).state).toBe("in_carico");
