@@ -1618,11 +1618,13 @@ prove = [
 copertura = "parziale"
 prove = [
   "backend/tests/test_dati_sintetici.py::test_stesso_seme_stessi_byte",
+  "backend/tests/test_misure_sintetiche.py::test_ogni_visita_confermata_e_fattibile_per_il_programma",
+  "backend/tests/test_misure_sintetiche.py::test_le_letture_di_ogni_giorno_non_scorrono_lo_storico",
   "backend/tests/test_benchmark.py::test_nessuna_violazione_e_l_esito_atteso",
   "tests/harness/test_mappa_prove.py::test_la_mappa_vera_torna_e_la_tabella_e_aggiornata",
 ]
-manca = "È l'attività di M11: mancano dati su misura grande, carico, guasti sotto carico e misure dei tempi"
-quando = ["M11 ondata 2", "M11 ondata 3"]
+manca = "È l'attività di M11: mancano il carico oltre il limite e i guasti sotto carico"
+quando = ["M11 ondata 3"]
 
 [requisiti.REQ-ARC-020]
 copertura = "parziale"
@@ -2059,17 +2061,19 @@ prove = [
 ]
 
 [scenari.LD-01]
-copertura = "parziale"
+copertura = "completa"
 prove = [
+  "backend/tests/benchmark_carico.py::def singole",
   "backend/tests/benchmark_api.py::def test_tempi_attraverso_l_api",
+  "backend/tests/test_misure_sintetiche.py::test_le_letture_di_ogni_giorno_non_scorrono_lo_storico",
 ]
-manca = "Misure a mano di M07, su 40 visite e una richiesta per volta"
-quando = ["M11 ondata 2"]
 
 [scenari.LD-02]
-copertura = "assente"
-manca = "Carico crescente con più persone insieme: mai misurato"
-quando = ["M11 ondata 2"]
+copertura = "completa"
+prove = [
+  "backend/tests/benchmark_carico.py::def insieme",
+  "backend/tests/test_misure_sintetiche.py::test_la_misura_piccola_e_quella_del_manifesto_consegnato",
+]
 
 [scenari.LD-03]
 copertura = "assente"
@@ -2261,14 +2265,16 @@ prove = [
 ]
 
 [scenari.MT-22]
-copertura = "parziale"
+copertura = "completa"
 prove = [
+  "backend/tests/test_motore_estremi.py::test_mt_22_la_durata_massima_che_ci_sta_e_un_secondo_di_troppo",
+  "backend/tests/test_motore_estremi.py::test_mt_22_visite_di_un_giorno_intero_e_viaggi_di_un_giorno",
+  "backend/tests/test_motore_estremi.py::test_mt_22_un_viaggio_piu_lungo_del_turno_non_diventa_possibile",
+  "backend/tests/test_motore_estremi.py::test_mt_22_margine_e_preparazione_ai_massimi",
+  "backend/tests/test_motore_estremi.py::test_mt_22_una_stima_fuori_misura_si_scarta",
   "backend/tests/test_viaggi.py::test_punto_fuori_intervallo_rifiutato",
   "backend/tests/test_slot.py::test_occorrenza_non_valida_rifiutata",
-  "backend/tests/test_parametri_definizioni.py::test_valori_non_validi_hanno_un_codice_fisso_senza_il_valore",
 ]
-manca = "Manca una prova con costi e durate ai limiti ammessi dentro il motore"
-quando = ["M11 ondata 2"]
 
 [scenari.MT-23]
 copertura = "completa"
@@ -2287,12 +2293,13 @@ prove = [
 [scenari.ARCH-VAL-001]
 copertura = "parziale"
 prove = [
+  "backend/tests/benchmark_carico.py::def insieme",
   "backend/tests/test_jobs.py::test_p1_served_while_p4_saturated_and_p4_not_starved",
   "backend/tests/test_statistiche_api.py::test_ca_rep_009_mentre_si_calcola_le_urgenze_passano_e_la_coda_ha_un_limite",
   "backend/tests/test_architettura.py::test_heavy_work_in_workers_does_not_block_api",
 ]
-manca = "Misurata con una richiesta per volta: i tempi dell'API con molte persone insieme no"
-quando = ["M11 ondata 2"]
+manca = "Misurato: con un processo solo la ricerca degli orari rallenta le altre pagine, con tre no. Manca la prova che più processi funzionino con avvisi in tempo reale e limiti delle statistiche"
+quando = ["M11 ondata 3"]
 
 [scenari.ARCH-VAL-002]
 copertura = "parziale"

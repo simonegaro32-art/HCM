@@ -308,9 +308,10 @@ _ULTIMO = (
     "JOIN account w ON w.tenant_id = m.tenant_id AND w.id = m.author_account_id "
     "LEFT JOIN conversation_read_cursor r ON r.tenant_id = c.tenant_id AND r.conversation_id = c.id AND r.account_id = :a "
 )
+# CASE e non COALESCE: cosi il confronto entra nell'indice e non si rilegge tutta la conversazione
 _NON_LETTI = (
     "(SELECT count(*) FROM chat_message x WHERE x.tenant_id = c.tenant_id AND x.conversation_id = c.id "
-    "AND x.sequence > COALESCE(r.last_seen_sequence, 0) AND x.author_side = '{}'{})"
+    "AND x.sequence > CASE WHEN r.last_seen_sequence IS NULL THEN 0 ELSE r.last_seen_sequence END AND x.author_side = '{}'{})"
 )
 AMMESSA = "((c.kind = 'sede' AND :canale) OR (c.kind = 'individuale' AND :individuale AND c.office_account_id = :a))"
 AMMESSA_OPERATORE = (
@@ -319,13 +320,13 @@ AMMESSA_OPERATORE = (
 # prima quelle da leggere: oltre il limite non se ne perde nessuna di vista
 _UFFICIO = text(
     "SELECT * FROM (SELECT c.id, c.kind, c.operator_id, o.last_name || ' ' || o.first_name, c.last_sequence, "
-    f"{_NON_LETTI.format('operatore', ' AND x.sent_at > :da')} AS nuovi, m.author_side, w.display_name, left(m.body, :anteprima), m.sent_at, "
+    "z.nuovi, m.author_side, w.display_name, left(m.body, :anteprima), m.sent_at, "
     f"{_OPERATORE_ATTIVO} AND (o.main_site_id = :s OR {SEDE_ADESSO} = :s) "
     f"AND CASE c.kind WHEN 'sede' THEN {_LEGGE_SEDE} ELSE {_LEGGE_INDIVIDUALE} END, {SEDE_ADESSO} = :s, "
-    "sum(" + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + ") OVER (), "
-    "count(*) FILTER (WHERE " + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + " > 0) OVER (), m.attachment_count, "
+    "sum(z.nuovi) OVER (), count(*) FILTER (WHERE z.nuovi > 0) OVER (), m.attachment_count, "
     f"{turno_adesso.IN_TURNO} "
     "FROM conversation c JOIN operator o ON o.tenant_id = c.tenant_id AND o.id = c.operator_id " + _ULTIMO +
+    "CROSS JOIN LATERAL (SELECT " + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + " AS nuovi OFFSET 0) z "
     f"WHERE c.tenant_id = :t AND c.site_id = :s AND {AMMESSA} "
     "AND (CAST(:solo AS uuid) IS NULL OR c.operator_id = :solo)) q ORDER BY (q.nuovi = 0), q.sent_at DESC, q.id LIMIT :lim"
 )  # fmt: skip

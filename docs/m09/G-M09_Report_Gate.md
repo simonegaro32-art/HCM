@@ -2,7 +2,7 @@
 
 Data 2027-01-01 (Roma). Milestone M09 "Comunicazioni". Baseline 1.1 integra. Riferimenti: HCM-15 §M09 (r.205-215, tabella r.565-590), indice [README.md](README.md), record in [pacchetti/](pacchetti/), DoR in [01_DoR_M09.md](01_DoR_M09.md). Decisioni prese in M09: DEC-171…190 (`docs/DECISIONI.md`), scelte dall'agente su delega del titolare.
 
-**In attesa di firma del titolare.** M09 è partita prima delle firme di G-M06, G-M07 e G-M08, su richiesta del titolare (DoR §1, P1): anche quelle sono ancora in attesa. Le prove guidate L13 di M06, M07, M08 e [M09](L13_Guida_Prova_M09.md) sono NOT_RUN.
+**Firmato dal titolare il 2027-01-02: PASS con residui** (§8). La prova guidata L13 non risulta superata: provando la demo il titolare ha trovato diverse cose da sistemare, non ancora elencate, che restano un residuo.
 
 ## 1. Requisiti (20 di 20)
 
@@ -97,4 +97,8 @@ Il passaggio di M09 **non** autorizza acquisti, servizi a pagamento, pubblicazio
 
 ## 8. Firma del titolare
 
-_In attesa di firma._ Esito, data e parole del titolare si registrano qui.
+**G-M09 PASS con residui**, firmato dal titolare il 2027-01-02 alle 10:17 (Roma) con «intanto ti firmo tutto», insieme agli altri gate in attesa (G-M06, G-M07, G-M08, G-M09 e G-M10).
+
+Prima ha provato la demo e ha trovato diverse cose da sistemare. Non le ha ancora elencate e ha scelto di vederle a sviluppo finito: «io direi di farli alla fine finisci tutto e poi ne parliamo». Sono quindi un **residuo dichiarato**, la cui gravità non si conosce ancora, e la prova guidata L13 **non risulta superata**.
+
+La firma vale per questo gate con i residui scritti sopra. Non vale per G-M11 e G-M12, che non ci sono ancora, e non autorizza rilascio, spese, staging, dati reali o durate di conservazione.

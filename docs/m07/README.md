@@ -7,10 +7,10 @@ Questo file è l'**indice** di M07: piani, evidenze, revisioni e residui stanno 
 | Campo | Valore |
 |---|---|
 | Milestone | M07 — Ottimizzazione avanzata (HCM-15 §M07, r.177-185; tabella r.485-511) |
-| Prerequisiti | G-M06 **non ancora firmato**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
+| Prerequisiti | G-M06 firmato il 2027-01-02, dopo l'avvio: partenza anticipata su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2026-12-25 |
 | Decisioni | Ondata 1 = DEC-119…121; ondata 2 = DEC-122…124; ondata 3 = DEC-125…128; ondata 4 = DEC-129…132; ondata 5 = DEC-133…135; ondata 6 = DEC-136…140; ondata 7 = DEC-141, DEC-142 |
-| Gate | G-M07: [report](G-M07_Report_Gate.md), **in attesa di firma**; prova del titolare: [guida](L13_Guida_Prova_M07.md) |
+| Gate | G-M07: [report](G-M07_Report_Gate.md), PASS con residui, firmato dal titolare il 2027-01-02; prova del titolare: [guida](L13_Guida_Prova_M07.md) |
 | Revisione baseline | 1.1 |
 
 ## Pacchetti

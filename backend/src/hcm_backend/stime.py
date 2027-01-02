@@ -41,6 +41,7 @@ SERVIZIO = "routes"
 # PROVVISORI (TBD-25, DEC-123): da rivedere con i termini del fornitore vero
 VALIDITA_ORE = 24
 REGOLA_RIUSO = "finta-1"
+METRI_MASSIMI = 50_000_000  # piu del giro della Terra: oltre e un errore del servizio, e non entrerebbe nemmeno nel database
 POLITICA = Politica(timeout=3.0, tentativi=2)  # chi cerca aspetta la risposta: pochi secondi, non di piu
 ATTESA_MASSIMA_S = 20.0  # per un solo lavoro, dalla prima richiesta: oltre non si chiede altro
 GIRI_MASSIMI = 6
@@ -253,7 +254,9 @@ def _valide(tratte: Sequence[Tratta], risposta: dict[str, Any]) -> list[_Stima]:
     for t, v in zip(tratte, voci, strict=True):
         secondi, metri = (v.get("secondi"), v.get("metri")) if isinstance(v, dict) else (None, None)
         if isinstance(secondi, int) and 0 < secondi <= 86_400:
-            esito.append(_Stima(t, secondi, metri if isinstance(metri, int) and metri >= 0 else None))
+            esito.append(
+                _Stima(t, secondi, metri if isinstance(metri, int) and 0 <= metri <= METRI_MASSIMI else None)
+            )
     return esito
 
 

@@ -2,7 +2,7 @@
 
 Data 2026-12-27 (Roma). Milestone M08 "Esecuzione e logistica". Baseline 1.1 integra. Riferimenti: HCM-15 §M08 (r.191-199, tabella r.517-564), indice di milestone [README.md](README.md), record in [pacchetti/](pacchetti/), DoR in [01_DoR_M08.md](01_DoR_M08.md). Decisioni prese in M08: DEC-143…170 (`docs/DECISIONI.md`), scelte dall'agente su delega del titolare.
 
-**In attesa di firma del titolare.** M08 è partita prima delle firme di [G-M06](../m06/G-M06_Report_Gate.md) e [G-M07](../m07/G-M07_Report_Gate.md), su richiesta del titolare (DoR §1, P1): anche quelle sono ancora **in attesa di firma**. Le prove guidate L13 di M06, M07 e [M08](L13_Guida_Prova_M08.md) sono NOT_RUN.
+**Firmato dal titolare il 2027-01-02: PASS con residui** (§8). La prova guidata L13 non risulta superata: provando la demo il titolare ha trovato diverse cose da sistemare, non ancora elencate, che restano un residuo.
 
 ## 1. Requisiti (43 di 43)
 
@@ -91,4 +91,8 @@ Il passaggio di M08 **non** autorizza acquisti, servizi a pagamento, GPS vero, p
 
 ## 8. Firma del titolare
 
-_In attesa di firma._ Esito, data e parole del titolare si registrano qui.
+**G-M08 PASS con residui**, firmato dal titolare il 2027-01-02 alle 10:17 (Roma) con «intanto ti firmo tutto», insieme agli altri gate in attesa (G-M06, G-M07, G-M08, G-M09 e G-M10).
+
+Prima ha provato la demo e ha trovato diverse cose da sistemare. Non le ha ancora elencate e ha scelto di vederle a sviluppo finito: «io direi di farli alla fine finisci tutto e poi ne parliamo». Sono quindi un **residuo dichiarato**, la cui gravità non si conosce ancora, e la prova guidata L13 **non risulta superata**.
+
+La firma vale per questo gate con i residui scritti sopra. Non vale per G-M11 e G-M12, che non ci sono ancora, e non autorizza rilascio, spese, staging, dati reali o durate di conservazione.
