@@ -1,4 +1,4 @@
-// Statistiche della Direzione (W-REP-001, W-REP-002; HCM-08 API-015). Tipi solo dal contratto OpenAPI: nomi, definizioni e numeri li dà
+// Statistiche della Direzione (W-REP-001…004; HCM-08 API-015). Tipi solo dal contratto OpenAPI: nomi, definizioni e numeri li dà
 // il server; qui si scelgono periodo e sedi e si scrivono i valori. Un dato che manca si dice a parole, mai con uno zero.
 import type { components } from "@hcm/api-types";
 import type { Client } from "../api/client";
@@ -52,9 +52,19 @@ export const data = (iso: string) => iso.split("-").reverse().join("/");
 export const GRUPPI: { gruppo: Gruppo; titolo: string }[] = [
   { gruppo: "domanda", titolo: "Richieste e prestazioni" }, { gruppo: "esiti", titolo: "Come sono andate le visite" }, { gruppo: "puntualita", titolo: "Puntualità" }, { gruppo: "durata", titolo: "Durata" },
   { gruppo: "attesa", titolo: "Attesa" }, { gruppo: "urgenze", titolo: "Urgenze" }, { gruppo: "continuita", titolo: "Continuità" },
+  { gruppo: "operatori", titolo: "Operatori" }, { gruppo: "mezzi", titolo: "Mezzi" }, { gruppo: "viaggi", titolo: "Viaggi" },
 ];
+/** Gruppi che non dipendono dalle visite scelte: con un filtro il server non dà numeri. */
+export const SENZA_FILTRI: readonly Gruppo[] = ["operatori", "mezzi", "viaggi"];
+/** «Impegni fuori disponibilità» vale per le persone e per i mezzi: ogni riga sta con i suoi. */
+export const gruppoDi = (m: Misura, d: Definizione): Gruppo => (m.measure === "vehicles" ? "mezzi" : d.group);
 const MISURA: Record<string, string> = {
   "KPI-VIS-14 rate": "Visite in ritardo, in percentuale", "KPI-VIS-15 mean": "Anticipo medio", "KPI-VIS-20 count": "Urgenze richieste", "KPI-VIS-20 satisfied": "Urgenze completate", "KPI-VIS-20 rate": "Urgenze completate, in percentuale",
+  "KPI-RIS-13 people": "Ore impegnate fuori da quelle lavorabili", "KPI-RIS-13 vehicles": "Ore impegnate con il mezzo fermo", "KPI-RIS-07 planned": "Ore di visita previste", "KPI-RIS-07 actual": "Ore di visita svolte",
+  "KPI-RIS-06 actual": "Ore impegnate effettive", "KPI-RIS-06 actual_rate": "Uso effettivo delle ore lavorabili", "KPI-RIS-11 count": "Mezzi usati", "KPI-RIS-11 planned": "Ore di uso dei mezzi", "KPI-RIS-11 difference": "Ore disponibili rimaste dei mezzi",
+  "KPI-RIS-12 planned_rate": "Uso delle ore disponibili dei mezzi", "KPI-RIS-12 actual_rate": "Uso effettivo dei mezzi", "KPI-LOG-01 planned": "Chilometri previsti", "KPI-LOG-01 actual": "Chilometri effettivi", "KPI-LOG-02 planned": "Viaggio dei mezzi previsto",
+  "KPI-LOG-02 buffer": "Margine di sicurezza sui viaggi", "KPI-LOG-02 actual": "Viaggio dei mezzi effettivo", "KPI-LOG-03 planned": "Viaggio delle persone previsto", "KPI-LOG-03 actual": "Viaggio delle persone effettivo", "KPI-LOG-04 planned": "Attese previste durante i giri",
+  "KPI-LOG-04 actual": "Attese effettive", "KPI-LOG-05 planned": "Rientri in sede previsti", "KPI-LOG-05 actual": "Rientri in sede effettivi", "KPI-LOG-06 planned_rate": "Viaggio rispetto alle visite, previsto", "KPI-LOG-06 actual_rate": "Viaggio rispetto alle visite, effettivo",
 };
 /** Nome della riga: quello del registro, salvo gli indicatori che danno più numeri. */
 export const nomeRiga = (m: Misura, d: Definizione) => MISURA[`${m.metric_key} ${m.measure}`] ?? d.label;
@@ -64,12 +74,14 @@ const BASE: Record<string, [una: string, tante: string]> = {
   "KPI-VIS-09": ["visita chiusa", "visite chiuse"], "KPI-VIS-16": ["visita completata", "visite completate"], "KPI-VIS-17": ["visita completata", "visite completate"], "KPI-VIS-22": ["visita confrontabile", "visite confrontabili"],
 };
 const n = (x: number, cifre = 0) => x.toLocaleString("it-IT", { maximumFractionDigits: cifre, minimumFractionDigits: cifre, useGrouping: true });
-const UNITA: Record<Misura["unit"], string> = { richieste: "", prestazioni: "", visite: "", percento: "%", minuti: " min", ore: " ore" };
-export const valore = (m: Misura) => (m.value === null ? "Non calcolabile" : m.measure === "count" || m.measure === "satisfied" ? n(m.value) : `${n(m.value, 1)}${UNITA[m.unit]}`);
+const UNITA: Record<Misura["unit"], string> = { richieste: "", prestazioni: "", visite: "", percento: "%", minuti: " min", ore: " ore", ore_persona: " ore", ore_mezzo: " ore", km: " km", rientri: "", persone: "", mezzi: "" };
+const INTERI: readonly Misura["unit"][] = ["richieste", "prestazioni", "visite", "persone", "mezzi", "rientri"];
+export const valore = (m: Misura) => (m.value === null ? "Non calcolabile" : INTERI.includes(m.unit) ? n(m.value) : `${n(m.value, 1)}${UNITA[m.unit]}`);
 
 /** Accanto al numero: su quanti fatti è calcolato, o perché manca. */
 export function suCheCosa(m: Misura): string {
   const q = m.quality;
+  if (m.metric_key.startsWith("KPI-RIS") || m.metric_key.startsWith("KPI-LOG")) return suCheCosaRisorse(m);
   const [una, tante] = BASE[m.metric_key] ?? ["visita cominciata", "visite cominciate"];
   const fatti = (x: number) => `${n(x)} ${x === 1 ? una : tante}`;
   if (q.reason === "filter_not_supported") return "Riguarda solo le urgenze: togli il filtro «Ordinaria»";
@@ -82,6 +94,32 @@ export function suCheCosa(m: Misura): string {
   const base = m.unit === "percento" ? `${n(m.numerator)} su ${fatti(m.denominator)}` : `Media su ${fatti(m.denominator)}`;
   return q.status === "partial" ? `${base}. Dato parziale: ${resta}` : base;
 }
+
+/** Operatori, mezzi e viaggi: ore e chilometri sono somme, quindi si dice solo quanto manca. */
+function suCheCosaRisorse(m: Misura): string {
+  const q = m.quality;
+  const validi = q.valid_count ?? 0, attesi = q.expected_count ?? 0;
+  if (q.reason === "zero_denominator") return m.metric_key === "KPI-LOG-06" ? "Nessuna visita nei giri del periodo" : "Nessuna ora lavorabile nel periodo: controlla i turni";
+  const base = m.numerator !== null && m.denominator !== null ? `${n(m.numerator, 1)} ore su ${n(m.denominator, 1)}` : "";
+  if (q.status === "complete") return base;
+  const fatti = m.metric_key === "KPI-LOG-01" ? `${n(validi)} tratte su ${n(attesi)} hanno i chilometri` : m.metric_key === "KPI-RIS-07" ? `si conoscono ${n(validi)} visite su ${n(attesi)}` : `${n(validi)} giri su ${n(attesi)} hanno tempi di viaggio completi`;
+  if (q.status === "unavailable") return `Dati insufficienti: ${fatti}`;
+  return `${base ? `${base}. ` : ""}Dato parziale: ${fatti}`;
+}
+
+/** Numeri che il programma non può dare in nessun periodo: si nominano insieme sotto la tabella, non uno per riga. */
+export const mancaSempre = (m: Misura) => m.quality.reason === "not_measured" || (m.quality.reason === "missing_data" && m.quality.expected_count == null);
+export const PERCHE_MANCA: { motivo: NonNullable<Misura["quality"]["reason"]>; titolo: string; perche: string }[] = [
+  { motivo: "missing_data", titolo: "Non calcolabili", perche: "Servono gli orari in cui ogni mezzo si può usare, e il programma non li ha ancora." },
+  { motivo: "not_measured", titolo: "Non misurati", perche: "Il programma non segue persone e mezzi per strada: di viaggi, attese e rientri conosce solo la previsione." },
+];
+
+export type Qualifica = NonNullable<EsitoStatistiche["qualifications"]>[number];
+export const ore = (x: number | null) => (x === null ? "Non calcolabile" : `${n(x, 1)} ore`);
+export const percento = (x: number | null) => (x === null ? "Non calcolabile" : `${n(x, 1)}%`);
+/** Ore svolte di una qualifica: quante visite si conoscono, quando non sono tutte. */
+export const visiteNote = (q: Qualifica) => (q.actual_quality.status === "complete" ? "" : ` (si conoscono ${n(q.actual_quality.valid_count ?? 0)} visite su ${n(q.actual_quality.expected_count ?? 0)})`);
+export const NASCOSTO = "Non mostrato";
 
 export const ESITI: Record<NonNullable<EsitoStatistiche["reasons"]>[number]["outcome"], string> = { annullata: "Annullata", interrotta: "Interrotta", non_eseguita: "Non eseguita" };
 export const STATO_PERIODO: Record<EsitoStatistiche["period_state"], string | undefined> = {

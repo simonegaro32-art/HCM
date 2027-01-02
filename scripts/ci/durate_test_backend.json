@@ -3,6 +3,7 @@
  "secondi": {
   "tests/test_mezzi_in_giro_api.py": 100,
   "tests/test_statistiche_api.py": 125,
+  "tests/test_statistiche_risorse_api.py": 80,
   "tests/test_correzioni_domicilio_api.py": 95,
   "tests/test_migrazione_0064.py": 9,
   "tests/test_passaggi_api.py": 115,

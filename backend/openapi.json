@@ -14636,7 +14636,8 @@
             "enum": [
               "ingresso",
               "domanda",
-              "appuntamento"
+              "appuntamento",
+              "periodo"
             ],
             "title": "Cohort",
             "type": "string"
@@ -14665,7 +14666,10 @@
               "durata",
               "attesa",
               "urgenze",
-              "continuita"
+              "continuita",
+              "operatori",
+              "mezzi",
+              "viaggi"
             ],
             "title": "Group",
             "type": "string"
@@ -14788,6 +14792,20 @@
             "title": "Period State",
             "type": "string"
           },
+          "qualifications": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RepQualifica"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qualifications"
+          },
           "reasons": {
             "anyOf": [
               {
@@ -14826,7 +14844,8 @@
           "data_as_of",
           "metric_version",
           "results",
-          "reasons"
+          "reasons",
+          "qualifications"
         ],
         "title": "RepEsito",
         "type": "object"
@@ -14886,7 +14905,7 @@
           "denominator": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -14899,7 +14918,16 @@
               "count",
               "satisfied",
               "rate",
-              "mean"
+              "mean",
+              "total",
+              "planned",
+              "actual",
+              "buffer",
+              "planned_rate",
+              "actual_rate",
+              "difference",
+              "people",
+              "vehicles"
             ],
             "title": "Measure",
             "type": "string"
@@ -14929,7 +14957,13 @@
               "visite",
               "percento",
               "minuti",
-              "ore"
+              "ore",
+              "ore_persona",
+              "ore_mezzo",
+              "km",
+              "rientri",
+              "persone",
+              "mezzi"
             ],
             "title": "Unit",
             "type": "string"
@@ -14992,6 +15026,91 @@
         "title": "RepMotivo",
         "type": "object"
       },
+      "RepQualifica": {
+        "description": "KPI-RIS-07 e KPI-RIS-08 per una qualifica. Chi ha piu qualifiche compare in ognuna: le righe non si sommano.\n`hidden`: i valori lasciati vuoti perche dietro c'e una persona sola, o perche dal totale si ricaverebbe quello di una persona\nsola (REQ-REP-008, HCM-11 §9).",
+        "properties": {
+          "actual_quality": {
+            "$ref": "#/components/schemas/RepQualita"
+          },
+          "actual_service_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Service Hours"
+          },
+          "available_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available Hours"
+          },
+          "hidden": {
+            "items": {
+              "enum": [
+                "available_hours",
+                "saturation",
+                "planned_service_hours",
+                "actual_service_hours"
+              ],
+              "type": "string"
+            },
+            "title": "Hidden",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "people": {
+            "title": "People",
+            "type": "integer"
+          },
+          "planned_service_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Service Hours"
+          },
+          "saturation": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saturation"
+          }
+        },
+        "required": [
+          "name",
+          "people",
+          "available_hours",
+          "saturation",
+          "planned_service_hours",
+          "actual_service_hours",
+          "actual_quality",
+          "hidden"
+        ],
+        "title": "RepQualifica",
+        "type": "object"
+      },
       "RepQualita": {
         "description": "`valid_count` su `expected_count`: quanti fatti si sono potuti usare fra quelli che servivano.",
         "properties": {
@@ -15013,7 +15132,9 @@
                   "zero_denominator",
                   "insufficient_coverage",
                   "pending_outcome",
-                  "filter_not_supported"
+                  "filter_not_supported",
+                  "missing_data",
+                  "not_measured"
                 ],
                 "type": "string"
               },

@@ -134,11 +134,19 @@ def test_e06_continuita_solo_dove_si_sa_chi_ha_eseguito(amb: Amb, m: SimpleNames
 
 def test_st_t24_periodo_vuoto_conta_zero_e_non_inventa_percentuali(amb: Amb, m: SimpleNamespace) -> None:
     n = numeri(amb, m)
+    senza = set()
     for x in n["_"]["results"]:
-        if x["denominator"] is None:
+        if x["quality"]["reason"] in ("not_measured", "missing_data"):
+            assert x["value"] is None, x
+            senza.add(x["metric_key"])
+        elif x["denominator"] is None:
             assert x["value"] == 0 and x["quality"]["status"] == "complete", x
         else:
             assert x["value"] is None and x["quality"]["reason"] == "zero_denominator", x
+    assert senza == {
+        *(f"KPI-RIS-{k}" for k in ("06", "09", "10", "11", "12")),
+        *(f"KPI-LOG-0{k}" for k in range(1, 10)),
+    }
     assert n["_"]["reasons"] == []
 
 
@@ -531,10 +539,12 @@ def test_ca_rep_008_il_contratto_non_ha_persone_obiettivi_o_classifiche(amb: Amb
 def test_registro_e_risposta_parlano_degli_stessi_indicatori(amb: Amb, m: SimpleNamespace) -> None:
     r = amb.client.get(amb.t(m.az, "reporting", "metrics"), headers=m.h).json()
     chiavi = [x["metric_key"] for x in r["items"]]
-    assert sorted(chiavi) == [f"KPI-VIS-{i:02d}" for i in range(1, 23)]
-    assert {x["metric_key"] for x in chiedi(amb, m.az, m.h).json()["results"]} == set(chiavi) - {
-        indicatori.MOTIVI
-    }
+    # KPI-LOG-10 (costo logistico) chiede le tariffe: ondata 3
+    attese = {"VIS": 22, "RIS": 13, "LOG": 9}
+    assert sorted(chiavi) == sorted(f"KPI-{g}-{i:02d}" for g, n in attese.items() for i in range(1, n + 1))
+    assert {x["metric_key"] for x in chiedi(amb, m.az, m.h).json()["results"]} == set(chiavi) - set(
+        indicatori.ELENCHI
+    )
 
 
 def test_una_lettura_troppo_lenta_si_ferma_e_lo_dice(

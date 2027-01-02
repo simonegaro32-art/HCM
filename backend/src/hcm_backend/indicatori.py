@@ -1,33 +1,65 @@
 """Registro degli indicatori statistici e loro calcolo dai conteggi (W-REP-002; REQ-REP-002, REQ-REP-008; HCM-11 §2, §4, §5;
-STAT-003...007, STAT-017...019; DEC-192, DEC-193; DoR M10 §4).
+STAT-003...007, STAT-017...019; DEC-192, DEC-193; DoR M10 §4) e su operatori, mezzi e viaggi (W-REP-003, W-REP-004; HCM-11 §6, §7;
+STAT-008...010; DEC-195...197; DoR M10 §5).
 
-Parte pura: nessun accesso al database. `statistiche.py` conta i fatti con una sola lettura e passa qui i numeri; qui si divide, si
+Parte pura: nessun accesso al database. `statistiche.py` conta i fatti e passa qui i numeri; qui si divide, si
 dice quanto e completo il dato e non si arrotonda. Regole:
 - zero e un valore contato; «non si puo dire» e `value = None` con il motivo, mai zero (STAT-004);
 - ogni rapporto porta numeratore e denominatore: il totale di piu sedi si calcola sull'unione, mai come media (STAT-006);
+- previsto ed effettivo sono misure distinte: cio che il programma non rileva e «non misurato», mai dedotto dal piano (STAT-005);
 - nessun indicatore per singolo operatore, nessun obiettivo, nessuna soglia, nessuna formula dell'utente (REQ-REP-008).
 """
 
 # ruff: noqa: E501 (testi delle definizioni)
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
-VERSIONE = "1.0.0"
+VERSIONE = "1.1.0"
 
-Misura = Literal["count", "satisfied", "rate", "mean"]
-Unita = Literal["richieste", "prestazioni", "visite", "percento", "minuti", "ore"]
-Coorte = Literal["ingresso", "domanda", "appuntamento"]
-Gruppo = Literal["domanda", "esiti", "puntualita", "durata", "attesa", "urgenze", "continuita"]
+Misura = Literal[
+    "count", "satisfied", "rate", "mean", "total", "planned", "actual", "buffer", "planned_rate", "actual_rate",
+    "difference", "people", "vehicles",
+]  # fmt: skip
+Unita = Literal[
+    "richieste",
+    "prestazioni",
+    "visite",
+    "percento",
+    "minuti",
+    "ore",
+    "ore_persona",
+    "ore_mezzo",
+    "km",
+    "rientri",
+    "persone",
+    "mezzi",
+]
+# `periodo`: intervalli tagliati ai confini, non fatti attribuiti a un giorno
+Coorte = Literal["ingresso", "domanda", "appuntamento", "periodo"]
+Gruppo = Literal[
+    "domanda",
+    "esiti",
+    "puntualita",
+    "durata",
+    "attesa",
+    "urgenze",
+    "continuita",
+    "operatori",
+    "mezzi",
+    "viaggi",
+]
 Filtro = Literal["service_id", "priority", "kind"]
 StatoQualita = Literal["complete", "partial", "unavailable", "not_applicable"]
 MotivoQualita = Literal[
-    "zero_denominator", "insufficient_coverage", "pending_outcome", "filter_not_supported"
-]
+    "zero_denominator", "insufficient_coverage", "pending_outcome", "filter_not_supported",
+    "missing_data", "not_measured",
+]  # fmt: skip
 
 TUTTI: tuple[Filtro, ...] = ("service_id", "priority", "kind")
 # fra le sole ordinarie non ci sono urgenze; con il filtro «urgente» il numero resta quello
@@ -64,8 +96,26 @@ class RepMisura(BaseModel):
     unit: Unita
     value: float | None
     numerator: float | None
-    denominator: int | None
+    denominator: float | None
     quality: RepQualita
+
+
+Nascosto = Literal["available_hours", "saturation", "planned_service_hours", "actual_service_hours"]
+
+
+class RepQualifica(BaseModel):
+    """KPI-RIS-07 e KPI-RIS-08 per una qualifica. Chi ha piu qualifiche compare in ognuna: le righe non si sommano.
+    `hidden`: i valori lasciati vuoti perche dietro c'e una persona sola, o perche dal totale si ricaverebbe quello di una persona
+    sola (REQ-REP-008, HCM-11 §9)."""
+
+    name: str
+    people: int
+    available_hours: float | None
+    saturation: float | None
+    planned_service_hours: float | None
+    actual_service_hours: float | None
+    actual_quality: RepQualita
+    hidden: list[Nascosto]
 
 
 @dataclass(frozen=True)
@@ -100,10 +150,39 @@ REGISTRO: dict[str, Voce] = {
     "KPI-VIS-20": Voce("urgenze", "Urgenze richieste e completate", "Prestazioni da fare nel periodo che in quel giorno avevano priorità urgente, e quante hanno una visita completata. Non sono i messaggi urgenti.", "domanda", filtri=SENZA_PRIORITA),
     "KPI-VIS-21": Voce("urgenze", "Tempo di risposta alle urgenze", "Dalla registrazione della richiesta all'inizio della visita, sulle sole urgenze completate.", "domanda", filtri=SENZA_PRIORITA),
     "KPI-VIS-22": Voce("continuita", "Stesso operatore della volta prima", "Nelle prestazioni ricorrenti, visite completate dallo stesso operatore della visita completata precedente. Si confrontano solo le visite con un operatore: con più operatori non si sa con certezza chi ha fatto che cosa.", "appuntamento"),
+    "KPI-RIS-01": Voce("operatori", "Operatori disponibili", "Persone con almeno un po' di tempo lavorabile nel periodo. Chi lavora in due sedi vale uno.", "periodo", "planned", ()),
+    "KPI-RIS-02": Voce("operatori", "Ore lavorabili", "Ore di turno, senza pause, assenze, periodi in un'altra sede e periodi da non attivo.", "periodo", "planned", ()),
+    "KPI-RIS-03": Voce("operatori", "Ore impegnate", "Tempo nei giri confermati, dalla partenza al rientro: viaggi, attese e visite. Comprende anche quello fuori dalle ore lavorabili.", "periodo", "planned", ()),
+    "KPI-RIS-04": Voce("operatori", "Ore lavorabili rimaste", "Ore lavorabili meno quelle impegnate al loro interno. Non dicono quante visite ci starebbero: contano anche i buchi troppo brevi, i viaggi e le qualifiche.", "periodo", "planned", ()),
+    "KPI-RIS-05": Voce("operatori", "Uso delle ore lavorabili", "Ore impegnate dentro quelle lavorabili, diviso le ore lavorabili.", "periodo", "planned", ()),
+    "KPI-RIS-06": Voce("operatori", "Ore impegnate effettive", "Il programma registra l'inizio e la fine delle visite, non quelli dei viaggi e delle attese.", "periodo", filtri=()),
+    "KPI-RIS-07": Voce("operatori", "Ore di visita", "Ore passate in visita, contate per persona: due operatori per mezz'ora fanno un'ora. Quelle svolte si conoscono solo per le visite chiuse con un operatore: con più operatori non si sa con certezza chi ha lavorato e quanto.", "periodo", filtri=()),
+    "KPI-RIS-09": Voce("mezzi", "Mezzi disponibili", "Per ogni mezzo servono gli orari in cui si può usare, e il programma non li ha ancora.", "periodo", "planned", ()),
+    "KPI-RIS-10": Voce("mezzi", "Ore disponibili dei mezzi", "Per ogni mezzo servono gli orari in cui si può usare, e il programma non li ha ancora.", "periodo", "planned", ()),
+    "KPI-RIS-11": Voce("mezzi", "Uso dei mezzi", "Tempo nei giri confermati, dalla partenza al rientro. Non cambia con il numero di persone a bordo.", "periodo", "planned", ()),
+    "KPI-RIS-12": Voce("mezzi", "Uso delle ore disponibili dei mezzi", "Servono gli orari in cui ogni mezzo si può usare, e il programma non li ha ancora.", "periodo", "planned", ()),
+    "KPI-RIS-13": Voce("operatori", "Impegni fuori disponibilità", "Ore di giri confermati che cadono fuori dalle ore lavorabili, o mentre il mezzo risulta fermo. Di solito nascono da un'assenza, un turno o un fermo registrati dopo la conferma: sono situazioni da sistemare, non un giudizio sulle persone.", "periodo", "planned", ()),
+    "KPI-LOG-01": Voce("viaggi", "Chilometri", "Somma delle tratte dei giri confermati, rientri compresi, contate una volta per mezzo. Per ora sono stime in linea d'aria: quelli di strada arriveranno con un servizio di mappe. I giri confermati prima che il programma li salvasse non li hanno.", "periodo", "planned", ()),
+    "KPI-LOG-02": Voce("viaggi", "Tempo di viaggio dei mezzi", "Tempo di strada stimato alla conferma del giro. Il margine di sicurezza aggiunto a ogni tratta si conta a parte.", "periodo", "planned", ()),
+    "KPI-LOG-03": Voce("viaggi", "Tempo di viaggio delle persone", "Come sopra, contato per ogni persona a bordo.", "periodo", "planned", ()),
+    "KPI-LOG-04": Voce("viaggi", "Attese durante i giri", "Tempo fra l'arrivo e l'inizio della visita, per ogni persona. Non comprende pause, margini e tempo fra un giro e l'altro.", "periodo", "planned", ()),
+    "KPI-LOG-05": Voce("viaggi", "Rientri in sede", "Giri confermati che finiscono nel periodo: ogni giro finisce in sede.", "periodo", "planned", ()),
+    "KPI-LOG-06": Voce("viaggi", "Viaggio rispetto alle visite", "Ore di viaggio delle persone diviso ore di visita delle stesse persone. Può superare il 100%.", "periodo", "planned", ()),
+    "KPI-LOG-07": Voce("viaggi", "Differenza di chilometri fra previsto ed effettivo", "Servono i chilometri effettivi.", "periodo", filtri=()),
+    "KPI-LOG-08": Voce("viaggi", "Differenza di tempo di viaggio fra previsto ed effettivo", "Servono i tempi di viaggio effettivi.", "periodo", filtri=()),
+    "KPI-LOG-09": Voce("viaggi", "Differenza di attesa fra previsto ed effettivo", "Servono le attese effettive.", "periodo", filtri=()),
 }  # fmt: skip
 # KPI-VIS-19 (motivi) e un elenco, non un numero: esce a parte in ogni risposta che lo chiede.
 MOTIVI = "KPI-VIS-19"
 REGISTRO_MOTIVI = Voce("esiti", "Motivi", "Perché le visite sono state annullate, interrotte o non eseguite, e quanta parte di quell'esito vale ciascun motivo.", "appuntamento")  # fmt: skip
+
+# KPI-RIS-08 (saturazione) ha un valore per ogni qualifica: esce in un elenco a parte, insieme alle ore di visita di KPI-RIS-07.
+QUALIFICHE = "KPI-RIS-08"
+REGISTRO_QUALIFICHE = Voce("operatori", "Per qualifica", "Ore lavorabili di chi ha la qualifica e quanta parte è impegnata in posti di quella qualifica; viaggi e attese si dividono in proporzione alla durata delle visite. Chi ha più qualifiche compare in ognuna: le righe non si sommano.", "periodo", "planned", ())  # fmt: skip
+
+ELENCHI = {MOTIVI: REGISTRO_MOTIVI, QUALIFICHE: REGISTRO_QUALIFICHE}
+# quali indicatori chiedono la lettura su operatori, mezzi e viaggi
+RISORSE = frozenset(k for k in (*REGISTRO, *ELENCHI) if not k.startswith("KPI-VIS"))
 
 
 def definizioni() -> list[RepDefinizione]:
@@ -112,7 +191,7 @@ def definizioni() -> list[RepDefinizione]:
             metric_key=chiave, version=VERSIONE, group=v.gruppo, label=v.nome, definition=v.definizione, cohort=v.coorte,
             basis=v.base, filters=list(v.filtri),
         )
-        for chiave, v in {**REGISTRO, MOTIVI: REGISTRO_MOTIVI}.items()
+        for chiave, v in {**REGISTRO, **ELENCHI}.items()
     ]  # fmt: skip
 
 
@@ -195,3 +274,152 @@ def calcola(c: Mapping[str, int | float], filtri: frozenset[Filtro]) -> list[Rep
         rapporto("KPI-VIS-22", "rate", "percento", n["stesso_operatore"], n["confrontabili"], n["coppie"]),
     ]  # fmt: skip
     return [m if filtri <= set(REGISTRO[m.metric_key].filtri) else _non_per_questo_filtro(m) for m in misure]
+
+
+# --- operatori, mezzi e viaggi ---
+
+
+_SECONDI = (
+    "s_disponibili", "s_impegnate", "s_impegnate_dentro", "s_servizio", "s_servizio_con_tempi", "s_svolto", "s_mezzi",
+    "s_mezzi_fermi", "s_viaggio", "s_margine", "s_viaggio_persone", "s_attesa_persone",
+)  # fmt: skip
+
+
+def _qualita(validi: int, attesi: int, manca: MotivoQualita) -> RepQualita:
+    """Quanti dei fatti che servivano si conoscono. Nessun fatto atteso = si sa tutto: il totale e zero."""
+    stato: StatoQualita = "complete" if validi >= attesi else "partial" if validi else "unavailable"
+    return RepQualita(
+        status=stato, reason=None if stato == "complete" else manca, valid_count=validi, expected_count=attesi
+    )
+
+
+def somma(chiave: str, misura: Misura, unita: Unita, valore: float, q: RepQualita) -> RepMisura:
+    """Un totale; se parziale e la somma di cio che si conosce, e la qualita dice quanto manca (STAT-004)."""
+    v = None if q.status == "unavailable" else float(valore)
+    return RepMisura(
+        metric_key=chiave, measure=misura, unit=unita, value=v, numerator=v, denominator=None, quality=q
+    )
+
+
+def assente(chiave: str, misura: Misura, unita: Unita, motivo: MotivoQualita) -> RepMisura:
+    return RepMisura(
+        metric_key=chiave, measure=misura, unit=unita, value=None, numerator=None, denominator=None,
+        quality=RepQualita(status="unavailable", reason=motivo),
+    )  # fmt: skip
+
+
+def _quota_ore(chiave: str, misura: Misura, parte: float, tutto: float, q: RepQualita) -> RepMisura:
+    """Ore su ore, in percento."""
+    if q.status != "unavailable" and tutto == 0:
+        q = RepQualita(status="not_applicable", reason="zero_denominator")
+    vale = q.status in ("complete", "partial")
+    return RepMisura(
+        metric_key=chiave, measure=misura, unit="percento", value=100 * parte / tutto if vale else None,
+        numerator=parte if vale else None, denominator=None if q.status == "unavailable" else tutto, quality=q,
+    )  # fmt: skip
+
+
+def calcola_risorse(c: Mapping[str, Any] | None) -> list[RepMisura]:
+    """`c`: conteggi e somme in secondi di `statistiche_risorse.py`; None = c'e un filtro sulle visite, che qui non ha senso."""
+    n: Mapping[str, Any] = defaultdict(int) if c is None else c
+    ore = {k: float(n[k]) / 3600 for k in _SECONDI}
+    tutto = RepQualita(status="complete")
+    giri = _qualita(int(n["giri_con_tempi"]), int(n["giri"]), "missing_data")
+    tratte = _qualita(
+        int(n["tratte_con_metri"]), int(n["tratte"]) + int(n["tratte_mancanti"]), "missing_data"
+    )
+    svolte = _qualita(
+        int(n["visite_note"]),
+        int(n["visite_servizio"]),
+        "insufficient_coverage" if n["visite_in_piu"] else "pending_outcome",
+    )
+    misure = [
+        somma("KPI-RIS-01", "count", "persone", n["operatori"], tutto),
+        somma("KPI-RIS-02", "total", "ore_persona", ore["s_disponibili"], tutto),
+        somma("KPI-RIS-03", "planned", "ore_persona", ore["s_impegnate"], tutto),
+        somma("KPI-RIS-04", "planned", "ore_persona", ore["s_disponibili"] - ore["s_impegnate_dentro"], tutto),
+        _quota_ore("KPI-RIS-05", "planned_rate", ore["s_impegnate_dentro"], ore["s_disponibili"], tutto),
+        somma("KPI-RIS-13", "people", "ore_persona", ore["s_impegnate"] - ore["s_impegnate_dentro"], tutto),
+        somma("KPI-RIS-07", "planned", "ore_persona", ore["s_servizio"], tutto),
+        somma("KPI-RIS-07", "actual", "ore_persona", ore["s_svolto"], svolte),
+        assente("KPI-RIS-06", "actual", "ore_persona", "not_measured"),
+        assente("KPI-RIS-06", "actual_rate", "percento", "not_measured"),
+        somma("KPI-RIS-11", "count", "mezzi", n["mezzi_usati"], tutto),
+        somma("KPI-RIS-11", "planned", "ore_mezzo", ore["s_mezzi"], tutto),
+        somma("KPI-RIS-13", "vehicles", "ore_mezzo", ore["s_mezzi_fermi"], tutto),
+        # senza gli orari di servizio di un mezzo non si sa quanto poteva lavorare (TBD-STAT-04): niente 24 ore inventate
+        assente("KPI-RIS-09", "count", "mezzi", "missing_data"),
+        assente("KPI-RIS-10", "total", "ore_mezzo", "missing_data"),
+        assente("KPI-RIS-11", "difference", "ore_mezzo", "missing_data"),
+        assente("KPI-RIS-12", "planned_rate", "percento", "missing_data"),
+        assente("KPI-RIS-12", "actual_rate", "percento", "not_measured"),
+        somma("KPI-LOG-01", "planned", "km", float(n["metri"]) / 1000, tratte),
+        somma("KPI-LOG-02", "planned", "ore_mezzo", ore["s_viaggio"], giri),
+        somma("KPI-LOG-02", "buffer", "ore_mezzo", ore["s_margine"], giri),
+        somma("KPI-LOG-03", "planned", "ore_persona", ore["s_viaggio_persone"], giri),
+        somma("KPI-LOG-04", "planned", "ore_persona", ore["s_attesa_persone"], giri),
+        somma("KPI-LOG-05", "planned", "rientri", n["rientri"], tutto),
+        _quota_ore("KPI-LOG-06", "planned_rate", ore["s_viaggio_persone"], ore["s_servizio_con_tempi"], giri),
+        # nessuna misura di strada: il telefono non segue le persone e i mezzi non hanno un localizzatore (STAT-008, TBD-STAT-03)
+        assente("KPI-LOG-01", "actual", "km", "not_measured"),
+        assente("KPI-LOG-02", "actual", "ore_mezzo", "not_measured"),
+        assente("KPI-LOG-03", "actual", "ore_persona", "not_measured"),
+        assente("KPI-LOG-04", "actual", "ore_persona", "not_measured"),
+        assente("KPI-LOG-05", "actual", "rientri", "not_measured"),
+        assente("KPI-LOG-06", "actual_rate", "percento", "not_measured"),
+        assente("KPI-LOG-07", "difference", "km", "not_measured"),
+        assente("KPI-LOG-08", "difference", "ore_mezzo", "not_measured"),
+        assente("KPI-LOG-09", "difference", "ore_persona", "not_measured"),
+    ]  # fmt: skip
+    return [_non_per_questo_filtro(m) for m in misure] if c is None else misure
+
+
+def qualifiche(righe: Sequence[Sequence[Any]]) -> list[RepQualifica]:
+    """Righe di `statistiche_risorse.py`: nome, persone, secondi disponibili, impegnati, di visita previsti e svolti, visite note, attese e con piu
+    operatori, e quante persone ci sono dietro ognuno dei quattro numeri."""
+    esito = []
+    for nome, persone, disponibili, impegnate, previsto, svolto, (note, attese, in_piu), dietro in righe:
+        lavorabili, occupate, previste, svolte = dietro
+        sole: list[Nascosto] = []
+        if lavorabili == 1:
+            sole.append("available_hours")
+        if 1 in (lavorabili, occupate):
+            sole.append("saturation")
+        if previste == 1:
+            sole.append("planned_service_hours")
+        if svolte == 1:
+            sole.append("actual_service_hours")
+        qualita = _qualita(note, attese, "insufficient_coverage" if in_piu else "pending_outcome")
+        valori: dict[Nascosto, float | None] = {
+            "available_hours": disponibili / 3600,
+            "saturation": 100 * impegnate / disponibili if disponibili else None,
+            "planned_service_hours": previsto / 3600,
+            "actual_service_hours": None if qualita.status == "unavailable" else svolto / 3600,
+        }
+        esito.append(
+            RepQualifica(
+                name=nome,
+                people=persone,
+                **{k: None if k in sole else v for k, v in valori.items()},
+                actual_quality=qualita,
+                hidden=sole,
+            )
+        )
+    _copri(esito)
+    return esito
+
+
+def _copri(righe: list[RepQualifica]) -> None:
+    """Con una sola cella nascosta in una colonna, il totale meno le altre la direbbe: si nasconde anche la piu piccola fra le altre."""
+    campi: tuple[Nascosto, ...] = (
+        "available_hours",
+        "saturation",
+        "planned_service_hours",
+        "actual_service_hours",
+    )
+    for campo in campi:
+        altre = [r for r in righe if campo not in r.hidden and getattr(r, campo)]
+        if altre and sum(campo in r.hidden for r in righe) == 1:
+            scelta = min(altre, key=lambda r: float(getattr(r, campo)))
+            setattr(scelta, campo, None)
+            scelta.hidden.append(campo)
