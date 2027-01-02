@@ -5,7 +5,7 @@ description: "UI/UX design intelligence for web, mobile, and desktop. This skill
 
 # UI/UX Pro Max - Design Intelligence
 
-> **HCM (DEC-61):** prima di usarla leggi `LEGGIMI-HCM.md` in questa cartella e la skill `hcm-design`, che prevale sempre. Mai `--persist`, `--preview` o `--force`; non usare `--design-system` per lo stile di HCM.
+> **HCM (DEC-61):** prima di usarla leggi `LEGGIMI-HCM.md` in questa cartella e la skill `hcm-design`, che prevale sempre. Mai `--persist`, `--preview` o `--force`; `--design-system` solo per cercare idee nella fase Design (DEC-219).
 
 Searchable local UI/UX guidance: 80 searchable styles (51 active), 194 product palettes and exact reasoning profiles, 74 font pairings, 141 UX guidelines, 105 curated icons, 20 GSAP presets, 25 chart types, and 23 technology stacks.
 

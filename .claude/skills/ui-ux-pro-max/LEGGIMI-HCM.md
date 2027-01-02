@@ -13,9 +13,9 @@ Regole per HCM:
   consultare, non una fonte di decisioni.
 - Usare soprattutto `--domain ux` (accessibilità, moduli, tocco), `--stack react-native` (app) e `--stack react`
   (hub), `--domain chart` per i grafici. Script solo Python standard, nessuna rete: `python3 -I <percorso>/scripts/search.py "<query>" --domain ux`.
-- **Non usare `--design-system` per scegliere lo stile di HCM**: propone pattern da landing page e stili
-  (per esempio glassmorphism) vietati da `hcm-design` §2. Palette e font restano quelli di `hcm-design`, da
-  confermare dal titolare.
+- **`--design-system` solo nella fase Design (DEC-219) e solo per cercare idee**: propone anche pattern da landing page e
+  stili (per esempio glassmorphism, neumorphism) vietati da `hcm-design` §2, che si scartano. Stile, palette e font li sceglie
+  il titolare fra proposte che ha visto. Fuori da quella fase non si usa.
 - **Mai `--persist`, `--preview`, `--tokens` su file, `--force`**: i token stanno in un solo file per piattaforma
   (`hcm-design` §3) e l'anteprima HTML carica font da Google (vietato: font solo nel pacchetto).
 - Nessun dato di progetto o personale nelle query.

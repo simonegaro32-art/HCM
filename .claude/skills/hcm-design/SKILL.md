@@ -89,5 +89,5 @@ Esiti non provati = NOT_RUN, mai PASS. Questa checklist non attesta conformità 
 
 Per dubbi puntuali (accessibilità, moduli, misure al tocco, grafici, regole React e React Native) si può cercare
 nell'archivio `ui-ux-pro-max`, con le regole di `.claude/skills/ui-ux-pro-max/LEGGIMI-HCM.md`. In caso di
-contrasto prevale sempre questa skill: niente stile, palette, font o pattern scelti dal suo generatore di design
-system, niente file da essa generati nel repository.
+contrasto prevale sempre questa skill. Nella fase Design (DEC-219) il suo generatore si può usare per cercare idee, mai per
+decidere: lo stile lo sceglie il titolare. Niente file da essa generati nel repository.
