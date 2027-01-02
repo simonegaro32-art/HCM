@@ -33,6 +33,8 @@ Il server usa tre processi invece di uno: chi cerca gli orari non rallenta più 
 - Un container dell'API fermato e riacceso non ripartiva: la cartella delle misure non era più scrivibile. L'ha trovato la CI, nella prova di ripristino del database.
 - L'allarme «servizio delle strade fermo» sarebbe rimasto acceso dopo la morte di un processo.
 
+La prova sull'emulatore «senza rete» toglieva solo la strada verso il server: con le connessioni tenute aperte più a lungo l'app restava collegata davvero. Ora chiude anche quelle, come quando la rete cade.
+
 ## Revisioni
 
 - `domain-architect` (DEC-26): dieci rilievi, tutti corretti o scritti in DEC-217; sei voci della mappa erano troppo ottimiste, ora tre sono parziali e le altre hanno la prova che mancava.
