@@ -14627,7 +14627,8 @@
           "basis": {
             "enum": [
               "actual",
-              "planned"
+              "planned",
+              "estimated"
             ],
             "title": "Basis",
             "type": "string"
@@ -14669,7 +14670,9 @@
               "continuita",
               "operatori",
               "mezzi",
-              "viaggi"
+              "viaggi",
+              "costi",
+              "margini"
             ],
             "title": "Group",
             "type": "string"
@@ -14714,7 +14717,7 @@
                 "items": {
                   "type": "string"
                 },
-                "maxItems": 50,
+                "maxItems": 100,
                 "minItems": 1,
                 "type": "array"
               },
@@ -14773,6 +14776,20 @@
             "title": "Metric Version",
             "type": "string"
           },
+          "missing_rates": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RepTariffaMancante"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Rates"
+          },
           "period_end": {
             "format": "date",
             "title": "Period End",
@@ -14827,6 +14844,20 @@
             "title": "Results",
             "type": "array"
           },
+          "services": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RepPrestazione"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Services"
+          },
           "sites": {
             "items": {
               "$ref": "#/components/schemas/RepSede"
@@ -14845,7 +14876,9 @@
           "metric_version",
           "results",
           "reasons",
-          "qualifications"
+          "qualifications",
+          "services",
+          "missing_rates"
         ],
         "title": "RepEsito",
         "type": "object"
@@ -14927,7 +14960,11 @@
               "actual_rate",
               "difference",
               "people",
-              "vehicles"
+              "vehicles",
+              "completed",
+              "unproductive",
+              "open",
+              "unattributed"
             ],
             "title": "Measure",
             "type": "string"
@@ -14963,7 +15000,9 @@
               "km",
               "rientri",
               "persone",
-              "mezzi"
+              "mezzi",
+              "euro",
+              "euro_visita"
             ],
             "title": "Unit",
             "type": "string"
@@ -15024,6 +15063,122 @@
           "share"
         ],
         "title": "RepMotivo",
+        "type": "object"
+      },
+      "RepPrestazione": {
+        "description": "KPI-ECO-09 e KPI-ECO-11 per una prestazione. I totali sono sulle sole visite che li hanno: `*_count` dice quante, su `completed` o\n`unproductive`. Il margine confronta costo e ricavo delle stesse visite.",
+        "properties": {
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "cost_count": {
+            "title": "Cost Count",
+            "type": "integer"
+          },
+          "margin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin"
+          },
+          "margin_count": {
+            "title": "Margin Count",
+            "type": "integer"
+          },
+          "margin_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Rate"
+          },
+          "mean_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Cost"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revenue": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue"
+          },
+          "revenue_count": {
+            "title": "Revenue Count",
+            "type": "integer"
+          },
+          "unproductive": {
+            "title": "Unproductive",
+            "type": "integer"
+          },
+          "unproductive_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unproductive Cost"
+          },
+          "unproductive_count": {
+            "title": "Unproductive Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "completed",
+          "cost",
+          "mean_cost",
+          "cost_count",
+          "revenue",
+          "revenue_count",
+          "margin",
+          "margin_rate",
+          "margin_count",
+          "unproductive",
+          "unproductive_cost",
+          "unproductive_count"
+        ],
+        "title": "RepPrestazione",
         "type": "object"
       },
       "RepQualifica": {
@@ -15134,7 +15289,8 @@
                   "pending_outcome",
                   "filter_not_supported",
                   "missing_data",
-                  "not_measured"
+                  "not_measured",
+                  "missing_rate"
                 ],
                 "type": "string"
               },
@@ -15223,6 +15379,38 @@
           "name"
         ],
         "title": "RepSede",
+        "type": "object"
+      },
+      "RepTariffaMancante": {
+        "description": "Una tariffa da inserire per completare i numeri. `name` nullo: il costo al chilometro, o il costo orario di una persona che nel\ngiro non copre nessun posto.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "orario_qualifica",
+              "orario_operatore",
+              "chilometro",
+              "ricavo_prestazione"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "title": "RepTariffaMancante",
         "type": "object"
       },
       "RetAnteprima": {
@@ -19561,6 +19749,247 @@
           "pending_count"
         ],
         "title": "StatoWipe",
+        "type": "object"
+      },
+      "TarElenco": {
+        "description": "`today`: il giorno prima del quale cambiare una tariffa corregge il passato.",
+        "properties": {
+          "currency": {
+            "const": "EUR",
+            "default": "EUR",
+            "title": "Currency",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TarVoce"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "today",
+          "items"
+        ],
+        "title": "TarElenco",
+        "type": "object"
+      },
+      "TarNuova": {
+        "additionalProperties": false,
+        "description": "Una tariffa da una data in poi. `target_id`: la qualifica, la persona o la prestazione; nullo per il chilometro.",
+        "properties": {
+          "correction_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "valore_sbagliato",
+                  "data_sbagliata",
+                  "tariffa_mancante",
+                  "altro"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correction Reason"
+          },
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "orario_qualifica",
+              "orario_operatore",
+              "chilometro",
+              "ricavo_prestazione"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "kind",
+          "value",
+          "effective_from"
+        ],
+        "title": "TarNuova",
+        "type": "object"
+      },
+      "TarRevisione": {
+        "properties": {
+          "correction_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "valore_sbagliato",
+                  "data_sbagliata",
+                  "tariffa_mancante",
+                  "altro"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correction Reason"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "superseded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded At"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "id",
+          "value",
+          "effective_from",
+          "correction_reason",
+          "created_at",
+          "superseded_at"
+        ],
+        "title": "TarRevisione",
+        "type": "object"
+      },
+      "TarVoce": {
+        "description": "Le tariffe di una voce, dalla data piu recente; quelle superate restano in elenco.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "orario_qualifica",
+              "orario_operatore",
+              "chilometro",
+              "ricavo_prestazione"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "revisions": {
+            "items": {
+              "$ref": "#/components/schemas/TarRevisione"
+            },
+            "title": "Revisions",
+            "type": "array"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          }
+        },
+        "required": [
+          "kind",
+          "target_id",
+          "name",
+          "active",
+          "revisions"
+        ],
+        "title": "TarVoce",
         "type": "object"
       },
       "TicketPubblico": {
@@ -35370,6 +35799,224 @@
           }
         },
         "summary": "Statistiche Interroga",
+        "tags": [
+          "statistiche"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/reporting/rates": {
+      "get": {
+        "description": "Costo orario per qualifica e per persona, costo al chilometro e ricavo per prestazione,\ncon tutte le date e le correzioni. Solo la Direzione di tutte le sedi.",
+        "operationId": "tariffe_elenco",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TarElenco"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Tariffe Elenco",
+        "tags": [
+          "statistiche"
+        ]
+      },
+      "post": {
+        "description": "Una tariffa da una data in poi; `value` nullo = da quel giorno nessuna tariffa.\nCon la stessa data di una tariffa in vigore la sostituisce, e `replaces` dice quale: se e cambiata,\n409. Una data passata chiede `correction_reason`.",
+        "operationId": "tariffe_imposta",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TarNuova"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TarVoce"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Tariffe Imposta",
         "tags": [
           "statistiche"
         ]

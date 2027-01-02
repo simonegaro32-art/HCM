@@ -1,4 +1,4 @@
-// Statistiche della Direzione (W-REP-001…004; HCM-08 API-015). Tipi solo dal contratto OpenAPI: nomi, definizioni e numeri li dà
+// Statistiche della Direzione (W-REP-001…005; HCM-08 API-015). Tipi solo dal contratto OpenAPI: nomi, definizioni e numeri li dà
 // il server; qui si scelgono periodo e sedi e si scrivono i valori. Un dato che manca si dice a parole, mai con uno zero.
 import type { components } from "@hcm/api-types";
 import type { Client } from "../api/client";
@@ -53,9 +53,10 @@ export const GRUPPI: { gruppo: Gruppo; titolo: string }[] = [
   { gruppo: "domanda", titolo: "Richieste e prestazioni" }, { gruppo: "esiti", titolo: "Come sono andate le visite" }, { gruppo: "puntualita", titolo: "Puntualità" }, { gruppo: "durata", titolo: "Durata" },
   { gruppo: "attesa", titolo: "Attesa" }, { gruppo: "urgenze", titolo: "Urgenze" }, { gruppo: "continuita", titolo: "Continuità" },
   { gruppo: "operatori", titolo: "Operatori" }, { gruppo: "mezzi", titolo: "Mezzi" }, { gruppo: "viaggi", titolo: "Viaggi" },
+  { gruppo: "costi", titolo: "Costi dei giri del periodo" }, { gruppo: "margini", titolo: "Costi, ricavi e margini delle visite" },
 ];
 /** Gruppi che non dipendono dalle visite scelte: con un filtro il server non dà numeri. */
-export const SENZA_FILTRI: readonly Gruppo[] = ["operatori", "mezzi", "viaggi"];
+export const SENZA_FILTRI: readonly Gruppo[] = ["operatori", "mezzi", "viaggi", "costi"];
 /** «Impegni fuori disponibilità» vale per le persone e per i mezzi: ogni riga sta con i suoi. */
 export const gruppoDi = (m: Misura, d: Definizione): Gruppo => (m.measure === "vehicles" ? "mezzi" : d.group);
 const MISURA: Record<string, string> = {
@@ -65,6 +66,7 @@ const MISURA: Record<string, string> = {
   "KPI-RIS-12 planned_rate": "Uso delle ore disponibili dei mezzi", "KPI-RIS-12 actual_rate": "Uso effettivo dei mezzi", "KPI-LOG-01 planned": "Chilometri previsti", "KPI-LOG-01 actual": "Chilometri effettivi", "KPI-LOG-02 planned": "Viaggio dei mezzi previsto",
   "KPI-LOG-02 buffer": "Margine di sicurezza sui viaggi", "KPI-LOG-02 actual": "Viaggio dei mezzi effettivo", "KPI-LOG-03 planned": "Viaggio delle persone previsto", "KPI-LOG-03 actual": "Viaggio delle persone effettivo", "KPI-LOG-04 planned": "Attese previste durante i giri",
   "KPI-LOG-04 actual": "Attese effettive", "KPI-LOG-05 planned": "Rientri in sede previsti", "KPI-LOG-05 actual": "Rientri in sede effettivi", "KPI-LOG-06 planned_rate": "Viaggio rispetto alle visite, previsto", "KPI-LOG-06 actual_rate": "Viaggio rispetto alle visite, effettivo",
+  "KPI-ECO-03 buffer": "Margine di sicurezza sui viaggi, non compreso nel costo", "KPI-ECO-13 completed": "Per visite completate", "KPI-ECO-13 unproductive": "Per visite annullate, interrotte o non eseguite", "KPI-ECO-13 open": "Per visite senza un esito", "KPI-ECO-13 unattributed": "Di nessuna visita",
 };
 /** Nome della riga: quello del registro, salvo gli indicatori che danno più numeri. */
 export const nomeRiga = (m: Misura, d: Definizione) => MISURA[`${m.metric_key} ${m.measure}`] ?? d.label;
@@ -74,13 +76,15 @@ const BASE: Record<string, [una: string, tante: string]> = {
   "KPI-VIS-09": ["visita chiusa", "visite chiuse"], "KPI-VIS-16": ["visita completata", "visite completate"], "KPI-VIS-17": ["visita completata", "visite completate"], "KPI-VIS-22": ["visita confrontabile", "visite confrontabili"],
 };
 const n = (x: number, cifre = 0) => x.toLocaleString("it-IT", { maximumFractionDigits: cifre, minimumFractionDigits: cifre, useGrouping: true });
-const UNITA: Record<Misura["unit"], string> = { richieste: "", prestazioni: "", visite: "", percento: "%", minuti: " min", ore: " ore", ore_persona: " ore", ore_mezzo: " ore", km: " km", rientri: "", persone: "", mezzi: "" };
+const UNITA: Record<Misura["unit"], string> = { richieste: "", prestazioni: "", visite: "", percento: "%", minuti: " min", ore: " ore", ore_persona: " ore", ore_mezzo: " ore", km: " km", rientri: "", persone: "", mezzi: "", euro: " €", euro_visita: " €" };
 const INTERI: readonly Misura["unit"][] = ["richieste", "prestazioni", "visite", "persone", "mezzi", "rientri"];
-export const valore = (m: Misura) => (m.value === null ? "Non calcolabile" : INTERI.includes(m.unit) ? n(m.value) : `${n(m.value, 1)}${UNITA[m.unit]}`);
+const SOLDI: readonly Misura["unit"][] = ["euro", "euro_visita"];
+export const valore = (m: Misura) => (m.value === null ? "Non calcolabile" : INTERI.includes(m.unit) ? n(m.value) : `${n(m.value, SOLDI.includes(m.unit) ? 2 : 1)}${UNITA[m.unit]}`);
 
 /** Accanto al numero: su quanti fatti è calcolato, o perché manca. */
 export function suCheCosa(m: Misura): string {
   const q = m.quality;
+  if (diCosti(m)) return suCheCosaCosti(m);
   if (m.metric_key.startsWith("KPI-RIS") || m.metric_key.startsWith("KPI-LOG")) return suCheCosaRisorse(m);
   const [una, tante] = BASE[m.metric_key] ?? ["visita cominciata", "visite cominciate"];
   const fatti = (x: number) => `${n(x)} ${x === 1 ? una : tante}`;
@@ -93,6 +97,20 @@ export function suCheCosa(m: Misura): string {
   if (m.denominator === null || m.numerator === null) return "";
   const base = m.unit === "percento" ? `${n(m.numerator)} su ${fatti(m.denominator)}` : `Media su ${fatti(m.denominator)}`;
   return q.status === "partial" ? `${base}. Dato parziale: ${resta}` : base;
+}
+
+const diCosti = (m: Misura) => m.metric_key.startsWith("KPI-ECO") || m.metric_key === "KPI-LOG-10";
+const DEL_PERIODO = ["KPI-ECO-01", "KPI-ECO-02", "KPI-ECO-03", "KPI-ECO-04", "KPI-ECO-05", "KPI-ECO-06", "KPI-ECO-07", "KPI-ECO-13"];
+/** Costi e ricavi: su quanti giri o visite è fatto il totale, e se ne mancano che cosa manca. */
+function suCheCosaCosti(m: Misura): string {
+  const q = m.quality;
+  const validi = q.valid_count ?? 0, attesi = q.expected_count ?? 0;
+  const giri = DEL_PERIODO.includes(m.metric_key);
+  if (q.reason === "zero_denominator") return m.metric_key === "KPI-ECO-12" ? "Il ricavo è zero: la percentuale non si può calcolare" : "Nessuna visita completata nel periodo";
+  const fatti = giri ? (attesi === 1 ? "1 giro" : `${n(attesi)} giri`) : attesi === 1 ? "1 visita completata" : `${n(attesi)} visite completate`;
+  if (q.status === "complete") return attesi === 0 ? (giri ? "Nessun giro nel periodo" : "Nessuna visita completata nel periodo") : `Su ${fatti}`;
+  const perche = q.reason === "missing_rate" ? "mancano delle tariffe" : "di alcuni giri non si conoscono tempi o chilometri";
+  return q.status === "unavailable" ? `Dati insufficienti: ${perche}` : `Dato parziale: ${n(validi)} su ${fatti}, perché ${perche}`;
 }
 
 /** Operatori, mezzi e viaggi: ore e chilometri sono somme, quindi si dice solo quanto manca. */
@@ -119,6 +137,21 @@ export const ore = (x: number | null) => (x === null ? "Non calcolabile" : `${n(
 export const percento = (x: number | null) => (x === null ? "Non calcolabile" : `${n(x, 1)}%`);
 /** Ore svolte di una qualifica: quante visite si conoscono, quando non sono tutte. */
 export const visiteNote = (q: Qualifica) => (q.actual_quality.status === "complete" ? "" : ` (si conoscono ${n(q.actual_quality.valid_count ?? 0)} visite su ${n(q.actual_quality.expected_count ?? 0)})`);
+export type PerPrestazione = NonNullable<EsitoStatistiche["services"]>[number];
+export const euro = (x: number | null) => (x === null ? "Non calcolabile" : `${n(x, 2)} €`);
+/** Accanto a un totale per prestazione: su quante visite, quando non sono tutte. */
+export const suVisite = (note: number, tutte: number) => (note === tutte ? "" : ` (su ${n(note)} ${note === 1 ? "visita" : "visite"} di ${n(tutte)})`);
+
+export type TariffaMancante = NonNullable<EsitoStatistiche["missing_rates"]>[number];
+/** Le tariffe da inserire, a parole. Il ricavo è facoltativo: si dice a parte. */
+export function testoMancanti(tutte: TariffaMancante[]): { costi: string; ricavi: string } {
+  const nomi = (kind: TariffaMancante["kind"]) => tutte.filter((t) => t.kind === kind).map((t) => t.name ?? "");
+  const ore = nomi("orario_qualifica");
+  const costi = [
+    ore.length ? `il costo orario di ${ore.join(", ")}` : "", nomi("chilometro").length ? "il costo al chilometro" : "", nomi("orario_operatore").length ? "il costo orario di chi è salito su un mezzo senza una visita sua" : "",
+  ].filter(Boolean).join("; ");
+  return { costi, ricavi: nomi("ricavo_prestazione").join(", ") };
+}
 export const NASCOSTO = "Non mostrato";
 
 export const ESITI: Record<NonNullable<EsitoStatistiche["reasons"]>[number]["outcome"], string> = { annullata: "Annullata", interrotta: "Interrotta", non_eseguita: "Non eseguita" };

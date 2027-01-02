@@ -23,6 +23,8 @@ class Visita:
     chi: tuple[tuple[str, str], ...] = (("a", "oss"),)  # (persona, qualifica del posto)
     esito: str = "confermata"
     svolta: float | None = None  # minuti veri, se diversi da quelli previsti
+    prestazione: str | None = None  # nome; None = quella del mondo di prova
+    concordata: float | None = None  # ora locale concordata, se diversa da quella prevista
 
 
 @dataclass
@@ -93,6 +95,13 @@ def semina_risorse(owner_dsn: str, m: Any, r: Risorse) -> dict[str, uuid.UUID]:
                 ids[nome] = metti("qualification", code=f"Q{uuid.uuid4().hex[:8].upper()}", label=nome)
             return ids[nome]
 
+        def prestazione(nome: str | None) -> uuid.UUID:
+            if nome is None:
+                return m.svc  # type: ignore[no-any-return]
+            if nome not in ids:
+                ids[nome] = metti("service_catalog", code=f"S{uuid.uuid4().hex[:8].upper()}", name=nome)
+            return ids[nome]
+
         for sede, turni in ((m.sede, r.turni), (altra, r.turni_altrove)):
             for p, g, segmenti in turni:
                 rev = metti("shift_revision", site_id=sede, operator_id=persona(p), service_date=g, revision_no=1, source_kind="manuale", created_by=m.d)  # fmt: skip
@@ -110,12 +119,20 @@ def semina_risorse(owner_dsn: str, m: Any, r: Risorse) -> dict[str, uuid.UUID]:
         for v, dal_, fine in r.fermi:
             metti("vehicle_unavailability", vehicle_id=mezzo(v, m.sede), period=intervallo(dal_, fine), reason_code="manutenzione", created_by=m.d)  # fmt: skip
         for uscita in r.giri:
-            _giro(metti, intervallo, persona, mezzo, qualifica, m, uscita, uscita.sede or m.sede)
+            _giro(metti, intervallo, persona, mezzo, qualifica, prestazione, m, uscita, uscita.sede or m.sede)
     return ids
 
 
 def _giro(
-    metti: Any, intervallo: Any, persona: Any, mezzo: Any, qualifica: Any, m: Any, g: Giro, sede: uuid.UUID
+    metti: Any,
+    intervallo: Any,
+    persona: Any,
+    mezzo: Any,
+    qualifica: Any,
+    prestazione: Any,
+    m: Any,
+    g: Giro,
+    sede: uuid.UUID,
 ) -> None:
     def minuti(x: float) -> timedelta:
         return timedelta(minutes=x)
@@ -134,7 +151,12 @@ def _giro(
         inizio = ora + minuti(v.attesa)
         fine = inizio + minuti(v.durata)
         visita, revisione = uuid.uuid4(), uuid.uuid4()
-        metti("visit", id=visita, site_id=sede, occurrence_id=uuid.uuid4(), current_agreement_id=uuid.uuid4(), current_schedule_revision_id=revisione, lifecycle_state="confermata")  # fmt: skip
+        concordato = inizio if v.concordata is None else istante(g.giorno, v.concordata)
+        rich = metti("service_request", site_id=sede, patient_id=m.paz, priority="ordinaria", intake_at=via - timedelta(days=2), state="da_pianificare", created_by=m.d)  # fmt: skip
+        riga = metti("request_line", request_id=rich, line_no=1, kind="singola", requested_date=g.giorno, service_id=prestazione(v.prestazione), service_revision_id=m.rev, authorized_duration_s=1800, window_start_min=480, window_end_min=1080, window_mode="inizio")  # fmt: skip
+        metti("occurrence", id=visita, site_id=sede, request_id=rich, request_line_id=riga, intended_date=g.giorno, occurrence_key=f"r1:{g.giorno.isoformat()}", window_start=via, window_end=via + timedelta(hours=10), planning_state="confermata")  # fmt: skip
+        accordo = metti("visit_agreement_revision", site_id=sede, visit_id=visita, revision_no=1, agreed_start=concordato, duration_s=max(60, round(v.durata * 60)), service_revision_id=m.rev, address_snapshot_id=uuid.uuid4(), patient_verification_id=uuid.uuid4(), confirmed_by=m.d)  # fmt: skip
+        metti("visit", id=visita, site_id=sede, occurrence_id=visita, current_agreement_id=accordo, current_schedule_revision_id=revisione, lifecycle_state="confermata")  # fmt: skip
         for n, (p, q) in enumerate(v.chi):
             posto = metti("occurrence_role_slot", occurrence_id=visita, slot_no=n + 1, qualification_id=qualifica(q), origin="catalogo")  # fmt: skip
             metti("visit_role_assignment", site_id=sede, visit_id=visita, visit_schedule_revision_id=revisione, occurrence_id=visita, occurrence_role_slot_id=posto, operator_id=persona(p), route_block_id=blocco)  # fmt: skip

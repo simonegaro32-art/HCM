@@ -539,8 +539,7 @@ def test_ca_rep_008_il_contratto_non_ha_persone_obiettivi_o_classifiche(amb: Amb
 def test_registro_e_risposta_parlano_degli_stessi_indicatori(amb: Amb, m: SimpleNamespace) -> None:
     r = amb.client.get(amb.t(m.az, "reporting", "metrics"), headers=m.h).json()
     chiavi = [x["metric_key"] for x in r["items"]]
-    # KPI-LOG-10 (costo logistico) chiede le tariffe: ondata 3
-    attese = {"VIS": 22, "RIS": 13, "LOG": 9}
+    attese = {"VIS": 22, "RIS": 13, "LOG": 10, "ECO": 13}
     assert sorted(chiavi) == sorted(f"KPI-{g}-{i:02d}" for g, n in attese.items() for i in range(1, n + 1))
     assert {x["metric_key"] for x in chiedi(amb, m.az, m.h).json()["results"]} == set(chiavi) - set(
         indicatori.ELENCHI

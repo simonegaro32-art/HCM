@@ -63,7 +63,7 @@ test("la domanda porta la fine esclusa, le sedi scelte e i filtri", async () => 
 });
 
 test("numeri con il loro conto; un dato che manca è detto a parole, mai zero", async () => {
-  monta();
+  monta({ calcolo: () => json(200, esitoStat({ missing_rates: [] })) });
   await apri();
   premi();
   await screen.findByRole("heading", { name: "Dal 01/12/2026 al 31/12/2026" });
@@ -171,4 +171,20 @@ test("registro negato o prestazioni non caricate", async () => {
   monta({ prestazioni: () => problema(500, "errore") });
   await apri();
   expect(screen.getByRole("alert").textContent).toMatch(/elenco delle prestazioni non si è caricato/);
+});
+
+test("costi e margini: euro con i centesimi, che cosa manca, il ricavo facoltativo a parte", async () => {
+  monta();
+  await apri();
+  premi();
+  await screen.findByRole("table", { name: "Costi dei giri del periodo" });
+  expect(riga(/^Costo diretto stimato/)).toContain("1.249,80 €Dato parziale: 3 su 10 giri, perché mancano delle tariffe");
+  expect(riga(/^Costo delle visite/)).toContain("0,00 €Nessun giro nel periodo");
+  expect(riga(/^Costo logistico medio/)).toContain("9,90 €Su 2 visite completate");
+  expect(riga(/^Margine diretto stimato/)).toContain("-8,46 €Dato parziale: 1 su 2 visite completate, perché mancano delle tariffe");
+  expect(riga(/^Margine in percentuale/)).toContain("Non calcolabileIl ricavo è zero");
+  const righe = within(screen.getByRole("table", { name: "Per prestazione" })).getAllByRole("row").slice(1).map((r) => r.textContent);
+  expect(righe).toEqual(["Medicazione216,60 €25,00 € (su 1 visita di 2)8,40 € (su 1 visita di 2)33,6%Nessuna", "Prelievo1Non calcolabileNon calcolabileNon calcolabileNon calcolabile12,00 € (su 1 visita di 2)"]);
+  expect(screen.getByRole("alert").textContent).toMatch(/per completare i costi manca il costo orario di OSS; il costo al chilometro\. Inseriscilo/);
+  expect(screen.getByText(/^Senza un ricavo, tutto il periodo o in parte: Prelievo\. /)).toBeTruthy();
 });

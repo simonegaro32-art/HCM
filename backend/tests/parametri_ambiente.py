@@ -34,6 +34,18 @@ def svuota_parametri_di_prova(owner_dsn: str) -> None:
         conn.execute("ALTER TABLE parameter_revision ENABLE TRIGGER parameter_revision_no_change")
 
 
+def svuota_tariffe_di_prova(owner_dsn: str) -> None:
+    """Prima di qualifiche, operatori e prestazioni: le tariffe li citano (W-REP-005)."""
+    with psycopg.connect(owner_dsn) as conn:
+        if not conn.execute("SELECT to_regclass('economic_rate_revision')").fetchone()[0]:  # type: ignore[index]
+            return
+        conn.execute("ALTER TABLE economic_rate_revision DISABLE TRIGGER economic_rate_revision_no_delete")
+        for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
+            conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+            conn.execute("DELETE FROM economic_rate_revision")
+        conn.execute("ALTER TABLE economic_rate_revision ENABLE TRIGGER economic_rate_revision_no_delete")
+
+
 class Amb:
     def __init__(self, banco: Banco, client: TestClient) -> None:
         self.banco, self.client = banco, client

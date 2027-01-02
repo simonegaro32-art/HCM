@@ -171,6 +171,7 @@ CONTROLLI_DI_RUOLO = frozenset(
         "solo_storico_consultabile",
         "solo_rettifica_consentita",
         "solo_direzione_statistiche",  # W-REP-001
+        "solo_direzione_tariffe",  # W-REP-005
     }
 )
 

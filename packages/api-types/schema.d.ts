@@ -1908,6 +1908,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/reporting/rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tariffe Elenco
+         * @description Costo orario per qualifica e per persona, costo al chilometro e ricavo per prestazione,
+         *     con tutte le date e le correzioni. Solo la Direzione di tutte le sedi.
+         */
+        get: operations["tariffe_elenco"];
+        put?: never;
+        /**
+         * Tariffe Imposta
+         * @description Una tariffa da una data in poi; `value` nullo = da quel giorno nessuna tariffa.
+         *     Con la stessa data di una tariffa in vigore la sostituisce, e `replaces` dice quale: se e cambiata,
+         *     409. Una data passata chiede `correction_reason`.
+         */
+        post: operations["tariffe_imposta"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/retention/legal-holds": {
         parameters: {
             query?: never;
@@ -10649,7 +10676,7 @@ export interface components {
              * Basis
              * @enum {string}
              */
-            basis: "actual" | "planned";
+            basis: "actual" | "planned" | "estimated";
             /**
              * Cohort
              * @enum {string}
@@ -10663,7 +10690,7 @@ export interface components {
              * Group
              * @enum {string}
              */
-            group: "domanda" | "esiti" | "puntualita" | "durata" | "attesa" | "urgenze" | "continuita" | "operatori" | "mezzi" | "viaggi";
+            group: "domanda" | "esiti" | "puntualita" | "durata" | "attesa" | "urgenze" | "continuita" | "operatori" | "mezzi" | "viaggi" | "costi" | "margini";
             /** Label */
             label: string;
             /** Metric Key */
@@ -10703,6 +10730,8 @@ export interface components {
             filters: components["schemas"]["RepFiltri"];
             /** Metric Version */
             metric_version: string;
+            /** Missing Rates */
+            missing_rates: components["schemas"]["RepTariffaMancante"][] | null;
             /**
              * Period End
              * Format: date
@@ -10724,6 +10753,8 @@ export interface components {
             reasons: components["schemas"]["RepMotivo"][] | null;
             /** Results */
             results: components["schemas"]["RepMisura"][];
+            /** Services */
+            services: components["schemas"]["RepPrestazione"][] | null;
             /** Sites */
             sites: components["schemas"]["RepSede"][];
         };
@@ -10747,7 +10778,7 @@ export interface components {
              * Measure
              * @enum {string}
              */
-            measure: "count" | "satisfied" | "rate" | "mean" | "total" | "planned" | "actual" | "buffer" | "planned_rate" | "actual_rate" | "difference" | "people" | "vehicles";
+            measure: "count" | "satisfied" | "rate" | "mean" | "total" | "planned" | "actual" | "buffer" | "planned_rate" | "actual_rate" | "difference" | "people" | "vehicles" | "completed" | "unproductive" | "open" | "unattributed";
             /** Metric Key */
             metric_key: string;
             /** Numerator */
@@ -10757,7 +10788,7 @@ export interface components {
              * Unit
              * @enum {string}
              */
-            unit: "richieste" | "prestazioni" | "visite" | "percento" | "minuti" | "ore" | "ore_persona" | "ore_mezzo" | "km" | "rientri" | "persone" | "mezzi";
+            unit: "richieste" | "prestazioni" | "visite" | "percento" | "minuti" | "ore" | "ore_persona" | "ore_mezzo" | "km" | "rientri" | "persone" | "mezzi" | "euro" | "euro_visita";
             /** Value */
             value: number | null;
         };
@@ -10777,6 +10808,39 @@ export interface components {
             reason_code: string;
             /** Share */
             share: number;
+        };
+        /**
+         * RepPrestazione
+         * @description KPI-ECO-09 e KPI-ECO-11 per una prestazione. I totali sono sulle sole visite che li hanno: `*_count` dice quante, su `completed` o
+         *     `unproductive`. Il margine confronta costo e ricavo delle stesse visite.
+         */
+        RepPrestazione: {
+            /** Completed */
+            completed: number;
+            /** Cost */
+            cost: number | null;
+            /** Cost Count */
+            cost_count: number;
+            /** Margin */
+            margin: number | null;
+            /** Margin Count */
+            margin_count: number;
+            /** Margin Rate */
+            margin_rate: number | null;
+            /** Mean Cost */
+            mean_cost: number | null;
+            /** Name */
+            name: string;
+            /** Revenue */
+            revenue: number | null;
+            /** Revenue Count */
+            revenue_count: number;
+            /** Unproductive */
+            unproductive: number;
+            /** Unproductive Cost */
+            unproductive_cost: number | null;
+            /** Unproductive Count */
+            unproductive_count: number;
         };
         /**
          * RepQualifica
@@ -10809,7 +10873,7 @@ export interface components {
             /** Expected Count */
             expected_count?: number | null;
             /** Reason */
-            reason?: ("zero_denominator" | "insufficient_coverage" | "pending_outcome" | "filter_not_supported" | "missing_data" | "not_measured") | null;
+            reason?: ("zero_denominator" | "insufficient_coverage" | "pending_outcome" | "filter_not_supported" | "missing_data" | "not_measured" | "missing_rate") | null;
             /**
              * Status
              * @enum {string}
@@ -10838,6 +10902,20 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /**
+         * RepTariffaMancante
+         * @description Una tariffa da inserire per completare i numeri. `name` nullo: il costo al chilometro, o il costo orario di una persona che nel
+         *     giro non copre nessun posto.
+         */
+        RepTariffaMancante: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "orario_qualifica" | "orario_operatore" | "chilometro" | "ricavo_prestazione";
+            /** Name */
+            name: string | null;
         };
         /** RetAnteprima */
         RetAnteprima: {
@@ -12793,6 +12871,92 @@ export interface components {
              * @enum {string}
              */
             status: "nessuno" | "richiesto" | "consegnato" | "confermato";
+        };
+        /**
+         * TarElenco
+         * @description `today`: il giorno prima del quale cambiare una tariffa corregge il passato.
+         */
+        TarElenco: {
+            /**
+             * Currency
+             * @default EUR
+             * @constant
+             */
+            currency: "EUR";
+            /** Items */
+            items: components["schemas"]["TarVoce"][];
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+        };
+        /**
+         * TarNuova
+         * @description Una tariffa da una data in poi. `target_id`: la qualifica, la persona o la prestazione; nullo per il chilometro.
+         */
+        TarNuova: {
+            /** Correction Reason */
+            correction_reason?: ("valore_sbagliato" | "data_sbagliata" | "tariffa_mancante" | "altro") | null;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "orario_qualifica" | "orario_operatore" | "chilometro" | "ricavo_prestazione";
+            /** Replaces */
+            replaces?: string | null;
+            /** Target Id */
+            target_id?: string | null;
+            /** Value */
+            value: number | string | null;
+        };
+        /** TarRevisione */
+        TarRevisione: {
+            /** Correction Reason */
+            correction_reason: ("valore_sbagliato" | "data_sbagliata" | "tariffa_mancante" | "altro") | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Superseded At */
+            superseded_at: string | null;
+            /** Value */
+            value: string | null;
+        };
+        /**
+         * TarVoce
+         * @description Le tariffe di una voce, dalla data piu recente; quelle superate restano in elenco.
+         */
+        TarVoce: {
+            /** Active */
+            active: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "orario_qualifica" | "orario_operatore" | "chilometro" | "ricavo_prestazione";
+            /** Name */
+            name: string | null;
+            /** Revisions */
+            revisions: components["schemas"]["TarRevisione"][];
+            /** Target Id */
+            target_id: string | null;
         };
         /**
          * TicketPubblico
@@ -21989,6 +22153,157 @@ export interface operations {
             };
             /** @description Risorsa non disponibile */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    tariffe_elenco: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TarElenco"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    tariffe_imposta: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TarNuova"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TarVoce"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

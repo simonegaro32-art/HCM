@@ -12,6 +12,7 @@ const voce = (metric_key: string, group: S["RepDefinizione"]["group"], label: st
 export const REGISTRO_STAT: S["RepRegistro"] = {
   version: "1.0.0", max_days: 366, sites: SEDI_STAT,
   items: [voce("KPI-VIS-04", "esiti", "Visite completate"), voce("KPI-VIS-09", "esiti", "Completate fra quelle chiuse"), voce("KPI-VIS-13", "puntualita", "Ritardo medio all'inizio"), voce("KPI-VIS-16", "durata", "Durata media"), voce("KPI-VIS-20", "urgenze", "Urgenze richieste e completate"), voce("KPI-VIS-22", "continuita", "Stesso operatore della volta prima"),
+    voce("KPI-ECO-07", "costi", "Costo diretto stimato"), voce("KPI-ECO-02", "costi", "Costo delle visite"), voce("KPI-LOG-10", "margini", "Costo logistico medio"), voce("KPI-ECO-11", "margini", "Margine diretto stimato"), voce("KPI-ECO-12", "margini", "Margine in percentuale"), voce("KPI-ECO-09", "margini", "Per prestazione"),
     voce("KPI-RIS-05", "operatori", "Uso delle ore lavorabili"), voce("KPI-RIS-06", "operatori", "Ore impegnate effettive"), voce("KPI-RIS-07", "operatori", "Ore di visita"), voce("KPI-RIS-08", "operatori", "Per qualifica"), voce("KPI-RIS-09", "mezzi", "Mezzi disponibili"), voce("KPI-RIS-11", "mezzi", "Uso dei mezzi"), voce("KPI-RIS-13", "operatori", "Impegni fuori disponibilità"), voce("KPI-LOG-01", "viaggi", "Chilometri")],
 };
 const misura = (metric_key: string, measure: S["RepMisura"]["measure"], unit: S["RepMisura"]["unit"], value: number | null, numerator: number | null, denominator: number | null, quality: S["RepQualita"]): S["RepMisura"] =>
@@ -34,7 +35,17 @@ export const esitoStat = (sopra: Partial<Esito> = {}): Esito => ({
     misura("KPI-RIS-09", "count", "mezzi", null, null, null, { status: "unavailable", reason: "missing_data" }),
     misura("KPI-LOG-01", "planned", "km", 1234.56, 1234.56, null, { status: "partial", reason: "missing_data", valid_count: 8, expected_count: 10 }),
     misura("KPI-LOG-01", "actual", "km", null, null, null, { status: "unavailable", reason: "not_measured" }),
+    misura("KPI-ECO-07", "total", "euro", 1249.8, 1249.8, null, { status: "partial", reason: "missing_rate", valid_count: 3, expected_count: 10 }),
+    misura("KPI-ECO-02", "total", "euro", 0, 0, null, { status: "complete", valid_count: 0, expected_count: 0 }),
+    misura("KPI-LOG-10", "mean", "euro_visita", 9.9, 19.8, 2, { status: "complete", valid_count: 2, expected_count: 2 }),
+    misura("KPI-ECO-11", "total", "euro", -8.456, -8.456, null, { status: "partial", reason: "missing_rate", valid_count: 1, expected_count: 2 }),
+    misura("KPI-ECO-12", "rate", "percento", null, null, 0, { status: "not_applicable", reason: "zero_denominator" }),
   ],
+  services: [
+    { name: "Medicazione", completed: 2, cost: 33.2, mean_cost: 16.6, cost_count: 2, revenue: 25, revenue_count: 1, margin: 8.4, margin_rate: 33.6, margin_count: 1, unproductive: 0, unproductive_cost: null, unproductive_count: 0 },
+    { name: "Prelievo", completed: 1, cost: null, mean_cost: null, cost_count: 0, revenue: null, revenue_count: 0, margin: null, margin_rate: null, margin_count: 0, unproductive: 2, unproductive_cost: 12, unproductive_count: 1 },
+  ],
+  missing_rates: [{ kind: "chilometro", name: null }, { kind: "orario_qualifica", name: "OSS" }, { kind: "ricavo_prestazione", name: "Prelievo" }],
   qualifications: [
     { name: "OSS", people: 3, available_hours: 120, saturation: 45.25, planned_service_hours: 30, actual_service_hours: 12.5, actual_quality: { status: "partial", reason: "insufficient_coverage", valid_count: 20, expected_count: 24 }, hidden: [] },
     { name: "Fisioterapista", people: 1, available_hours: null, saturation: null, planned_service_hours: 0, actual_service_hours: null, actual_quality: { status: "unavailable", reason: "insufficient_coverage", valid_count: 0, expected_count: 2 }, hidden: ["available_hours", "saturation"] },
@@ -43,9 +54,23 @@ export const esitoStat = (sopra: Partial<Esito> = {}): Esito => ({
   ...sopra,
 });
 
-export function creaServitoreStatistiche(risposte: { registro?: () => Response; calcolo?: (corpo: S["RepDomanda"]) => Response | Promise<Response>; prestazioni?: () => Response } = {}) {
+const revisione = (id: string, value: string | null, effective_from: string, sopra: Partial<S["TarRevisione"]> = {}): S["TarRevisione"] => ({ id, value, effective_from, correction_reason: null, created_at: "2026-12-01T09:00:00Z", superseded_at: null, ...sopra });
+const Q = "cccccccc-0000-4000-8000-00000000000";
+export const TARIFFE: S["TarElenco"] = {
+  today: "2027-01-02", currency: "EUR",
+  items: [
+    { kind: "orario_qualifica", target_id: `${Q}1`, name: "OSS", active: true, revisions: [revisione("r3", "24.0000", "2027-02-01"), revisione("r2", "20.5000", "2026-12-01", { correction_reason: "valore_sbagliato" }), revisione("r1", "99.0000", "2026-12-01", { superseded_at: "2026-12-02T09:00:00Z" })] },
+    { kind: "orario_qualifica", target_id: `${Q}2`, name: "Infermiere", active: true, revisions: [] },
+    { kind: "chilometro", target_id: null, name: null, active: true, revisions: [revisione("k1", "0.4250", "2027-01-02")] },
+    { kind: "ricavo_prestazione", target_id: `${Q}3`, name: "Medicazione", active: true, revisions: [revisione("m1", null, "2026-12-01")] },
+    { kind: "orario_operatore", target_id: `${Q}4`, name: "Rossi Anna (OP1)", active: true, revisions: [] },
+  ],
+};
+
+export function creaServitoreStatistiche(risposte: { registro?: () => Response; calcolo?: (corpo: S["RepDomanda"]) => Response | Promise<Response>; prestazioni?: () => Response; tariffe?: () => Response; salva?: (corpo: S["TarNuova"]) => Response } = {}) {
   const base = `/api/v1/tenants/${TENANT}`;
   const domande: S["RepDomanda"][] = [];
+  const tariffe: S["TarNuova"][] = [];
   async function gestisci(r: Request): Promise<Response | undefined> {
     const percorso = new URL(r.url).pathname;
     if (r.method === "GET" && percorso === `${base}/reporting/metrics`) return risposte.registro?.() ?? json(200, REGISTRO_STAT);
@@ -55,7 +80,14 @@ export function creaServitoreStatistiche(risposte: { registro?: () => Response; 
       domande.push(corpo);
       return risposte.calcolo?.(corpo) ?? json(200, esitoStat());
     }
+    if (r.method === "GET" && percorso === `${base}/reporting/rates`) return risposte.tariffe?.() ?? json(200, TARIFFE);
+    if (r.method === "POST" && percorso === `${base}/reporting/rates`) {
+      const corpo = (await r.clone().json()) as S["TarNuova"];
+      tariffe.push(corpo);
+      const voce = TARIFFE.items.find((v) => v.kind === corpo.kind && v.target_id === (corpo.target_id ?? null));
+      return risposte.salva?.(corpo) ?? json(201, { ...voce, revisions: [revisione("r9", String(corpo.value), corpo.effective_from), ...(voce?.revisions ?? [])] });
+    }
     return undefined;
   }
-  return { gestisci, domande };
+  return { gestisci, domande, tariffe };
 }

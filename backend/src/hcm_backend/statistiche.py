@@ -1,11 +1,11 @@
-"""Statistiche della Direzione su visite, operatori, mezzi e viaggi (W-REP-001, W-REP-002, W-REP-003, W-REP-004, W-REP-006, W-REP-008, W-REP-009; REQ-REP-001/002/003/004/006/008/009;
+"""Statistiche della Direzione su visite, operatori, mezzi, viaggi, costi e ricavi (W-REP-001...006, W-REP-008, W-REP-009; REQ-REP-001...006/008/009;
 HCM-04 PER-057; HCM-08 API-015 `T/reporting/metrics`, `T/reporting/queries`; HCM-11 §2, §4, §5, §9; DEC-191...194; DoR M10 §4).
 
 - Solo la Direzione, mai delegabile: A, O, deleghe ed eccezioni ricevono 403 registrato PRIMA di validare il corpo (un JSON illeggibile si ferma prima ancora: 422, niente esce).
 - Sedi: una, alcune o tutte quelle del proprio mandato; una sede fuori mandato, di un'altra azienda o inesistente e la stessa 404.
 - Periodo [inizio, fine) nel calendario di ogni sede: i giorni del cambio dell'ora durano 23 o 25 ore.
-- Due istruzioni SQL di lettura, una sulle visite e una su operatori, mezzi e viaggi (`statistiche_risorse.py`): i numeri dello stesso
-  gruppo vedono gli stessi fatti e nessun rapporto unisce i due gruppi. Si fa solo quella che serve agli indicatori chiesti. Si legge a richiesta: niente si
+- Tre istruzioni SQL di lettura: visite, operatori mezzi e viaggi (`statistiche_risorse.py`), costi e ricavi (`statistiche_economia.py`). I numeri dello stesso
+  gruppo vedono gli stessi fatti e nessun rapporto unisce due gruppi. Si fa solo quella che serve agli indicatori chiesti. Si legge a richiesta: niente si
   ricalcola in sottofondo, niente si salva, nessuna chiamata a servizi esterni.
 - Coorti (STAT-003): richieste per data di ingresso e sede che le ha ricevute; prestazioni per data richiesta; visite per orario
   concordato. Il recupero di una visita non eseguita resta la stessa prestazione (§4).
@@ -32,8 +32,18 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as AttesaConnessione
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, identita, indicatori, permessi, statistiche_risorse
+from hcm_backend import (
+    account,
+    audit,
+    contesto,
+    identita,
+    indicatori,
+    permessi,
+    statistiche_economia,
+    statistiche_risorse,
+)
 from hcm_backend.realtime import Sessione
+from hcm_backend.statistiche_filtri import filtri, priorita
 
 CH_STATISTICHE = "statistiche.consultare"  # PER-057
 A_CONSULTA = "statistiche.consulta"
@@ -78,7 +88,7 @@ class RepDomanda(BaseModel):
     period_start: Giorno
     period_end: Giorno
     site_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=SEDI_MASSIME)] | None = None
-    metrics: Annotated[list[str], Field(min_length=1, max_length=50)] | None = None
+    metrics: Annotated[list[str], Field(min_length=1, max_length=100)] | None = None
     filters: RepFiltri = RepFiltri()
 
 
@@ -109,6 +119,10 @@ class RepEsito(BaseModel):
     reasons: list[RepMotivo] | None
     # KPI-RIS-07 e KPI-RIS-08, una riga per qualifica; nullo se non chieste o con un filtro sulle visite
     qualifications: list[indicatori.RepQualifica] | None
+    # KPI-ECO-09 e KPI-ECO-11, una riga per prestazione; nullo se non chieste
+    services: list[indicatori.RepPrestazione] | None
+    # le tariffe che servono a completare costi e ricavi di questa risposta; nullo se non si sono chiesti costi e ricavi
+    missing_rates: list[indicatori.RepTariffaMancante] | None
 
 
 class RepRegistro(BaseModel):
@@ -123,22 +137,6 @@ _SEDI = text("SELECT id, name, timezone FROM site WHERE tenant_id = :t AND id = 
 _PRESTAZIONE = text("SELECT 1 FROM service_catalog WHERE tenant_id = :t AND id = :i")
 
 
-def _priorita(giorno: str) -> str:
-    """La priorita che la richiesta `r` aveva alla fine di `giorno` (data locale della sede `x`). Ne esistono due e ogni evento e un
-    cambio vero: un numero dispari di cambi dopo quel momento vuol dire l'altra."""
-    return f"""(SELECT CASE WHEN count(*) % 2 = 0 THEN r.priority WHEN r.priority = 'urgente' THEN 'ordinaria' ELSE 'urgente' END
-        FROM request_event e WHERE e.tenant_id = r.tenant_id AND e.request_id = r.id AND e.action = 'priorita_modificata'
-          AND e.created_at >= CAST({giorno} + 1 AS timestamp) AT TIME ZONE x.fuso)"""  # noqa: S608
-
-
-def _filtri(giorno: str) -> str:
-    """Filtri facoltativi, uguali per tutte le coorti."""
-    return (
-        "(CAST(:prestazione AS uuid) IS NULL OR l.service_id = :prestazione) AND (CAST(:tipo AS text) IS NULL OR l.kind = :tipo) "
-        f"AND (CAST(:priorita AS text) IS NULL OR {_priorita(giorno)} = :priorita)"
-    )
-
-
 _RICEVUTA = "CAST(r.intake_at AT TIME ZONE x.fuso AS date)"
 _CONTA = text(
     f"""
@@ -151,15 +149,15 @@ ricevute AS (
     JOIN ambito x ON x.site_id = COALESCE((SELECT t.from_site_id FROM request_transfer t
         WHERE t.tenant_id = r.tenant_id AND t.request_id = r.id ORDER BY t.transferred_at, t.id LIMIT 1), r.site_id)
     WHERE r.tenant_id = :t AND r.state <> 'bozza' AND r.intake_at >= x.da AND r.intake_at < x.a
-      AND EXISTS (SELECT 1 FROM request_line l WHERE l.tenant_id = r.tenant_id AND l.request_id = r.id AND {_filtri(_RICEVUTA)})
+      AND EXISTS (SELECT 1 FROM request_line l WHERE l.tenant_id = r.tenant_id AND l.request_id = r.id AND {filtri(_RICEVUTA)})
 ),
 -- O(P): una prestazione sostituita da una modifica della ricorrenza non si conta piu: al suo posto c'e la ricorrenza nuova (DEC-192)
 dovute AS (
-    SELECT o.id, {_priorita("o.intended_date")} AS priority, r.intake_at FROM occurrence o
+    SELECT o.id, {priorita("o.intended_date")} AS priority, r.intake_at FROM occurrence o
     JOIN ambito x ON x.site_id = o.site_id
     JOIN service_request r ON r.tenant_id = o.tenant_id AND r.id = o.request_id
     JOIN request_line l ON l.tenant_id = o.tenant_id AND l.id = o.request_line_id
-    WHERE o.tenant_id = :t AND o.recovers_visit_id IS NULL AND o.intended_date >= :g0 AND o.intended_date < :g1 AND {_filtri("o.intended_date")}
+    WHERE o.tenant_id = :t AND o.recovers_visit_id IS NULL AND o.intended_date >= :g0 AND o.intended_date < :g1 AND {filtri("o.intended_date")}
       AND NOT EXISTS (SELECT 1 FROM occurrence_cancellation c WHERE c.tenant_id = o.tenant_id AND c.occurrence_id = o.id AND c.scope = 'modifica')
 ),
 -- la prestazione e i suoi recuperi, anche il recupero di un recupero
@@ -199,7 +197,7 @@ visite AS (
     JOIN request_line l ON l.tenant_id = o.tenant_id AND l.id = o.request_line_id
     LEFT JOIN visit_execution e ON e.tenant_id = v.tenant_id AND e.visit_id = v.id AND e.active
     LEFT JOIN occurrence_cancellation c ON c.tenant_id = v.tenant_id AND c.visit_id = v.id
-    WHERE v.tenant_id = :t AND g.agreed_start >= x.da AND g.agreed_start < x.a AND {_filtri("o.intended_date")}
+    WHERE v.tenant_id = :t AND g.agreed_start >= x.da AND g.agreed_start < x.a AND {filtri("o.intended_date")}
 ),
 appuntamenti AS (
     SELECT count(*) AS visite, count(*) FILTER (WHERE esito = 'completata') AS completate,
@@ -361,10 +359,11 @@ class ServizioStatistiche:
         fini = [confini(a, r[2]) for r in sedi]
         parametri = {"t": attore.tenant_id, "sedi": [s[0] for s in sedi], "da": inizi, "a": fini, "fusi": [s[2] for s in sedi], "g0": da, "g1": a}  # fmt: skip
         misure: list[indicatori.RepMisura] = []
-        motivi = qualifiche = None
-        if chieste - indicatori.RISORSE:
-            filtri = {"prestazione": f.service_id, "tipo": f.kind, "priorita": f.priority}
-            r = (await conn.execute(_CONTA, {**parametri, **filtri})).one()._mapping
+        motivi = qualifiche = prestazioni = mancanti = None
+        scelti = {"prestazione": f.service_id, "tipo": f.kind, "priorita": f.priority}
+        filtrato = any(v is not None for v in scelti.values())
+        if chieste - indicatori.RISORSE - indicatori.ECONOMIA:
+            r = (await conn.execute(_CONTA, {**parametri, **scelti})).one()._mapping
             # «urgente» non toglie niente agli indicatori sulle urgenze: solo «ordinaria» li rende senza senso
             attivi: frozenset[indicatori.Filtro] = frozenset(
                 k for k in indicatori.TUTTI if getattr(f, k) not in (None, "urgente")
@@ -378,7 +377,6 @@ class ServizioStatistiche:
                 ]
         if chieste & indicatori.RISORSE:
             # turni, mezzi e giri non hanno una prestazione o una priorita: con un filtro non si legge niente
-            filtrato = any(getattr(f, k) is not None for k in indicatori.TUTTI)
             u = (
                 None
                 if filtrato
@@ -387,6 +385,12 @@ class ServizioStatistiche:
             misure += indicatori.calcola_risorse(u)  # type: ignore[arg-type]
             if u is not None and indicatori.QUALIFICHE in chieste:
                 qualifiche = indicatori.qualifiche(u["qualifiche"])
+        if chieste & indicatori.ECONOMIA:
+            e = (await conn.execute(statistiche_economia.CONTA, {**parametri, **scelti, "filtrato": filtrato})).one()._mapping  # fmt: skip
+            misure += indicatori.calcola_economia(e, filtrato)  # type: ignore[arg-type]
+            mancanti = [indicatori.RepTariffaMancante(kind=k, name=nome) for k, nome in e["mancanti"]]
+            if indicatori.PRESTAZIONI in chieste:
+                prestazioni = indicatori.prestazioni(e["prestazioni"])
         return RepEsito(
             period_start=da,
             period_end=a,
@@ -398,4 +402,6 @@ class ServizioStatistiche:
             results=[m for m in misure if m.metric_key in chieste],
             reasons=motivi,
             qualifications=qualifiche,
+            services=prestazioni,
+            missing_rates=mancanti,
         )
