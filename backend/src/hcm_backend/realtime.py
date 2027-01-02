@@ -282,10 +282,11 @@ class Hub:
     def rimuovi(self, c: Connessione) -> None:
         self.connessioni.discard(c)
 
-    def _stacca(self, c: Connessione) -> None:
+    def _stacca(self, c: Connessione, motivo: str) -> None:
         """Il client non riceve piu: un avviso non puo arrivargli e non deve fermare quelli degli altri."""
         self.rimuovi(c)
         c.staccata = True
+        osservabilita.log().warning("ws.staccata", motivo=motivo)  # mai id: dice quante e perche
         if c.compito is not None:
             c.compito.cancel()
 
@@ -303,17 +304,24 @@ class Hub:
         c.ambiti[evento.ambito] = evento.id
 
     async def consegna(self, evento: Evento) -> None:
-        for c in list(self.connessioni):
-            if c.sessione.tenant_id != evento.tenant_id or evento.ambito not in c.ambiti:
-                continue
+        async def una(c: Connessione) -> None:
             try:
                 async with asyncio.timeout(ATTESA_CLIENTE), c.lock:
                     if c in self.connessioni:  # staccata o chiusa mentre si aspettava
                         await self.invia(c, evento)
             except TimeoutError:
-                self._stacca(c)
+                self._stacca(c, "consegna")
             except Exception:  # client già disconnesso: recupererà col cursore
                 self.rimuovi(c)
+
+        # insieme: ogni evento si mette subito in fila su ogni connessione, nell'ordine in cui arriva
+        await asyncio.gather(
+            *(
+                una(c)
+                for c in list(self.connessioni)
+                if c.sessione.tenant_id == evento.tenant_id and evento.ambito in c.ambiti
+            )
+        )
 
     async def _chiudi(self, c: Connessione, frame: str = FRAME_REVOCA) -> None:
         self.rimuovi(c)
@@ -322,7 +330,7 @@ class Hub:
                 await c.websocket.send_json({"kind": frame})
                 await c.websocket.close(code=1008)
         except TimeoutError:
-            self._stacca(c)
+            self._stacca(c, "revoca")
         except Exception:  # noqa: S110 (già chiusa)
             pass
 
@@ -412,7 +420,7 @@ class Hub:
                         await c.websocket.send_json({"kind": "scope_changed", "ambito": ambito})
                     return bool(persi)
             except TimeoutError:
-                self._stacca(c)
+                self._stacca(c, "riduzione")
                 return True
             except Exception:  # client gia disconnesso: recupera col cursore, la connessione non vale piu
                 self.rimuovi(c)

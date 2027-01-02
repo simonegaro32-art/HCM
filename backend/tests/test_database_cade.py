@@ -14,10 +14,13 @@ from collections.abc import Iterator
 from types import SimpleNamespace
 from urllib.parse import urlsplit, urlunsplit
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
-from hcm_backend import migrate
+from hcm_backend import errori, migrate
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
 from tests import conservazione_ambiente as cons
@@ -160,6 +163,10 @@ def test_ft_08_il_database_cade_durante_la_conferma(caduta: tuple[Amb, Passaggio
     spento = amb.client.get(visite, headers=m.h)
     assert (spento.status_code, spento.json()["code"]) == (503, "servizio_non_disponibile"), spento.text
     assert int(spento.headers["Retry-After"]) > 0
+    # una scrittura non dice «riprova»: nessuno sa se era arrivata
+    ricerca = amb.s(m.az, m.sede, "planning", "slot-searches")
+    scritta = amb.client.post(ricerca, headers=m.h, json={"occurrence_id": occ[0]["id"]})
+    assert scritta.status_code == 500 and "Retry-After" not in scritta.headers, scritta.text
 
     passaggio.riaccendi()
     # lo stesso invio, ripetuto: la prima volta crea la visita, oppure restituisce quella gia creata
@@ -168,3 +175,20 @@ def test_ft_08_il_database_cade_durante_la_conferma(caduta: tuple[Amb, Passaggio
     assert conta(amb, az, "visit", "proposal_acceptance", "schedule_revision") == [1, 1, 1]
     if salvata:
         assert conta(amb, az, *SCRITTURE) == attese
+
+
+@pytest.mark.parametrize(
+    ("errore", "assente"),
+    [
+        (PoolTimeout("posti finiti"), True),
+        (OperationalError("SELECT 1", {}, psycopg.OperationalError("connessione rifiutata")), True),
+        (OperationalError("SELECT 1", {}, psycopg.errors.ConnectionFailure()), True),
+        (OperationalError("SELECT 1", {}, psycopg.errors.AdminShutdown()), True),
+        (OperationalError("SELECT 1", {}, psycopg.errors.TooManyConnections()), True),
+        (OperationalError("SELECT 1", {}, psycopg.errors.LockNotAvailable()), False),
+        (OperationalError("SELECT 1", {}, psycopg.errors.QueryCanceled()), False),
+        (ValueError("altro"), False),
+    ],
+)
+def test_quando_il_database_e_assente(errore: Exception, assente: bool) -> None:
+    assert errori.database_assente(errore) is assente

@@ -132,10 +132,23 @@ for svc in metriche prometheus alertmanager; do
   esac
 done
 # Piu processi dell'API (DEC-217): lavorano tutti e le loro misure escono sommate da una porta sola.
-processi="$(dc exec -T api python -c 'import pathlib; print(sum(b"spawn_main" in p.read_bytes() for p in pathlib.Path("/proc").glob("[0-9]*/cmdline")))')"
-[ "$processi" -ge 3 ] || { echo "FAIL: processi dell'API: $processi, attesi almeno 3"; exit 1; }
-misure_api="$(dc exec -T api python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:9101/metrics").read().decode())')"
-grep -q '^hcm_api_durata_secondi_count{' <<<"$misure_api" || { echo "FAIL: misure dell'API non esposte"; exit 1; }
+processi="$(dc exec -T api python -c 'import os, pathlib; print(sum(b"spawn_main" in p.read_bytes() for p in pathlib.Path("/proc").glob("[0-9]*/cmdline") if p.parent.name != str(os.getpid())))')"
+[ "$processi" -eq 3 ] || { echo "FAIL: processi dell'API: $processi, attesi 3"; exit 1; }
+somma="$(dc exec -T api python - <<'PY'
+import urllib.request
+
+def conta():
+    testo = urllib.request.urlopen("http://127.0.0.1:9101/metrics").read().decode()
+    righe = [x for x in testo.splitlines() if x.startswith("hcm_api_durata_secondi_count{") and '"/health/live"' in x]
+    return sum(float(x.rsplit(" ", 1)[1]) for x in righe)
+
+prima = conta()
+for _ in range(60):
+    urllib.request.urlopen("http://127.0.0.1:8000/health/live").read()
+print(int(conta() - prima))
+PY
+)"
+[ "$somma" -ge 60 ] || { echo "FAIL: le misure dei processi non si sommano ($somma richieste contate su 60)"; exit 1; }
 echo "PASS: $processi processi dell'API, misure sommate"
 # Coda bloccata: si ferma il pool urgente e si mette un messaggio su p1 (id casuali, nessun dato).
 dc stop worker-urgente

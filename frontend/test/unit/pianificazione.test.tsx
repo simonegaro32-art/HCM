@@ -349,6 +349,9 @@ describe("anteprima e conferma", () => {
     compila("21/12/2026");
     clic("Conferma le visite");
     await screen.findByText(/Non sappiamo se la conferma è arrivata/);
+    // i campi sono fermi: si può solo rimandare lo stesso invio, oppure chiudere e rileggere
+    expect((screen.getByLabelText(/^Conferma l'occorrenza del 21\/12\/2026/) as HTMLInputElement).closest("fieldset")!.disabled).toBe(true);
+    expect(screen.getByRole("button", { name: "Chiudi e rileggi" })).toBeTruthy();
     clic("Conferma le visite");
     await waitFor(() => expect(s.chiamate.filter((c) => c.percorso.endsWith("/confirm"))).toHaveLength(2));
     await screen.findByText(/Non sappiamo se la conferma è arrivata/);

@@ -639,7 +639,8 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         porta = os.environ.get("HCM_METRICS_PORT")
         if porta:
-            metriche.avvia_server(int(porta))
+            esposte = metriche.avvia_server(int(porta))  # con piu processi le espone uno solo
+            osservabilita.log().info("metriche.server", esposte=esposte)
         ricevitore = None
         ricevitore_revoche = None
         if settings.broker_url:

@@ -25,7 +25,7 @@ import psycopg
 import pytest
 from websockets.sync.client import ClientConnection, connect
 
-from hcm_backend import audit, db, identita, migrate, realtime, statistiche
+from hcm_backend import audit, db, identita, integrazioni, migrate, realtime, statistiche
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
 from tests.account_ambiente import azienda_nuova
@@ -53,7 +53,12 @@ def server() -> Any:
         pronti = app.state.ricevitore.pronto.is_set() and app.state.ricevitore_revoche.pronto.is_set()
         return {"pid": os.getpid(), "socket": len(app.state.hub.connessioni), "pronto": pronti}
 
+    async def strade_ferme() -> int:
+        integrazioni.DISPONIBILE.labels("routes").set(0)
+        return os.getpid()
+
     app.add_api_route("/prova/stato", stato, include_in_schema=False)
+    app.add_api_route("/prova/strade-ferme", strade_ferme, include_in_schema=False)
     return app
 
 
@@ -70,7 +75,7 @@ def amb(owner_dsn: str, app_dsn: str, tmp_path_factory: pytest.TempPathFactory) 
         "PYTHONPATH": os.pathsep.join([str(BACKEND), str(BACKEND / "src")]),
     }
     p = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "tests.test_piu_processi:server", "--factory", "--host", "127.0.0.1", "--port", str(porta), "--log-level", "warning", "--ws", "websockets-sansio"],
+        [sys.executable, "-m", "uvicorn", "tests.test_piu_processi:server", "--factory", "--host", "127.0.0.1", "--port", str(porta), "--log-level", "warning", "--ws", "websockets-sansio", "--timeout-keep-alive", "75", "--timeout-worker-healthcheck", "30"],
         cwd=BACKEND,
         env=env,
     )  # fmt: skip
@@ -208,6 +213,20 @@ def test_le_misure_sommano_i_processi_e_sopravvivono_a_chi_le_espone(amb: Simple
     assert len(vivi) == PROCESSI, "il processo caduto e stato sostituito"
     assert chi_ascolta(porta, set(vivi)) != vecchio
     assert conti(amb)["/health/live"] == prima + 30, "i conti di chi e caduto restano"
+
+
+def test_lo_stato_di_un_servizio_e_il_peggiore_fra_i_processi_vivi(amb: SimpleNamespace) -> None:
+    """Un processo morto col servizio fermo non deve lasciare l'allarme acceso per sempre."""
+
+    def strade() -> list[str]:
+        righe = httpx.get(amb.misure, timeout=10).text.splitlines()
+        return [x.rsplit(" ", 1)[1] for x in righe if x.startswith("hcm_provider_disponibile{")]
+
+    pid = httpx.get(f"http://{amb.base}/prova/strade-ferme", timeout=5).json()
+    assert strade() == ["0.0"]
+    os.kill(pid, signal.SIGKILL)
+    processi(amb, senza=pid)
+    assert "0.0" not in strade()
 
 
 def test_un_posto_per_azienda_e_due_in_tutto_anche_fra_processi(amb: SimpleNamespace) -> None:
