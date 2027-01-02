@@ -15,10 +15,9 @@ export const statoConversazione = (c: Conversazione): string | undefined =>
 /** Ore dopo: il telefono era senza rete. */
 export const scrittoPrima = (m: Pick<MessaggioChat, "written_at" | "sent_at">) => Date.parse(m.sent_at) - Date.parse(m.written_at) > 120_000;
 
-export function testoMenu(n: number | "non_letti" | undefined, urgenti: number | "non_lette" = 0): string {
-  if (n === "non_letti" || urgenti === "non_lette") return "Messaggi (non aggiornati)";
-  const parti = [n ? `${n} da leggere` : "", urgenti ? `${urgenti} ${urgenti === 1 ? "urgente" : "urgenti"}` : ""].filter(Boolean);
-  return parti.length ? `Messaggi (${parti.join(", ")})` : "Messaggi";
+export function segnaleMessaggi(n: number | "non_letti" | undefined, urgenti: number | "non_lette" = 0): string {
+  if (n === "non_letti" || urgenti === "non_lette") return "non aggiornati";
+  return [n ? `${n} da leggere` : "", urgenti ? `${urgenti} ${urgenti === 1 ? "urgente" : "urgenti"}` : ""].filter(Boolean).join(", ");
 }
 
 export function testoErroreMessaggi(p: Problema, azione: string): string {

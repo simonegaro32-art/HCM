@@ -1,9 +1,10 @@
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useIsFocused } from "@react-navigation/native";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Text } from "../componenti/Testo";
 import { ora } from "../agenda/date-pura";
 import { useAdesso, useRilettura } from "../agenda/usoAgenda";
 import { firma, unisciArchivio, validita, type Annuncio as Dati, type AnnuncioIntero } from "../annunci/annunci-pura";

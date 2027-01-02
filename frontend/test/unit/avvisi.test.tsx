@@ -156,11 +156,11 @@ test("il numero si rilegge da solo; se la lettura non riesce non resta un numero
 test("permesso negato: la voce sparisce; all'operatore non si chiede nulla", async () => {
   const s = avvia({ forza: { "GET /notifications": [() => problema(403, "permesso_negato")] } });
   await waitFor(() => expect(s.hub.chiamate.some((c) => c.coda === "/notifications")).toBe(true));
-  await screen.findByRole("button", { name: "Esci" });
+  await screen.findByRole("button", { name: "Impostazioni" });
   await waitFor(() => expect(screen.queryByRole("button", { name: /^Avvisi/ })).toBeNull());
   cleanup();
   const o = avvia({}, { ruolo: "O", contesto: null });
-  await screen.findByRole("button", { name: "Esci" });
+  await screen.findByRole("button", { name: "Impostazioni" });
   expect(screen.queryByRole("button", { name: /^Avvisi/ })).toBeNull();
   expect(o.hub.chiamate).toHaveLength(0);
 });

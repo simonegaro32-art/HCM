@@ -1,6 +1,7 @@
 // «Esporta» (UI-VIS-13; W-HUB-013, REQ-HUB-013, GX-HUB-013; DEC-209…211): chi lavora in ufficio porta fuori un elenco della sede per una
 // riunione, una telefonata o un controllo. Azione primaria: «Scarica il file». Si sceglie solo fra cio che si puo gia leggere; il file non
 // resta sul server e non si manda a nessuno. Un modello ricorda le scelte, mai le righe, e vale in ogni sede di chi l'ha salvato.
+import { NOMI } from "../testi/parole";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { salvaFile } from "../api/salvaFile";
 import type { Client } from "../api/client";
@@ -178,7 +179,7 @@ export default function Esporta({ client }: { client: Client }) {
   const pieno = (modelli?.length ?? 0) + inutili.length >= MASSIMI;
   return (
     <section aria-labelledby={`${uid}-t`}>
-      <h2 id={`${uid}-t`}>Esporta</h2>
+      <h2 id={`${uid}-t`}>{NOMI.esporta}</h2>
       <p>Scarica un elenco di questa sede in PDF, Excel o CSV. Trovi solo quello che puoi già vedere nell'hub. Il file non resta sul server e non viene mandato a nessuno: da quando lo scarichi, custodirlo spetta a te.</p>
       <Messaggio testo={errElenchi} />
       {errElenchi && <button type="button" onClick={() => { setErrElenchi(undefined); setErrModelli(undefined); setGiro((x) => x + 1); }}>Riprova</button>}

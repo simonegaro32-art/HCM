@@ -1,5 +1,6 @@
 // Storico operativo della sede (W-HUB-012, UI-VIS-10): chi ha fatto che cosa, quando e perche. Sola lettura: nessun
 // comando per cambiare o togliere un evento. Il server mostra solo cio che l'accesso consente.
+import { NOMI } from "../testi/parole";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Client } from "../api/client";
 import { Messaggio, Selezione } from "../componenti/moduli";
@@ -91,7 +92,7 @@ export default function StoricoSede({ client }: { client: Client }) {
 
   return (
     <section aria-labelledby={`${uid}-t`}>
-      <h2 id={`${uid}-t`}>Storico della sede</h2>
+      <h2 id={`${uid}-t`}>{NOMI.storico}</h2>
       <p>Che cosa è cambiato, chi l'ha fatto, quando e perché. Lo storico si può solo leggere.</p>
       <form role="search" aria-label="Filtri dello storico" noValidate onSubmit={(e) => { e.preventDefault(); cerca(campi); }}>
         <fieldset className="filtri">

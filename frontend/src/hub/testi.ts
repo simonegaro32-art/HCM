@@ -21,7 +21,7 @@ const PER_CODICE: Record<string, string> = {
   squadra_gia_oltre: "la squadra è già andata a un'altra visita. Puoi correggere gli orari di questa.",
   risorse_non_disponibili: "una persona della squadra o il veicolo non è più disponibile. Puoi correggere gli orari.",
   passaggio_gia_chiuso: "non c'è più niente da comunicare a questo operatore. Chiudi e riapri la visita.",
-  registrazione_da_controllare: "l'operatore di prima ha registrato qualcosa su questa visita. Guarda prima le registrazioni dal telefono nei conflitti operativi.",
+  registrazione_da_controllare: "l'operatore di prima ha registrato qualcosa su questa visita. Guarda prima le registrazioni dal telefono in «Visite con problemi».",
 };
 export function testoErroreHub(p: Problema, azione: string): string {
   if (p.stato === 403) return "Errore: il tuo accesso non consente questa operazione su questa sede.";

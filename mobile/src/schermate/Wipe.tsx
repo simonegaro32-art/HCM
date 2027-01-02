@@ -1,5 +1,6 @@
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { ScrollView, StyleSheet } from "react-native";
 
+import { Text } from "../componenti/Testo";
 import { testoPendentiWipe, testoWipe, titoloWipe } from "../auth/wipe-pura";
 import { useAzioniSessione, useStatoApp } from "../stato";
 import { colori, spazio, testoBase } from "../tema";

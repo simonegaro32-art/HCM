@@ -383,7 +383,9 @@ def visite_di_oggi(passaggio: bool) -> None:
     fai("POST", "/me/context", {"site_id": s.rsplit("/", 1)[1]})
 
     persone = {}
-    fine = adesso + timedelta(hours=6)
+    # la visita da passare comincia fino a sei ore da adesso, poi c'e il ritorno: serve tutto il resto della giornata. Chi
+    # finisse prima non la potrebbe fare quando le visite del giorno occupano i mezzi fra le 18 e le 20
+    fine = adesso + timedelta(hours=24 if passaggio else 6)
     for o in fai("GET", f"{s}/operators?limit=100")["items"]:
         if o["code"] not in APP or o["status"] != "attivo":
             continue

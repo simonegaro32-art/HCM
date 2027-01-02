@@ -10,6 +10,7 @@ import { dettaglio } from "../../src/avvisi/testi";
 import { testoRientro } from "../../src/mappa/testi";
 import { creaServitore, problema, sedeA, sedeB, type Opzioni } from "./servitore";
 import { avviso, mappa, proposta, visita } from "./servitoreHub";
+import { apriPagina, haPagina, vaiA } from "./menu";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -41,7 +42,7 @@ test("schema: stessa scala nelle due direzioni, nord in alto, tutto dentro il fo
 
 test("la mappa dice che è una simulazione, chi è in ritardo e quale segnale non vale più; la tabella basta da sola", async () => {
   avvia({ mappa: mappa(), visite: [visita()] });
-  await apri("Mappa dei mezzi");
+  await apriPagina("mappa");
   const elenco = within(await screen.findByRole("region", { name: "Elenco dei mezzi" }));
   expect(screen.getByText("Posizione simulata (prova).")).toBeTruthy();
   expect(screen.getByText(/Mezzi in elenco:/).textContent).toBe("Mezzi in elenco: 3. In ritardo: 1. Aggiornato alle 10:05.");
@@ -62,7 +63,7 @@ test("la mappa dice che è una simulazione, chi è in ritardo e quale segnale no
 
 test("si sceglie un mezzo e si apre la visita", async () => {
   const s = avvia({ mappa: mappa(), visite: [visita()] });
-  await apri("Mappa dei mezzi");
+  await apriPagina("mappa");
   fireEvent.change(await screen.findByLabelText("Mezzo da mostrare"), { target: { value: mappa().vehicles[0]!.vehicle_id } });
   expect(screen.getByRole("img", { name: /il mezzo MEZZO-1/ }).textContent).toContain("12"); // le tappe hanno il numero
   expect(screen.queryByRole("region", { name: "Giro del mezzo MEZZO-2" })).toBeNull();
@@ -74,7 +75,7 @@ test("si rilegge da sola; se la rete manca restano i dati di prima, e lo si dice
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const hub: NonNullable<Opzioni["hub"]> = { mappa: mappa({ vehicles: [] }) };
   avvia(hub);
-  await apri("Mappa dei mezzi");
+  await apriPagina("mappa");
   await screen.findByText(/Nessun mezzo fuori in questo momento/);
   hub.mappa = mappa();
   await act(() => vi.advanceTimersByTimeAsync(RILETTURA_MAPPA_MS));
@@ -87,19 +88,19 @@ test("si rilegge da sola; se la rete manca restano i dati di prima, e lo si dice
 
 test("senza permesso le due pagine lo dicono e le voci spariscono dal menu", async () => {
   avvia({ forza: { "GET /fleet-map": [() => problema(403, "permesso_negato")], "GET /address-proposals": [() => problema(403, "permesso_negato")] } });
-  await apri("Mappa dei mezzi");
+  await apriPagina("mappa");
   expect((await screen.findByRole("alert")).textContent).toContain("non consente di vedere la mappa");
-  clic("Indirizzi da controllare");
+  vaiA("indirizzi");
   expect((await screen.findByText(/non consente di controllare gli indirizzi/))).toBeTruthy();
-  clic("Torna al lavoro");
-  expect(screen.queryByRole("button", { name: "Mappa dei mezzi" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Indirizzi da controllare" })).toBeNull();
+  vaiA("inizio");
+  expect(haPagina("mappa")).toBe(false);
+  expect(haPagina("indirizzi")).toBe(false);
 });
 
 test("correggere: si vede prima e dopo, si conferma con la versione del paziente, e si dicono le visite da ricontrollare", async () => {
   const p = proposta();
   const s = avvia({ proposte: [p] });
-  await apri("Indirizzi da controllare");
+  await apriPagina("indirizzi");
   const voce = within(await screen.findByRole("article", { name: "Rosa Bianchi" }));
   expect(voce.getByRole("row", { name: /^Indirizzo/ }).textContent).toBe("IndirizzoVia Prova 1, 20100 MilanoVia Prova 10, 20100 Milano");
   expect(voce.getByText(/a 1,4 km da quello di adesso/)).toBeTruthy();
@@ -117,7 +118,7 @@ test("correggere: si vede prima e dopo, si conferma con la versione del paziente
 
 test("senza punto non si corregge: lo si scrive a mano, con la virgola va bene", async () => {
   const s = avvia({ proposte: [proposta({ proposed: { ...proposta().proposed, coordinates: null }, coordinates_origin: null, distance_m: null, future_visits: [] })] });
-  await apri("Indirizzi da controllare");
+  await apriPagina("indirizzi");
   await screen.findByText("Non indicato: va aggiunto prima di correggere");
   clic("Controlla e correggi l'indirizzo");
   clic("Conferma la correzione");
@@ -133,7 +134,7 @@ test("senza punto non si corregge: lo si scrive a mano, con la virgola va bene",
 test("il paziente è cambiato mentre si guardava: si rilegge e il motivo resta scritto; poi si riesce", async () => {
   const p = proposta();
   avvia({ proposte: [p] });
-  await apri("Indirizzi da controllare");
+  await apriPagina("indirizzi");
   await screen.findByRole("article", { name: "Rosa Bianchi" });
   clic("Controlla e correggi l'indirizzo");
   p.patient_version = 4;
@@ -149,7 +150,7 @@ test("il paziente è cambiato mentre si guardava: si rilegge e il motivo resta s
 test("non accettare chiede conferma e la proposta passa nell'altro elenco; già decisa da altri lo si dice", async () => {
   const [a, b] = [proposta(), proposta({ id: "c8000000-0000-4000-8000-000000000002", patient_name: "Ugo Verdi" })];
   avvia({ proposte: [a, b] });
-  await apri("Indirizzi da controllare");
+  await apriPagina("indirizzi");
   const ugo = within(await screen.findByRole("article", { name: "Ugo Verdi" }));
   fireEvent.click(ugo.getByRole("button", { name: "Non accettare" }));
   b.state = "approvata";
@@ -172,7 +173,7 @@ test("dagli avvisi si arriva alla mappa e agli indirizzi, con gli orari del rien
   expect(r.textContent).toContain("Veicolo MEZZO-1 · Rientro previsto il 14/12/2026, 10:00, atteso il 14/12/2026, 10:40 · Deve ripartire il 14/12/2026, 10:30");
   fireEvent.click(within(r).getByRole("button", { name: "Vedi la mappa dei mezzi" }));
   await screen.findByRole("region", { name: "Elenco dei mezzi" });
-  clic(/^Avvisi/);
+  vaiA("avvisi");
   await apri("Controlla l'indirizzo");
   await screen.findByRole("article", { name: "Rosa Bianchi" });
 });
@@ -187,7 +188,7 @@ test("il punto trovato con la ricerca di prova tiene la sua qualità; ritoccato 
   const candidati = () => Response.json({ candidates: [{ street: "Via Prova", civic: "10", city: "Milano", postal_code: null, coordinates: { east: 9.3, north: 45.5 }, geocode_quality: "alta" }], source: "finta" });
   for (const ritocca of [false, true]) {
     const s = avvia({ proposte: [proposta()], forza: { "POST /addresses/geocode": [candidati] } });
-    await apri("Indirizzi da controllare");
+    await apriPagina("indirizzi");
     await screen.findByRole("article", { name: "Rosa Bianchi" });
     clic("Controlla e correggi l'indirizzo");
     clic("Cerca le coordinate (prova)");
@@ -202,7 +203,7 @@ test("il punto trovato con la ricerca di prova tiene la sua qualità; ritoccato 
 
 test("un punto segnalato per l'indirizzo di prima avvisa chi decide", async () => {
   avvia({ proposte: [proposta({ address_changed: false, visit_address: "Via Vecchia 3, Milano" })] });
-  await apri("Indirizzi da controllare");
+  await apriPagina("indirizzi");
   expect((await screen.findByRole("article", { name: "Rosa Bianchi" })).textContent).toContain("la visita era in Via Vecchia 3, Milano");
 });
 
@@ -210,7 +211,7 @@ test("il server che non risponde si dice: i punti non sembrano di adesso", async
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const hub: NonNullable<Opzioni["hub"]> = { mappa: mappa() };
   avvia(hub);
-  await apri("Mappa dei mezzi");
+  await apriPagina("mappa");
   await screen.findByRole("region", { name: "Elenco dei mezzi" });
   hub.forza = { "GET /fleet-map": [1, 2].map(() => () => new Promise<Response>(() => undefined)) };
   await act(() => vi.advanceTimersByTimeAsync(2 * RILETTURA_MAPPA_MS));
@@ -219,7 +220,7 @@ test("il server che non risponde si dice: i punti non sembrano di adesso", async
 
 test("fra i corretti restano da controllare le visite con l'indirizzo di prima", async () => {
   avvia({ proposte: [proposta({ state: "approvata" })] });
-  await apri("Indirizzi da controllare");
+  await apriPagina("indirizzi");
   fireEvent.change(await screen.findByLabelText("Mostra"), { target: { value: "approvata" } });
   const voce = within(await screen.findByRole("article", { name: "Rosa Bianchi" }));
   expect(voce.getByRole("button", { name: "Apri la visita del 21/12/2026, 09:00" })).toBeTruthy();

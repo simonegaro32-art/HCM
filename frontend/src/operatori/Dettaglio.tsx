@@ -272,7 +272,7 @@ function Qualifiche({ ctx, op, ricarica, suAggiornato }: PropsSezione & { suAggi
       {ctx.cataloghi === "errore" && <p className="messaggio attenzione" role="alert">Attenzione: l'elenco delle qualifiche non è disponibile. Ricarica la pagina.</p>}
       <fieldset>
         <legend>Qualifiche dell'operatore</legend>
-        {opzioni.length === 0 && <p>Nessuna qualifica nei cataloghi. Aggiungile dalla pagina Cataloghi.</p>}
+        {opzioni.length === 0 && <p>Nessuna qualifica. Aggiungile in «Prestazioni e qualifiche».</p>}
         {opzioni.map((q) => (
           <label key={q.id} className="opzione">
             <input type="checkbox" checked={scelte.includes(q.id)} onChange={(ev) => setScelte((s) => (ev.target.checked ? [...s, q.id] : s.filter((x) => x !== q.id)))} />
@@ -332,7 +332,7 @@ function Dotazione({ ctx, op, ricarica, suAggiornato }: PropsSezione & { suAggio
       <fieldset>
         <legend>Tipi di dotazione dell'operatore</legend>
         {ctx.dotazioniStato === "carico" && <p>Caricamento dei tipi di dotazione…</p>}
-        {opzioni.length === 0 && ctx.dotazioniStato === "ok" && <p>Nessun tipo di dotazione nei cataloghi. Aggiungili dalla pagina Cataloghi.</p>}
+        {opzioni.length === 0 && ctx.dotazioniStato === "ok" && <p>Nessun tipo di dotazione. Aggiungili in «Prestazioni e qualifiche».</p>}
         {opzioni.map((t) => (
           <label key={t.id} className="opzione">
             <input type="checkbox" checked={scelte.includes(t.id)} onChange={(ev) => setScelte((s) => (ev.target.checked ? [...s, t.id] : s.filter((x) => x !== t.id)))} />

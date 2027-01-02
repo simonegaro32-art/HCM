@@ -9,6 +9,7 @@ import { ProviderSede, type ContestoSede } from "../../src/contesto/sede";
 import Pazienti from "../../src/pagine/Pazienti";
 import { creaServitore, json, problema, PWD, sedeA, TENANT } from "./servitore";
 import { creaServitorePazienti, type OpzioniPazienti } from "./servitorePazienti";
+import { haPagina } from "./menu";
 
 const consoleSpia = () => (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => undefined));
 let spie: ReturnType<typeof consoleSpia> = [];
@@ -357,13 +358,13 @@ async function entra(ruolo: "D" | "O") {
   fireEvent.change(screen.getByLabelText("Nome utente"), { target: { value: "utente.prova" } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: PWD } });
   clic("Accedi");
-  await screen.findByRole("button", { name: "Il mio account" });
+  await screen.findByRole("button", { name: "Impostazioni" });
 }
 
 test("menu: la Direzione vede «Pazienti», l'Operatore no", async () => {
   await entra("D");
-  expect(screen.getByRole("button", { name: "Pazienti" })).toBeTruthy();
+  expect(haPagina("pazienti")).toBe(true);
   cleanup();
   await entra("O");
-  expect(screen.queryByRole("button", { name: "Pazienti" })).toBeNull();
+  expect(haPagina("pazienti")).toBe(false);
 });

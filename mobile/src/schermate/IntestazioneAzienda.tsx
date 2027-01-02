@@ -1,5 +1,6 @@
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 
+import { Text } from "../componenti/Testo";
 import { sorgenteLogo } from "../marchio/marchio-pura";
 import { useStatoApp } from "../stato";
 import { colori, spazio, testoBase } from "../tema";

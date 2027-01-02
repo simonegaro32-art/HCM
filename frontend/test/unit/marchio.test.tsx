@@ -9,6 +9,7 @@ import { controllaFile } from "../../src/marchio/testi";
 import MarchioPagina from "../../src/pagine/Marchio";
 import { creaServitore, problema, sedeA } from "./servitore";
 import { creaServitoreMarchio, fingiOggettiUrl, PNG_A, PNG_B, REGISTRO, type OpzioniMarchio } from "./servitoreMarchio";
+import { apriPagina, haPagina } from "./menu";
 
 let url: ReturnType<typeof fingiOggettiUrl>;
 beforeEach(() => { url = fingiOggettiUrl(); });
@@ -39,9 +40,9 @@ function montaPagina(role: string, opz: OpzioniMarchio = {}) {
   return { ...m, aggiornato, sessioneScaduta };
 }
 const intestazione = () => within(screen.getByRole("banner"));
-const apriPagina = async () => {
+const apriMarchio = async () => {
   await screen.findByRole("banner");
-  fireEvent.click(await intestazione().findByRole("button", { name: "Logo e nome" }));
+  await apriPagina("marchio");
   await screen.findByRole("heading", { name: "Logo e nome" });
 };
 const banner = () => screen.findByRole("banner");
@@ -58,7 +59,6 @@ test("intestazione: logo e nome mostrati accanto al marchio comune; testo altern
   await banner();
   const img = await intestazione().findByRole("img", { name: "Logo di Casa Serena" });
   expect(img.getAttribute("src")).toBe(url.creati[0]);
-  expect(intestazione().getByText("HCM Hub")).toBeTruthy();
   expect(intestazione().getByText("Casa Serena")).toBeTruthy();
   expect(s.chiamate.filter((c) => c.metodo === "GET" && c.percorso.endsWith("/logo")).length).toBe(1);
   cleanup();
@@ -95,11 +95,11 @@ test("voce «Logo e nome»: a Direzione e Amministrativo, non all'Operatore (che
   montaApp({ nome: "Casa Serena" }, "O");
   await banner();
   expect(await intestazione().findByText("Casa Serena")).toBeTruthy();
-  expect(intestazione().queryByRole("button", { name: "Logo e nome" })).toBeNull();
+  expect(haPagina("marchio")).toBe(false);
   cleanup();
   montaApp({}, "A");
   await banner();
-  expect(await intestazione().findByRole("button", { name: "Logo e nome" })).toBeTruthy();
+  expect(haPagina("marchio")).toBe(true);
 });
 
 // --- Pagina ---
@@ -112,7 +112,7 @@ test("controllo locale del file: solo PNG fino a 256 KB (aiuto, il server decide
 
 test("pagina: nome mostrato cambiato, intestazione aggiornata subito, poi vuoto = nome di registro; If-Match con la versione letta", async () => {
   const s = montaApp();
-  await apriPagina();
+  await apriMarchio();
   const campo = (await screen.findByLabelText("Nome mostrato", { selector: "input" })) as HTMLInputElement;
   expect(campo.value).toBe("");
   expect(screen.getByText(/nome di registro: Azienda Prova/)).toBeTruthy();
@@ -134,7 +134,7 @@ test("pagina: nome mostrato cambiato, intestazione aggiornata subito, poi vuoto 
 
 test("pagina: carica un PNG, anteprima e intestazione cambiano solo dopo la risposta; poi lo sostituisce", async () => {
   const s = montaApp({ nome: "Casa Serena" });
-  await apriPagina();
+  await apriMarchio();
   expect(await screen.findByText(/Nessun logo: nell'intestazione compare solo il nome/)).toBeTruthy();
   await scegli(png());
   const carica = screen.getByRole("button", { name: "Carica il logo" }) as HTMLButtonElement;
@@ -155,7 +155,7 @@ test("pagina: carica un PNG, anteprima e intestazione cambiano solo dopo la risp
 
 test("pagina: un file che non e PNG o e troppo grande si ferma prima dell'invio", async () => {
   const s = montaApp({ nome: "Casa Serena" });
-  await apriPagina();
+  await apriMarchio();
   await scegli(png("foto.jpg", "image/jpeg"));
   expect((await screen.findByRole("alert")).textContent).toMatch(/non è un PNG/);
   expect((screen.getByRole("button", { name: "Carica il logo" }) as HTMLButtonElement).disabled).toBe(true);
@@ -171,7 +171,7 @@ test.each([
   ["logo_dimensioni", /1024×1024 pixel/],
 ])("pagina: il server rifiuta con %s e il testo e in italiano semplice, senza codici", async (codice, atteso) => {
   montaApp({ nome: "Casa Serena", rifiutaLogo: codice });
-  await apriPagina();
+  await apriMarchio();
   await scegli(png());
   fireEvent.click(screen.getByRole("button", { name: "Carica il logo" }));
   const avviso = await screen.findByRole("alert");
@@ -184,7 +184,7 @@ test("pagina: la rimozione chiede conferma e usa If-Match; l'intestazione resta 
   const s = montaApp({ nome: "Casa Serena", logo: PNG_A });
   await banner();
   await intestazione().findByRole("img", { name: "Logo di Casa Serena" });
-  await apriPagina();
+  await apriMarchio();
   fireEvent.click(await screen.findByRole("button", { name: "Togli il logo" }));
   expect(s.chiamate.some((c) => c.metodo === "DELETE")).toBe(false);
   const conferma = screen.getByRole("group", { name: "Conferma della rimozione del logo" });

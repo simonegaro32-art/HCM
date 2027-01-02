@@ -28,7 +28,7 @@ test("UA-01: da una richiesta alla visita confermata, subito in agenda anche per
 
   // Quante ne vede la collega prima: a certe ore il giro di prova dell'app ha già dato una visita allo stesso paziente.
   const marco = await entra(browser, "marco.riva");
-  await pagina(marco, "Cerca");
+  await pagina(marco, "cerca");
   await marco.getByLabel("Che cosa cerchi").fill("Greco");
   const cerca = async () => {
     await marco.getByRole("search", { name: "Ricerca nella sede" }).getByRole("button", { name: "Cerca" }).click();
@@ -95,30 +95,30 @@ test("UA-05: due amministrativi sulla stessa visita, conflitto leggibile e nessu
   // Vale la modifica di Laura; la bozza di Marco e ancora sua e segnala che la visita e cambiata.
   const vista = await apriVisita(await entra(browser, "laura.conti"), "Costa");
   await expect(vista.getByText(/\(25 min\)/)).toBeVisible();
-  await pagina(marco, "Bozze");
+  await pagina(marco, "bozze");
   await expect(marco.getByRole("button", { name: /^Riprendi: / })).toHaveCount(1);
-  await pagina(laura, "Bozze");
+  await pagina(laura, "bozze");
   await expect(laura.getByRole("button", { name: /^Riprendi: / })).toHaveCount(0);
 });
 
 test("viste salvate e storico: la vista resta dopo un nuovo accesso, lo storico mostra chi ha fatto cosa", async ({ browser }) => {
   const page = await entra(browser, "marco.riva");
-  await pagina(page, "Visite");
+  await pagina(page, "visite");
   await page.getByRole("group", { name: "Filtri" }).getByLabel("Stato").selectOption({ label: "Tutte" });
   await page.getByRole("button", { name: "Salva come nuova vista" }).click();
   await page.getByLabel("Nome della vista").fill("Tutti gli stati");
   await page.getByRole("form", { name: "Dati della vista" }).getByRole("button", { name: /Salva/ }).click();
   await expect(page.getByLabel("Vista", { exact: true })).toContainText("Tutti gli stati");
   const ancora = await entra(browser, "marco.riva");
-  await pagina(ancora, "Visite");
+  await pagina(ancora, "visite");
   await expect(ancora.getByLabel("Vista", { exact: true })).toContainText("Tutti gli stati");
-  await pagina(ancora, "Storico");
+  await pagina(ancora, "storico");
   await expect(ancora.getByRole("table").getByText("Laura Conti").first()).toBeVisible();
 });
 
 test("UA-10, statistiche: la Direzione calcola sulle due sedi, le sedi una per volta fanno il totale, l'ufficio non ha la voce", async ({ browser }) => {
   const page = await entra(browser, "direzione");
-  await page.getByRole("button", { name: "Statistiche", exact: true }).click();
+  await pagina(page, "statistiche");
   const oggi = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
   await page.getByLabel("Periodo").selectOption("date");
   await page.getByLabel("Primo giorno").fill(oggi);
@@ -167,12 +167,15 @@ test("UA-10, statistiche: la Direzione calcola sulle due sedi, le sedi una per v
   const altra = await calcola();
   await expect(page.getByText(/^Sede: Ostia\./)).toBeVisible();
   expect(una + altra).toBe(tutte);
-  await expect((await entra(browser, "laura.conti")).getByRole("button", { name: "Statistiche", exact: true })).toHaveCount(0);
+  const ufficio = await entra(browser, "laura.conti");
+  await ufficio.getByRole("button", { name: "Impostazioni", exact: true }).click();
+  await expect(ufficio.getByRole("button", { name: "Archivio", exact: true })).toBeVisible();
+  await expect(ufficio.getByRole("button", { name: "Statistiche", exact: true })).toHaveCount(0);
 });
 
 test("UA-10, statistiche: le sedi a confronto e i giorni uno per uno tornano con il totale, la vista salvata si ritrova al nuovo accesso", async ({ browser }) => {
   const page = await entra(browser, "direzione");
-  await page.getByRole("button", { name: "Statistiche", exact: true }).click();
+  await pagina(page, "statistiche");
   const oggi = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
   const fra = (giorni: number) => new Date(Date.parse(oggi) + giorni * 86_400_000).toISOString().slice(0, 10);
   const calcola = async () => {
@@ -216,7 +219,7 @@ test("UA-10, statistiche: le sedi a confronto e i giorni uno per uno tornano con
   await page.getByRole("button", { name: "Salva vista", exact: true }).click();
   await expect(page.getByText(/^Fatto: vista «Due settimane» salvata/)).toBeVisible();
   const altra = await entra(browser, "direzione");
-  await altra.getByRole("button", { name: "Statistiche", exact: true }).click();
+  await pagina(altra, "statistiche");
   await expect(altra.getByLabel("Viste salvate")).toHaveValue("Due settimane");
   await expect(altra.getByLabel("Che cosa vedere")).toHaveValue("periodo");
   await expect(altra.getByRole("heading", { name: /^Dal / })).toHaveCount(0);
@@ -253,7 +256,7 @@ test("UA-12: il gestore attiva un'azienda, la sua Direzione entra e non vede i d
   await d.getByLabel("Ripeti la nuova password").fill(password());
   await d.getByRole("button", { name: "Salva nuova password" }).click();
   await expect(d.getByText("Assistenza Nuova").first()).toBeVisible();
-  await d.getByRole("button", { name: "Pazienti", exact: true }).click();
+  await pagina(d, "pazienti");
   await expect(d.getByRole("heading", { name: "Pazienti" }).first()).toBeVisible();
   await expect(d.getByText("Bianchi")).toHaveCount(0);
 });
@@ -275,7 +278,7 @@ test("UA-04: un operatore manca, il sistema propone come riorganizzare le sue vi
   const operatore = (await visita.locator("dt", { hasText: "Operatori:" }).locator("+ dd").innerText()).replace(" (guida)", "");
   const [, giorno, mese, anno] = (await visita.getByRole("heading").first().innerText()).match(/(\d{2})\/(\d{2})\/(\d{4})/)!;
 
-  await page.getByRole("button", { name: "Operatori", exact: true }).click();
+  await pagina(page, "operatori");
   await page.getByRole("button", { name: `Apri ${operatore}` }).click();
   await page.getByLabel("Motivo dell'assenza").selectOption({ label: "Assenza imprevista" });
   await page.getByLabel("Assente dal (facoltativo)").fill(`${anno}-${mese}-${giorno}T00:00`);
@@ -318,7 +321,7 @@ test("serie: la proposta dice chi ci va e quante volte", async ({ browser }) => 
 
 test("UA-10, statistiche: un numero si approfondisce fino a una sede, un modello prepara in coda il report e il file ha gli stessi numeri", async ({ browser }) => {
   const page = await entra(browser, "direzione");
-  await page.getByRole("button", { name: "Statistiche", exact: true }).click();
+  await pagina(page, "statistiche");
   const oggi = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
   const ultimo = new Date(Date.parse(oggi) + 13 * 86_400_000).toISOString().slice(0, 10);
   await page.getByLabel("Che cosa vedere").selectOption({ label: "I numeri del periodo" });
@@ -369,7 +372,7 @@ test("UA-10, statistiche: un numero si approfondisce fino a una sede, un modello
 
 test("esporta: l'elenco dei pazienti esce solo per la sede aperta, e il modello salvato vale anche nell'altra", async ({ browser }) => {
   const page = await entra(browser, "direzione");
-  await pagina(page, "Esporta");
+  await pagina(page, "esporta");
   const scarica = async () => {
     const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Scarica il file" }).click()]);
     const dati = await readFile(await file.path());
@@ -394,7 +397,7 @@ test("esporta: l'elenco dei pazienti esce solo per la sede aperta, e il modello 
   await page.getByRole("button", { name: "Cambia sede" }).click();
   await page.getByLabel(/^Ostia/).check();
   await page.getByRole("button", { name: /Conferma sede/ }).click();
-  await pagina(page, "Esporta");
+  await pagina(page, "esporta");
   await page.getByRole("button", { name: "Usa: Chi seguiamo" }).click();
   expect((await scarica()).righe).toEqual([["Cognome", "Nome"]]); // la demo non ha pazienti a Ostia: quelli di Roma non escono
 });

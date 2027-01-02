@@ -9,6 +9,7 @@ import { passaggio, statoNelMessaggio } from "../../src/messaggi/urgenze";
 import { usePresenza, useUrgenze } from "../../src/messaggi/usoUrgenze";
 import { creaServitore, problema, sedeA, type Opzioni } from "./servitore";
 import { avviso, COLLEGA, conversazione, messaggio, urgenza, type OpzioniHub } from "./servitoreHub";
+import { apriPagina, vaiA } from "./menu";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -88,9 +89,9 @@ test("passata a me mentre lavoro altrove: lo dice l'avviso in ogni pagina", asyn
 test("arriva mentre si lavora in un'altra pagina: la striscia compare da sola", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const urgenze: NonNullable<OpzioniHub["urgenze"]> = [];
-  avvia({ urgenze });
+  const s = avvia({ urgenze });
   await screen.findByRole("button", { name: "Messaggi" });
-  await screen.findByText("disponibile");
+  await waitFor(() => expect(segnali(s)).toHaveLength(1));
   expect(screen.queryByRole("alert")).toBeNull();
   urgenze.push(urgenza(1));
   await act(() => vi.advanceTimersByTimeAsync(30_000));
@@ -146,6 +147,7 @@ test("se le urgenze non si leggono si dice, nel menu e nella pagina, e quelle di
 test("il segnale dell'hub dice da quanto non si usa; tornati si sa subito; «non disponibile» lo decide la persona", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const s = avvia({});
+  await apriPagina("mio");
   await screen.findByText("disponibile");
   expect(segnali(s)).toEqual([{ idle_seconds: 0 }]);
   await act(() => vi.advanceTimersByTimeAsync(180_000));
@@ -163,6 +165,9 @@ test("il segnale dell'hub dice da quanto non si usa; tornati si sa subito; «non
   await act(() => vi.advanceTimersByTimeAsync(60_000));
   expect(segnali(s).at(-1)).not.toHaveProperty("unavailable"); // il segnale non cambia la scelta
   expect(screen.getByText("non disponibile")).toBeTruthy();
+  vaiA("bozze"); // da ogni altra pagina lo si vede, ma solo quando non si è disponibili
+  expect(screen.getByText("non disponibile").closest("[role=status]")).toBeTruthy();
+  vaiA("mio");
   clic("Torna disponibile");
   await screen.findByText("disponibile");
 });
@@ -171,21 +176,22 @@ test("«Non sono disponibile» non confermato: lo si dice finché non è risolto
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const forza: NonNullable<OpzioniHub["forza"]> = {};
   avvia({ forza });
+  await apriPagina("mio");
   await screen.findByText("disponibile");
   forza["PUT /admin-presence/self"] = [() => problema(503, "servizio_non_disponibile")];
   clic("Non sono disponibile");
-  expect((await screen.findByRole("alert")).textContent).toContain("non è confermato");
+  expect((await screen.findByText(/non è confermato/)).getAttribute("role")).toBe("alert");
   await act(() => vi.advanceTimersByTimeAsync(60_000)); // il segnale riuscito dice che è ancora disponibile: l'errore resta
   await screen.findByText("disponibile");
-  expect(screen.getByRole("alert").textContent).toContain("non è confermato");
+  expect(screen.getByText(/non è confermato/)).toBeTruthy();
   forza["PUT /admin-presence/self"] = [() => new Promise<Response>(() => undefined)];
   clic("Non sono disponibile");
-  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText(/non è confermato/)).toBeNull();
   await act(() => vi.advanceTimersByTimeAsync(20_000));
-  expect((await screen.findByRole("alert")).textContent).toContain("non è confermato");
+  expect((await screen.findByText(/non è confermato/)).getAttribute("role")).toBe("alert");
   clic("Non sono disponibile");
   await screen.findByText("non disponibile");
-  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText(/non è confermato/)).toBeNull();
   forza["PUT /admin-presence/self"] = [() => new Promise<Response>(() => undefined)];
   await act(() => vi.advanceTimersByTimeAsync(80_000));
   await screen.findByText("non aggiornato, il server non risponde");
@@ -214,6 +220,7 @@ test("se il server non risponde non si dice «disponibile»", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const forza: NonNullable<OpzioniHub["forza"]> = {};
   avvia({ forza });
+  await apriPagina("mio");
   await screen.findByText("disponibile");
   forza["PUT /admin-presence/self"] = [() => Promise.reject(new TypeError("rete"))];
   await act(() => vi.advanceTimersByTimeAsync(60_000));

@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
+import { Text } from "../componenti/Testo";
 import { testoRespinta } from "../agenda/agenda-pura";
 import { oggiIn } from "../agenda/date-pura";
 import { useAdesso } from "../agenda/usoAgenda";

@@ -259,8 +259,8 @@ function DettaglioAccount({ client, profilo, sessioneScaduta, fuso, vaiAlMioAcco
 
       {mio ? (
         <div className="modulo">
-          <p>Questo è il tuo account. Password, verifica in due passaggi e sessioni si gestiscono in «Il mio account»; qui non puoi sospenderti né disattivarti.</p>
-          <button type="button" className="primaria" onClick={vaiAlMioAccount}>Vai a Il mio account</button>
+          <p>Questo è il tuo account. Password, verifica in due passaggi e sessioni si gestiscono in «Il mio profilo»; qui non puoi sospenderti né disattivarti.</p>
+          <button type="button" className="primaria" onClick={vaiAlMioAccount}>Vai a Il mio profilo</button>
         </div>
       ) : finito ? (
         <p>Questo account è disattivato: non si può più modificare né riattivare. Lo storico resta conservato.</p>
@@ -327,7 +327,7 @@ function DettaglioAccount({ client, profilo, sessioneScaduta, fuso, vaiAlMioAcco
                 suConferma={({ motivo, dichiarato }) =>
                   dichiarato && void esegui(
                     () => reimpostaTotp(client, profilo.tenant_id, id, versione, motivo, true),
-                    (a) => { setAccount(a); setPannello(null); setStato({ ok: true, testo: "Fatto: verifica in due passaggi eliminata. La persona può riattivarla da «Il mio account»." }); },
+                    (a) => { setAccount(a); setPannello(null); setStato({ ok: true, testo: "Fatto: verifica in due passaggi eliminata. La persona può riattivarla da «Il mio profilo»." }); },
                     { conflitto: "Attenzione: questo account non ha la verifica in due passaggi attiva, o il suo stato non lo consente." },
                   )
                 }

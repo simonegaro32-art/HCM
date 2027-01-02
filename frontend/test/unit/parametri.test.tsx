@@ -344,14 +344,12 @@ test("stati: errore di rete e elenco vuoto", async () => {
   expect(await screen.findByText("Nessun parametro da mostrare.")).toBeTruthy();
 });
 
-test("raggiungibile dalla shell: voce «Parametri» nella navigazione della sede", async () => {
+test("dalla shell: la pagina «Regole» della sede attiva", async () => {
   const gestori = { ...elencoS(ps(defPercent, 10)), ...elencoT() };
   const m = monta(gestori);
   cleanup();
   const client = m.client;
-  render(<ProviderSede value={m.contesto}><Lavoro client={client} vai={() => undefined} /></ProviderSede>);
-  fireEvent.click(screen.getByRole("button", { name: "Parametri" }));
-  expect((await screen.findByRole("heading", { name: "Parametri", level: 2 })).textContent).toBe("Parametri");
+  render(<ProviderSede value={m.contesto}><Lavoro client={client} pagina="parametri" vai={() => undefined} suInvio={() => undefined} /></ProviderSede>);
+  expect((await screen.findByRole("heading", { name: "Regole", level: 2 })).textContent).toBe("Regole");
   await voce("Margine di viaggio in percentuale");
-  expect(screen.getByRole("button", { name: "Parametri" }).getAttribute("aria-current")).toBe("page");
 });

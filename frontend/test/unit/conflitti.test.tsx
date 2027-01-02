@@ -10,6 +10,7 @@ import Conflitti from "../../src/pagine/Conflitti";
 import { creaServitore, json, problema, sedeA, TENANT } from "./servitore";
 import { conflitto, creaServitoreConflitti, OPA, registrazione, RIC, rimedio, type OpzioniConflitti } from "./servitoreConflitti";
 import { creaServitoreRichieste } from "./servitoreRichieste";
+import { haPagina, vaiA } from "./menu";
 
 beforeEach(() => { for (const m of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, m).mockImplementation(() => undefined); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); sessionStorage.clear(); });
@@ -173,34 +174,35 @@ async function hub(ruolo: "D" | "O", opz: OpzioniConflitti = {}, sedi = [sedeA])
     return p.includes("/planning/conflicts") ? c.fetchFinto(r) : p.includes("/requests") ? q.fetchFinto(r) : s.fetchFinto(r);
   };
   render(<App client={creaClient("http://api.prova", f as typeof fetch)} />);
-  await screen.findByRole("button", { name: "Il mio account" });
+  await screen.findByRole("button", { name: "Impostazioni" });
   return c;
 }
 
 test("menu: numero degli aperti dal server; dal conflitto si apre la richiesta; l'Operatore non ha la voce e non la chiede", async () => {
   await hub("D");
-  clic(await screen.findByRole("button", { name: "Conflitti operativi (2 aperti)" }).then((b) => b.textContent!));
+  clic(await screen.findByRole("button", { name: "Visite con problemi (2 da sistemare)" }).then((b) => b.textContent!));
   await apri(/^Apri il conflitto: Veicolo fermato/);
   clic("Apri la richiesta");
   await screen.findByRole("heading", { name: "Richiesta di Marco Verdi" });
-  clic("Richieste"); // dal menu si torna all'elenco
+  vaiA("richieste"); // dal menu si torna all'elenco
   await screen.findByRole("heading", { name: "Elenco delle richieste" });
   cleanup();
   const o = await hub("O");
-  expect(screen.queryByRole("button", { name: /Conflitti/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Visite con problemi/ })).toBeNull();
   expect(o.chiamate).toEqual([]);
 });
 
 test("menu: senza permesso la voce si nasconde; con un errore resta senza numero", async () => {
   const percorso = `GET /api/v1/tenants/${TENANT}/sites/${sedeA.id}/planning/conflicts`;
   const n = await hub("D", { forza: { [percorso]: () => problema(403, "permesso_negato") } });
-  await waitFor(() => expect(screen.queryByRole("button", { name: /Conflitti/ })).toBeNull());
-  clic("Il mio account"); // una sola negazione: non si richiede a ogni pagina
-  await screen.findByRole("button", { name: "Torna al lavoro" });
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Visite con problemi/ })).toBeNull());
+  vaiA("mio"); // una sola negazione: non si richiede a ogni pagina
+  await screen.findByRole("heading", { name: "Il mio profilo" });
   expect(n.chiamate).toHaveLength(1);
   cleanup();
   await hub("D", { forza: { [percorso]: () => problema(503, "x") } });
-  expect(screen.getByRole("button", { name: "Conflitti operativi" })).toBeTruthy();
+  expect(haPagina("conflitti")).toBe(true);
+  expect(screen.getByRole("button", { name: "Visite con problemi" })).toBeTruthy(); // nome esatto: nessun numero
 });
 
 test("registrazioni dal telefono: perché sono da controllare, conferma esplicita, la visita non cambia; senza registrazioni niente sezione", async () => {

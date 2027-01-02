@@ -2,6 +2,8 @@
 // demo locale, generate all'avvio e passate per variabile d'ambiente: mai scritte qui.
 import { createHmac } from "node:crypto";
 import { expect, type Browser, type Locator, type Page } from "@playwright/test";
+import type { Pagina } from "../../src/menu/voci";
+import { vaiA } from "../browser/menu";
 
 function obbligatoria(nome: string): string {
   const v = process.env[nome];
@@ -35,12 +37,11 @@ export async function entra(browser: Browser, utente: string): Promise<Page> {
   return page;
 }
 
-export const pagina = (page: Page, nome: string) =>
-  page.getByRole("navigation", { name: "Pagine della sede" }).getByRole("button", { name: nome, exact: true }).click();
+export const pagina = (page: Page, p: Pagina) => vaiA(page, p);
 
 /** Apre dalle visite la prima visita del paziente nei prossimi giorni e restituisce il suo pannello. */
 export async function apriVisita(page: Page, paziente: string): Promise<Locator> {
-  await pagina(page, "Visite");
+  await pagina(page, "visite");
   for (let i = 0; i < 2; i++) {
     await page.getByLabel("Trova fra queste visite").fill(paziente);
     const apri = page.getByRole("table").getByRole("button").first();

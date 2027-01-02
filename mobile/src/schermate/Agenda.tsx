@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 
+import { Text, TextInput } from "../componenti/Testo";
 import { aperta, chiusa, ferma, filtra, giorniVista, leggiAgenda, orario, periodo, previsto, prossima, sposta, testoStato, type Agenda as Dati, type Filtro, type Vista, type VoceAgenda } from "../agenda/agenda-pura";
 import { GIORNI_BREVI, giornoLungo, meseLungo, oggiIn, ora } from "../agenda/date-pura";
 import { useAdesso, useRilettura } from "../agenda/usoAgenda";

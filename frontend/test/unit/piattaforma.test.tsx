@@ -233,7 +233,7 @@ test("separazione: il ticket GP non va mai alle rotte d'azienda e il ticket d'az
   await clienteGp.verificaTotp("sfida-gp", TOTP_GP);
   await clienteGp.elenco();
   render(<App client={creaClient("http://api.prova", az.fetchFinto)} />);
-  await screen.findByRole("button", { name: "Eventi" });
+  await screen.findByRole("heading", { name: /Oggi in sede/ });
   expect(az.fetchFinto.mock.calls.every(([i, n]) => !new Request(i as RequestInfo, n).headers.get("authorization"))).toBe(true);
   expect(az.chiamate.some((c) => c.percorso.startsWith("/api/v1/platform/"))).toBe(false);
   expect(gp.chiamate.every((c) => c.percorso.startsWith("/api/v1/platform/"))).toBe(true);

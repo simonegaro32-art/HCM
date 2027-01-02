@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { Text } from "../componenti/Testo";
 import { chiusa, type Punto, type VoceAgenda } from "../agenda/agenda-pura";
 import { colori, raggio, testoBase } from "../tema";
 import { disegna, puntoVisita, type GiroDelGiorno } from "./mappa-pura";

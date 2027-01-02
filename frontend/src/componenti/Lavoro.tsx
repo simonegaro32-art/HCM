@@ -1,8 +1,10 @@
-// Area di lavoro della sede attiva. Montata con key = id sede: al cambio sede tutto lo stato locale sparisce.
-import { lazy, Suspense, useState } from "react";
-import { useSede } from "../contesto/sede";
+// Le pagine della sede che non chiedono altro che la sede attiva. App le monta con una key per sede e pagina: cambiando,
+// tutto lo stato locale sparisce.
+import { lazy } from "react";
 import type { Client } from "../api/client";
-import type { Meta, Vai } from "../hub/contesto";
+import type { Vai } from "../hub/contesto";
+import type { Pagina } from "../menu/voci";
+import Appunto from "./Appunto";
 
 // Ogni pagina e un pezzo separato del bundle, scaricato solo quando serve.
 const Eventi = lazy(() => import("../pagine/Eventi"));
@@ -14,51 +16,26 @@ const StoricoSede = lazy(() => import("../hub/StoricoSede"));
 const Esporta = lazy(() => import("../hub/Esporta"));
 const Bozze = lazy(() => import("../hub/Bozze"));
 
-function Appunto() {
-  const ctx = useSede();
-  const [testo, setTesto] = useState(() => ctx.leggiBozza("appunto"));
-  return (
-    <section aria-labelledby="titolo-appunto">
-      <h2 id="titolo-appunto">Appunto provvisorio</h2>
-      <p>Resta solo in questa scheda e solo per la sede {ctx.sede.name}: non viene salvato sul server.</p>
-      <label htmlFor="appunto">Appunto non salvato</label>
-      <textarea id="appunto" rows={4} value={testo} onChange={(e) => { setTesto(e.target.value); ctx.scriviBozza("appunto", e.target.value); }} />
-    </section>
-  );
-}
+export type PaginaLavoro = Extract<Pagina, "inizio" | "visite" | "cerca" | "storico" | "esporta" | "bozze" | "eventi" | "parametri">;
 
-type Pagina = "inizio" | "visite" | "cerca" | "storico" | "esporta" | "bozze" | "eventi" | "parametri";
-const PAGINE: { id: Pagina; nome: string }[] = [
-  { id: "inizio", nome: "Inizio" }, { id: "visite", nome: "Visite" }, { id: "cerca", nome: "Cerca" }, { id: "storico", nome: "Storico" },
-  { id: "esporta", nome: "Esporta" }, { id: "bozze", nome: "Bozze" }, { id: "eventi", nome: "Eventi" }, { id: "parametri", nome: "Parametri" },
-];
-
-export default function Lavoro({ client, paginaIniziale, visitaIniziale, vai }: { client: Client; paginaIniziale?: "parametri" | undefined; /** Visita da aprire subito, arrivando da un'altra area. */ visitaIniziale?: string | undefined; /** Destinazioni fuori da quest'area. */ vai(m: Exclude<Meta, { t: "visita" }>): void }) {
-  const [pagina, setPagina] = useState<Pagina>(visitaIniziale ? "visite" : (paginaIniziale ?? "inizio"));
-  const [visita, setVisita] = useState<{ id: string; bozza?: string | undefined; n: number } | undefined>(visitaIniziale ? { id: visitaIniziale, n: 1 } : undefined);
-  const [inInvio, setInInvio] = useState(false); // una conferma e in viaggio: cambiando pagina se ne perderebbe l'esito
-  const apri = (p: Pagina) => { setVisita(undefined); setPagina(p); };
-  const naviga: Vai = (m) => {
-    if (m.t !== "visita") return vai(m);
-    setVisita((x) => ({ id: m.id, bozza: m.bozza, n: (x?.n ?? 0) + 1 }));
-    setPagina("visite");
-  };
-  return (
-    <>
-      <nav className="pagine" aria-label="Pagine della sede">
-        {PAGINE.map((p) => <button key={p.id} type="button" aria-current={pagina === p.id ? "page" : undefined} disabled={inInvio} onClick={() => apri(p.id)}>{p.nome}</button>)}
-      </nav>
-      <Suspense fallback={<p>Caricamento pagina…</p>}>
-        {pagina === "inizio" && <Quadro client={client} vai={naviga} />}
-        {pagina === "visite" && <Visite key={visita?.n ?? 0} client={client} vai={naviga} iniziale={visita} suInvio={setInInvio} />}
-        {pagina === "cerca" && <Cerca client={client} vai={naviga} />}
-        {pagina === "storico" && <StoricoSede client={client} />}
-        {pagina === "esporta" && <Esporta client={client} />}
-        {pagina === "bozze" && <Bozze client={client} vai={naviga} />}
-        {pagina === "eventi" && <Eventi client={client} />}
-        {pagina === "parametri" && <Parametri client={client} />}
-      </Suspense>
-      {pagina === "inizio" && <Appunto />}
-    </>
-  );
+export default function Lavoro({ client, pagina, visita, vai, suInvio }: {
+  client: Client;
+  pagina: PaginaLavoro;
+  /** Visita da aprire subito, con l'eventuale bozza. */
+  visita?: { id: string; bozza?: string | undefined } | undefined;
+  vai: Vai;
+  /** Una conferma e in viaggio: cambiando pagina se ne perderebbe l'esito. */
+  suInvio(attivo: boolean): void;
+}) {
+  switch (pagina) {
+    case "inizio": return <><Quadro client={client} vai={vai} /><Appunto /></>;
+    case "visite": return <Visite client={client} vai={vai} iniziale={visita} suInvio={suInvio} />;
+    case "cerca": return <Cerca client={client} vai={vai} />;
+    case "storico": return <StoricoSede client={client} />;
+    case "esporta": return <Esporta client={client} />;
+    case "bozze": return <Bozze client={client} vai={vai} />;
+    case "eventi": return <Eventi client={client} />;
+    case "parametri": return <Parametri client={client} />;
+    default: return pagina satisfies never; // una pagina nuova senza il suo caso non si compila
+  }
 }

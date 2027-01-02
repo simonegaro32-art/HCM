@@ -65,6 +65,8 @@ App: in basso Oggi e Messaggi; da Oggi si aprono mappa, materiale da controllare
 
 ## 5. Ondate (un thread nuovo ciascuna): 6
 
+Stato: D1 fatta ([record](pacchetti/D1.md)); prossima D2. Parole: [02_Parole.md](02_Parole.md).
+
 | Ondata | Contenuto |
 |---|---|
 | D1 | Colori, carattere e misure nei file di token di hub e app; carattere incluso nel pacchetto (DEC-16); componenti comuni; menu nuovo dell'hub con le pagine di oggi dentro; elenco unico delle parole |

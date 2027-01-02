@@ -8,6 +8,7 @@ import { ProviderSede, type ContestoSede } from "../../src/contesto/sede";
 import Operatori from "../../src/pagine/Operatori";
 import { json, creaServitore, problema, PWD, sedeA, TENANT } from "./servitore";
 import { ACC_LIBERO, creaServitoreOperatori, D, Q, SERVIZIO, type OpzioniOperatori } from "./servitoreOperatori";
+import { haPagina, vaiA } from "./menu";
 
 afterEach(() => {
   cleanup();
@@ -492,29 +493,29 @@ async function entraNellHub(ruolo: Ruolo, opz: OpzioniOperatori = {}) {
   scrivi("Nome utente", "utente.prova");
   scrivi("Password", PWD);
   clic("Accedi");
-  await screen.findByRole("button", { name: "Il mio account" });
+  await screen.findByRole("button", { name: "Impostazioni" });
   return ops;
 }
 
 test("hub: «Operatori» per Direzione e Amministrativo, non per l'Operatore; si apre con la sede attiva", async () => {
   await entraNellHub("D");
-  clic("Operatori");
+  vaiA("operatori");
   expect(await screen.findByRole("heading", { name: "Operatori" })).toBeTruthy();
   expect(await screen.findByText("OP-001")).toBeTruthy();
   cleanup();
   await entraNellHub("A");
-  expect(screen.getByRole("button", { name: "Operatori" })).toBeTruthy();
+  expect(haPagina("operatori")).toBe(true);
   cleanup();
   await entraNellHub("O");
-  expect(screen.queryByRole("button", { name: "Operatori" })).toBeNull();
+  expect(haPagina("operatori")).toBe(false);
 });
 
 test("hub: se il server nega il permesso sulla sede la voce «Operatori» sparisce dal menu", async () => {
   await entraNellHub("A", { senzaPermesso: true });
-  clic("Operatori");
+  vaiA("operatori");
   expect(await screen.findByText(/non consente di gestire gli operatori/)).toBeTruthy();
-  clic("Torna al lavoro");
-  expect(screen.queryByRole("button", { name: "Operatori" })).toBeNull();
+  vaiA("inizio");
+  expect(haPagina("operatori")).toBe(false);
 });
 
 // --- Sforamenti reali (W-STA-006, DEC-81) ---

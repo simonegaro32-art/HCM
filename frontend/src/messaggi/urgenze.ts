@@ -82,7 +82,7 @@ export function testoErroreUrgenze(p: Problema, azione: string): string {
     case "urgenza_cambiata": return "Errore: intanto l'urgenza è cambiata. Guarda com'è adesso e riprova.";
     case "urgenza_non_in_carico": return "Errore: la può risolvere solo chi l'ha in carico.";
     case "urgenza_gia_risolta": return "Errore: è già stata risolta. L'elenco è aggiornato.";
-    case "non_disponibile": return "Errore: risulti non disponibile per le urgenze. Torna disponibile, in alto, e riprova.";
+    case "non_disponibile": return "Errore: risulti non disponibile per le urgenze. Torna disponibile in Impostazioni, Il mio profilo, e riprova.";
     case "collega_non_disponibile": return "Errore: questa persona non è più disponibile. Scegline un'altra.";
   }
   if (p.stato === 404) return "Errore: l'urgenza non è più disponibile.";

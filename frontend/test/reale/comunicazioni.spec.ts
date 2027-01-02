@@ -2,7 +2,7 @@
 // dall'operatore, annuncio con chi l'ha aperto, avvisi solo in turno. L'operatore è `elena.azzurri`: gli allegati usano l'altra.
 // Nessuna dipendenza dall'ora del giorno: in turno o no, telefono e ufficio devono dire la stessa cosa.
 import { expect, test, type Page } from "@playwright/test";
-import { entra } from "./aiuti";
+import { entra, pagina } from "./aiuti";
 import { Telefono } from "./telefono";
 
 const messaggi = async (page: Page) => {
@@ -14,6 +14,7 @@ test("UA-09: un urgente trova sempre chi se ne occupa; annuncio e avvisi solo in
   test.setTimeout(5 * 60_000);
   const tel = await Telefono.accendi(await playwright.request.newContext({ baseURL: baseURL! }), "elena.azzurri");
   const laura = await entra(browser, "laura.conti");
+  await pagina(laura, "mio");
   await expect(laura.getByText("Per le urgenze sei:").locator("..")).toHaveText(/sei:\s*disponibile$/, { timeout: 15_000 });
   await tel.messaggio("Ho bisogno di una mano", true);
   const caso = async () => (await tel.conversazioni()).items.find((c) => c.kind === "sede")!.urgent_cases[0]!;
@@ -26,7 +27,9 @@ test("UA-09: un urgente trova sempre chi se ne occupa; annuncio e avvisi solo in
   const primo = (await caso()).assigned_name;
 
   const marco = await entra(browser, "marco.riva");
+  await pagina(marco, "mio");
   await expect(marco.getByText("Per le urgenze sei:").locator("..")).toHaveText(/sei:\s*disponibile$/, { timeout: 15_000 });
+  await pagina(laura, "mio");
   await laura.getByRole("button", { name: "Non sono disponibile" }).click();
   await expect.poll(async () => (await caso()).assigned_name, { timeout: 15_000 }).not.toBe(primo); // passa da sola
   expect((await caso()).state).toBe("in_carico");
@@ -50,7 +53,7 @@ test("UA-09: un urgente trova sempre chi se ne occupa; annuncio e avvisi solo in
   });
 
   await test.step("annuncio: letto dal telefono, l'ufficio vede chi l'ha aperto", async () => {
-    await laura.getByRole("button", { name: /^Annunci/ }).first().click();
+    await pagina(laura, "annunci");
     await laura.getByRole("button", { name: "Scrivi un annuncio" }).click();
     await laura.getByLabel("Titolo").fill("Riunione di UA-09");
     await laura.getByLabel("Testo").fill("Giovedì alle 15 in sede.");

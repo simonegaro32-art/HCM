@@ -7,6 +7,7 @@ import { creaClient } from "../../src/api/client";
 import { leggiLinkDaUrl } from "../../src/api/link";
 import Radice from "../../src/Radice";
 import { CODICE_TOTP, creaServitore, json, problema, PWD, sedeA, type Opzioni } from "./servitore";
+import { esci, vaiA } from "./menu";
 
 const TEMP = "temporanea-1";
 const NUOVA = "una-password-lunga-e-nuova";
@@ -316,8 +317,8 @@ async function apriAccount(opz: OpzioniAccount = { sedi: [sedeA] }) {
   render(<App client={s.client} />);
   await accedi(PWD);
   await waitFor(() => expect(within(screen.getByRole("banner")).getByText("Azienda Prova")).toBeTruthy());
-  clic("Il mio account");
-  await screen.findByRole("heading", { name: "Il mio account" });
+  vaiA("mio");
+  await screen.findByRole("heading", { name: "Il mio profilo" });
   return s;
 }
 const sezione = (nome: string) => within(screen.getByRole("heading", { name: nome }).closest("form, section") as HTMLElement);
@@ -460,7 +461,7 @@ test("account: 401 su una rotta riporta all'accesso e svuota tutto", async () =>
   fireEvent.click(f.getByRole("button", { name: "Cambia password" }));
   expect((await screen.findByRole("alert")).textContent).toBe("Sessione scaduta. Accedi di nuovo.");
   expect(screen.getByRole("button", { name: "Accedi" })).toBeTruthy();
-  expect(screen.queryByRole("heading", { name: "Il mio account" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Il mio profilo" })).toBeNull();
 });
 
 test("account: troppi tentativi (429) e servizio non disponibile hanno messaggi chiari", async () => {
@@ -486,14 +487,13 @@ test("account: troppi tentativi (429) e servizio non disponibile hanno messaggi 
   await waitFor(() => expect(f.getByRole("alert").textContent).toContain("servizio non è disponibile"));
 });
 
-test("account: «Torna al lavoro» riporta alla sede e l'uscita chiude l'area account", async () => {
+test("account: dal menu si torna alla sede e l'uscita chiude l'area account", async () => {
   await apriAccount();
-  clic("Torna al lavoro");
-  expect(screen.getByRole("navigation", { name: "Pagine della sede" })).toBeTruthy();
-  clic("Il mio account");
-  clic("Esci");
+  vaiA("inizio");
+  expect(screen.getByRole("navigation", { name: "Pagine di Agenda" })).toBeTruthy();
+  esci();
   expect(await screen.findByRole("button", { name: "Accedi" })).toBeTruthy();
-  expect(screen.queryByRole("heading", { name: "Il mio account" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Il mio profilo" })).toBeNull();
 });
 
 test("nessuna password, token o segreto finisce in console", async () => {

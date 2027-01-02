@@ -124,3 +124,4 @@ export function usePresenza(luogo: Luogo, scaduta: () => void, suCambio: () => v
   const nonSalvato = chiesto !== null && io !== null && (mio?.errore === true || io.unavailable !== chiesto);
   return { io, errore: mio?.errore === true && !mio.negata, inCorso, cambia, nonSalvato };
 }
+export type Presenza = ReturnType<typeof usePresenza>;

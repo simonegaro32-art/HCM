@@ -7,6 +7,7 @@ import { creaClient } from "../../src/api/client";
 import { anteprima, dimensione, MAX_BYTE, nonAmmesso } from "../../src/messaggi/file";
 import { creaServitore, problema, sedeA, type Opzioni } from "./servitore";
 import { allegato, annuncio, conversazione, messaggio } from "./servitoreHub";
+import { apriPagina } from "./menu";
 
 const creati: Blob[] = [];
 beforeEach(() => {
@@ -66,7 +67,7 @@ test("i file scelti restano cambiando conversazione, anche se intanto finiscono 
   await apri(/^Messaggi/);
   await apri(/Neri Anna/);
   scegli(pdf());
-  await apri("Annunci");
+  await apriPagina("annunci");
   await apri(/^Messaggi/);
   await apri(/Neri Anna/);
   await daMandare().findByText("Caricamento in corso…");
@@ -180,7 +181,7 @@ test("i file ricevuti si aprono solo se si chiede: foto nella pagina, PDF in un'
 
 test("annuncio con allegato: la bozza tiene anche i file; buttata via, spariscono", async () => {
   const s = avvia({ annunci: [annuncio(1, { attachments: [allegato(1)] })] });
-  await apri("Annunci");
+  await apriPagina("annunci");
   await screen.findByRole("button", { name: "Apri turni.pdf" });
   clic("Scrivi un annuncio");
   scegli(pdf("via.pdf"));
@@ -191,7 +192,7 @@ test("annuncio con allegato: la bozza tiene anche i file; buttata via, spariscon
   scegli(pdf("nuovo.pdf"));
   await daMandare().findByText("Pronto");
   await apri(/^Messaggi/);
-  await apri("Annunci");
+  await apriPagina("annunci");
   await screen.findByRole("list", { name: "File da mandare" });
   await daMandare().findByText("Pronto");
   fireEvent.change(screen.getByLabelText(/^Titolo/), { target: { value: "Turni" } });
@@ -219,7 +220,7 @@ test("perso il permesso, i file già scelti si vedono e si possono togliere", as
   scegli(pdf("a.pdf"));
   await daMandare().findByText("Pronto");
   dati.can_attach = false;
-  await apri(/^Annunci/);
+  await apriPagina("annunci");
   await apri(/^Messaggi/);
   await apri(/Neri Anna/);
   await screen.findByText(/non puoi più allegare/);

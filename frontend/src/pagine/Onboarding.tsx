@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Profilo } from "../api/accesso";
 import type { Client } from "../api/client";
 import { completaOnboarding, confermaParametri, leggiOnboarding, salvaPasso, type Esito, type Onboarding, type PassoSalvabile } from "../onboarding/api";
+import { NOMI } from "../testi/parole";
 import { IN_ARRIVO, MANCANTI, SPIEGAZIONI, statoPasso, testoErrore, TITOLI } from "../onboarding/testi";
 
 export type Destinazione = "marchio" | "cataloghi" | "parametri" | "operatori" | "veicoli" | "turni";
@@ -23,12 +24,12 @@ type Stato = { tipo: "carico" } | { tipo: "ok"; o: Onboarding } | { tipo: "error
 
 const PAGINA: Partial<Record<string, { d: Destinazione; testo: string }>> = {
   azienda: { d: "marchio", testo: "Apri Logo e nome" },
-  qualifiche: { d: "cataloghi", testo: "Apri Cataloghi" },
+  qualifiche: { d: "cataloghi", testo: `Apri ${NOMI.cataloghi}` },
   operatori: { d: "operatori", testo: "Apri Operatori" },
   veicoli: { d: "veicoli", testo: "Apri Veicoli" },
   turni: { d: "turni", testo: "Apri Turni" },
-  prestazioni: { d: "cataloghi", testo: "Apri Cataloghi" },
-  parametri: { d: "parametri", testo: "Apri Parametri" },
+  prestazioni: { d: "cataloghi", testo: `Apri ${NOMI.cataloghi}` },
+  parametri: { d: "parametri", testo: `Apri ${NOMI.parametri}` },
 };
 
 export default function OnboardingPagina({ client, profilo, vai, suCompletato, sessioneScaduta }: Props) {
@@ -169,7 +170,7 @@ export default function OnboardingPagina({ client, profilo, vai, suCompletato, s
           ) : o.can_confirm_parameters ? (
             conferma === "parametri" ? (
               <div role="group" aria-label="Conferma dei parametri" className="conferma">
-                <p>Confermi i valori attuali dei parametri dell'azienda? La conferma non si annulla, ma i valori restano modificabili dalla pagina Parametri.</p>
+                <p>Confermi i valori attuali dei parametri dell'azienda? La conferma non si annulla, ma i valori restano modificabili dalla pagina «Regole».</p>
                 <div className="azioni">
                   <button type="button" className="primaria" disabled={invio} onClick={() => void confermaPar(o)}>Conferma i parametri</button>
                   <button type="button" disabled={invio} onClick={() => setConferma(null)}>Annulla</button>
@@ -194,7 +195,7 @@ export default function OnboardingPagina({ client, profilo, vai, suCompletato, s
             )}
             {conferma === "completa" ? (
               <div role="group" aria-label="Conferma del completamento" className="conferma">
-                <p>Dopo il completamento questa procedura guidata sparisce e resta l'hub normale. Cataloghi, logo e parametri restano modificabili dalle loro pagine.</p>
+                <p>Dopo il completamento questa procedura guidata sparisce e resta l'hub normale. Prestazioni, logo e regole si cambiano sempre in Impostazioni.</p>
                 <div className="azioni">
                   <button type="button" className="primaria" disabled={invio} onClick={() => void completa(o)}>Conferma: completa la configurazione</button>
                   <button type="button" disabled={invio} onClick={() => setConferma(null)}>Annulla</button>

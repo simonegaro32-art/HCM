@@ -25,9 +25,8 @@ test("UA-06 e UA-07: il giro registrato dal telefono si vede nell'ufficio, una v
   }
 
   const page = await entra(browser, "laura.conti");
-  const mappa = page.getByRole("button", { name: "Mappa dei mezzi", exact: true });
   await test.step("il mezzo è fuori, con la posizione simulata", async () => {
-    await mappa.click();
+    await pagina(page, "mappa");
     const riga = page.getByRole("region", { name: "Elenco dei mezzi" }).getByRole("row", { name: new RegExp(persona) });
     await expect(async () => {
       await page.getByRole("button", { name: "Aggiorna la mappa" }).click({ timeout: 1_000 });
@@ -41,7 +40,7 @@ test("UA-06 e UA-07: il giro registrato dal telefono si vede nell'ufficio, una v
   const visita = page.getByRole("region", { name: new RegExp(`Visita del .*${prima.patient_name}`) });
   const registrato = visita.getByRole("region", { name: "Che cosa è successo sul posto" });
   const apriDallaMappa = async () => {
-    await mappa.click({ timeout: 5_000 });
+    await pagina(page, "mappa");
     await page.getByRole("region", { name: /^Giro del mezzo/ }).filter({ hasText: prima.patient_name }).getByRole("button", { name: /^Apri la visita 1/ }).click({ timeout: 5_000 });
   };
   await apriDallaMappa();
@@ -58,6 +57,7 @@ test("UA-06 e UA-07: il giro registrato dal telefono si vede nell'ufficio, una v
 
   await test.step("l'ufficio trova la visita non fatta e l'imprevisto", async () => {
     // il numero si rilegge ogni 30 secondi; una visita di oggi non fatta è urgente e il menu lo aggiunge: «(2 da leggere, 1 urgente)»
+    await pagina(page, "inizio");
     await page.getByRole("button", { name: /^Avvisi \(\d+ da leggere[,)]/ }).click({ timeout: 45_000 });
     const elenco = page.getByRole("region", { name: "Elenco degli avvisi" });
     await expect(elenco.getByRole("row", { name: /Imprevisto segnalato da un operatore/ })).toContainText("Strada chiusa");
@@ -89,7 +89,7 @@ test("UA-08: visita passata a un'altra persona mentre chi l'aveva è senza rete;
   await tel.agenda(); // il telefono conferma di averla; da qui non si collega più
 
   const page = await entra(browser, "laura.conti");
-  await pagina(page, "Visite");
+  await pagina(page, "visite");
   await page.getByLabel("Trova fra queste visite").fill(v.patient_name);
   await page.getByRole("table").getByRole("button").first().click();
   const visita = page.getByRole("region", { name: new RegExp(`Visita del .*${v.patient_name}`) });

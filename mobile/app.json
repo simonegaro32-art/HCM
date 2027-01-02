@@ -22,6 +22,20 @@
       "bundleIdentifier": "it.hcm.mobile"
     },
     "plugins": [
+      ["expo-font", {
+        "android": {
+          "fonts": [
+            {
+              "fontFamily": "Atkinson Hyperlegible Next",
+              "fontDefinitions": [
+                { "path": "../packages/caratteri/AtkinsonHyperlegibleNext-Regular.ttf", "weight": 400 },
+                { "path": "../packages/caratteri/AtkinsonHyperlegibleNext-Bold.ttf", "weight": 700 }
+              ]
+            }
+          ]
+        },
+        "ios": { "fonts": ["../packages/caratteri/AtkinsonHyperlegibleNext-Regular.ttf", "../packages/caratteri/AtkinsonHyperlegibleNext-Bold.ttf"] }
+      }],
       ["expo-sqlite", { "useSQLCipher": true }],
       "expo-secure-store",
       ["expo-image-picker", { "cameraPermission": "Per allegare una foto a un messaggio per la sede.", "photosPermission": "Per allegare una foto a un messaggio per la sede.", "microphonePermission": false }]
