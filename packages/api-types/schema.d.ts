@@ -10763,6 +10763,8 @@ export interface components {
             definition: string;
             /** Filters */
             filters: ("service_id" | "priority" | "kind")[];
+            /** Forward Measures */
+            forward_measures: ("count" | "satisfied" | "rate" | "mean" | "total" | "planned" | "actual" | "buffer" | "planned_rate" | "actual_rate" | "difference" | "people" | "vehicles" | "completed" | "unproductive" | "open" | "unattributed")[];
             /**
              * Group
              * @enum {string}

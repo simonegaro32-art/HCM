@@ -153,6 +153,18 @@ test("andamento: un indicatore, la linea si interrompe dove manca, i pezzi non f
   ]);
 });
 
+test("andamento: di un pezzo futuro si disegna solo la misura che è già prevista, mai uno zero che sembra un calo", async () => {
+  const ore = (measure: "planned" | "actual", value: number) => conta("KPI-RIS-07", value, { measure, unit: "ore_persona" });
+  const futura = parte({ period_start: "2027-02-01", period_end: "2027-03-01", period_state: "futuro", results: [ore("planned", 8), ore("actual", 0)] });
+  monta({ calcolo: () => json(200, esitoStat({ results: [ore("planned", 18), ore("actual", 9)], parts: [parte({ results: [ore("planned", 10), ore("actual", 9)] }), futura] })) });
+  await apri();
+  campo("Che cosa vedere", "andamento");
+  campo("Indicatore da seguire", "KPI-RIS-07");
+  clic("Calcola");
+  await screen.findByRole("table", { name: "Andamento" });
+  expect(screen.getAllByRole("figure").map((f) => f.querySelectorAll("circle").length)).toEqual([2, 1]);
+});
+
 test("troppe parti: il messaggio dice che cosa cambiare", async () => {
   monta({ calcolo: () => json(422, { type: "x", title: "x", status: 422, code: "richiesta_non_valida", field_errors: [{ field: "comparison", code: "confronto_troppo_lungo" }] }) });
   await apri();

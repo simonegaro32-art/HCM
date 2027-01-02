@@ -37,6 +37,9 @@ NOT_RUN: misura con molto carico insieme (ST-T31 completo, ondata 5); prova guid
 
 ## Residui
 
+- REQ-REP-001 e REQ-REP-006 chiedono anche di esportare: ondata 5 (W-REP-007);
+- REQ-REP-006 chiede di «approfondire»: oggi si fa scegliendo una sede o un periodo più corto; l'elenco delle visite dietro un numero non c'è, da decidere nell'ondata 5;
+- una vista che ricorda un indicatore tolto in una versione futura si lascia fuori, e si perde al salvataggio successivo;
 - le parti si leggono una dopo l'altra, non in un'unica fotografia: se i fatti cambiano durante il calcolo possono differire dal totale;
 - limiti provvisori su numero di parti e tempi (TBD-STAT-08);
 - con giorni e sedi separati i numeri piccoli sono più frequenti: si vede più facilmente il lavoro o il costo di una persona sola (TBD-STAT-06, da chiudere prima dei dati reali);

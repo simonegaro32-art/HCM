@@ -16,11 +16,19 @@ import uuid
 from datetime import date
 from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import account, contesto, indicatori, statistiche
+from hcm_backend import account, contesto, indicatori, osservabilita, statistiche
 from hcm_backend.realtime import Sessione
 
 A_DISPOSIZIONE = "statistiche.disposizione"
@@ -135,6 +143,19 @@ def _pannelli(salvati: list[dict[str, Any]]) -> list[RepPannello]:
     return [*noti, *(RepPannello(panel=n) for n in PANNELLI if n not in visti)]  # type: ignore[arg-type]
 
 
+def _viste(salvate: list[dict[str, Any]]) -> list[RepVista]:
+    """Una vista che il registro di oggi non ammette piu (un indicatore tolto) non si puo aprire: si lascia fuori, e le altre restano."""
+    buone = []
+    for v in salvate:
+        try:
+            buone.append(RepVista.model_validate(v))
+        except ValidationError as exc:
+            osservabilita.log().warning(
+                "statistiche.vista_non_valida", errori=[e["type"] for e in exc.errors()]
+            )
+    return buone
+
+
 class ServizioDisposizione:
     def __init__(self, statistiche_: statistiche.ServizioStatistiche) -> None:
         self.statistiche = statistiche_
@@ -144,7 +165,9 @@ class ServizioDisposizione:
         r = (await conn.execute(_LEGGI, p)).one_or_none()
         if r is None:
             return RepDisposizioneUscita(panels=_pannelli([]), views=[], version=0)
-        return RepDisposizioneUscita(panels=_pannelli(r[0]["panels"]), views=r[0]["views"], version=r[1])
+        return RepDisposizioneUscita(
+            panels=_pannelli(r[0]["panels"]), views=_viste(r[0]["views"]), version=r[1]
+        )
 
     async def leggi(self, sessione: Sessione) -> RepDisposizioneUscita:
         s = self.statistiche

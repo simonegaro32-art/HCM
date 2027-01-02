@@ -211,9 +211,16 @@ def misura(valore: float | None, unita: Any = "visite", denominatore: float | No
         (
             misura(30, "minuti", 4, "partial"),
             misura(20, "minuti", 9),
-            False,
+            True,
             (10, 50, None),
         ),  # una media si confronta
+        # il denominatore comprende i giorni futuri: «30 su 100» non e un calo
+        (
+            misura(30, "percento", 100),
+            misura(95, "percento", 100),
+            False,
+            (None, None, "period_not_finished"),
+        ),
     ],
 )
 def test_le_differenze_solo_dove_hanno_senso(questo: Any, altro: Any, finiti: bool, atteso: Any) -> None:
@@ -248,7 +255,8 @@ def test_differenze_fra_due_mesi_e_con_un_periodo_non_finito(amb: Amb, m: Simple
     (p,) = esito(amb, m, **questi, comparison=settembre)["parts"]
     perche = {(x["metric_key"], x["measure"]): x["reason"] for x in p["differences"]}
     assert p["period_state"] == "concluso" and perche["KPI-VIS-04", "count"] == "period_not_finished"
-    assert perche["KPI-VIS-13", "mean"] is None
+    assert perche["KPI-VIS-10", "rate"] == perche["KPI-VIS-13", "mean"] == "period_not_finished"
+    assert set(perche.values()) == {"period_not_finished", "missing_value"}
 
 
 @pytest.mark.db
@@ -264,6 +272,25 @@ def test_i_filtri_valgono_anche_per_le_parti(amb: Amb, m: SimpleNamespace) -> No
 
 
 # --- registro e limiti ---
+
+
+@pytest.mark.db
+def test_di_un_periodo_futuro_si_sa_solo_cio_che_e_previsto(amb: Amb, m: SimpleNamespace) -> None:
+    oggi = adesso(amb, m)
+    semina(amb.owner, m, [Fatto(oggi + timedelta(days=3), [T("confermata")])])
+    periodo = {
+        "period_start": (oggi + timedelta(days=1)).isoformat(),
+        "period_end": (oggi + timedelta(days=8)).isoformat(),
+    }
+    r = esito(amb, m, **periodo)
+    assert r["period_state"] == "futuro"
+    misure = {(x["metric_key"], x["measure"]) for x in r["results"]}
+    previste = {(d.metric_key, x) for d in indicatori.definizioni() for x in d.forward_measures}
+    assert previste <= misure  # nessun nome sbagliato nell'elenco
+    # cio che ha un valore diverso da zero prima di avvenire e dichiarato previsto (la semina registra la richiesta in quel giorno: qui si toglie)
+    piene = {(x["metric_key"], x["measure"]) for x in r["results"] if x["value"]} - {("KPI-VIS-01", "count")}
+    assert piene and piene <= previste
+    assert ("KPI-VIS-02", "count") in previste and ("KPI-ECO-10", "total") not in previste
 
 
 @pytest.mark.db

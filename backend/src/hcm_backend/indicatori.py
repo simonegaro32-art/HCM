@@ -85,6 +85,8 @@ class RepDefinizione(BaseModel):
     filters: list[Filtro]
     # falso per gli elenchi e per cio che il programma non puo dare in nessun periodo: niente confronti e niente andamento
     comparable: bool
+    # le misure che hanno un senso anche prima che i fatti avvengano: in un periodo futuro le altre sono zero solo perche e presto
+    forward_measures: list[Misura]
 
 
 class RepQualita(BaseModel):
@@ -252,6 +254,19 @@ SENZA_VALORE = frozenset(
     f"KPI-{k}" for k in ("RIS-06", "RIS-09", "RIS-10", "RIS-12", "LOG-07", "LOG-08", "LOG-09")
 )
 CONFRONTABILI = frozenset(REGISTRO) - SENZA_VALORE
+# cio che si sa gia di un periodo futuro: la domanda, il piano confermato e il suo costo; mai esiti, ricavi e margini
+PREVISTE: dict[str, frozenset[Misura]] = {
+    "KPI-VIS-02": frozenset({"count"}), "KPI-VIS-03": frozenset({"count"}), "KPI-VIS-08": frozenset({"count"}),
+    "KPI-VIS-11": frozenset({"rate"}), "KPI-VIS-20": frozenset({"count"}), "KPI-RIS-01": frozenset({"count"}),
+    "KPI-RIS-02": frozenset({"total"}), "KPI-RIS-03": frozenset({"planned"}), "KPI-RIS-04": frozenset({"planned"}),
+    "KPI-RIS-05": frozenset({"planned_rate"}), "KPI-RIS-07": frozenset({"planned"}), "KPI-RIS-11": frozenset({"count", "planned"}),
+    "KPI-RIS-13": frozenset({"people", "vehicles"}),
+    "KPI-LOG-01": frozenset({"planned"}), "KPI-LOG-02": frozenset({"planned", "buffer"}), "KPI-LOG-03": frozenset({"planned"}),
+    "KPI-LOG-04": frozenset({"planned"}), "KPI-LOG-05": frozenset({"planned"}), "KPI-LOG-06": frozenset({"planned_rate"}),
+    "KPI-ECO-01": frozenset({"total"}), "KPI-ECO-02": frozenset({"total"}), "KPI-ECO-03": frozenset({"total", "buffer"}),
+    "KPI-ECO-04": frozenset({"total"}), "KPI-ECO-05": frozenset({"total"}), "KPI-ECO-06": frozenset({"total"}),
+    "KPI-ECO-07": frozenset({"total"}), "KPI-ECO-13": frozenset({"open", "unattributed"}),
+}  # fmt: skip
 
 
 def definizioni() -> list[RepDefinizione]:
@@ -259,6 +274,7 @@ def definizioni() -> list[RepDefinizione]:
         RepDefinizione(
             metric_key=chiave, version=VERSIONE, group=v.gruppo, label=v.nome, definition=v.definizione, cohort=v.coorte,
             basis=v.base, filters=list(v.filtri), comparable=chiave in CONFRONTABILI,
+            forward_measures=sorted(PREVISTE.get(chiave, ())),
         )
         for chiave, v in {**REGISTRO, **ELENCHI}.items()
     ]  # fmt: skip
@@ -568,8 +584,10 @@ def prestazioni(righe: Sequence[Mapping[str, Any]]) -> list[RepPrestazione]:
 
 def differenze(questo: Sequence[RepMisura], altro: Sequence[RepMisura], finiti: bool) -> list[RepDifferenza]:
     """Una riga per misura, nell'ordine di `questo`. I due elenchi vengono dalle stesse domande, quindi hanno le stesse misure.
-    Un totale si confronta solo se e intero in tutti e due i periodi e se sono finiti (`finiti`): altrimenti la differenza direbbe quanto
-    manca, non quanto e cambiato (STAT-014). Medie e percentuali si confrontano anche parziali: la qualita resta accanto al numero."""
+    Con un periodo non finito non si confronta niente, nemmeno le percentuali: fra le prestazioni richieste ci sono gia quelle dei giorni
+    che devono venire, e sembrerebbe un calo (STAT-006). Un totale si confronta solo se e intero in tutti e due i periodi: altrimenti la
+    differenza direbbe quanto manca, non quanto e cambiato (STAT-014). Medie e percentuali si confrontano anche parziali: la qualita resta
+    accanto al numero."""
     prima = {(m.metric_key, m.measure): m for m in altro}
     esito = []
     for m in questo:
@@ -578,7 +596,7 @@ def differenze(questo: Sequence[RepMisura], altro: Sequence[RepMisura], finiti: 
         perche: Literal["missing_value", "partial_total", "period_not_finished"] | None = None
         if m.value is None or p.value is None:
             perche = "missing_value"
-        elif totale and not finiti:
+        elif not finiti:
             perche = "period_not_finished"
         elif totale and "partial" in (m.quality.status, p.quality.status):
             perche = "partial_total"

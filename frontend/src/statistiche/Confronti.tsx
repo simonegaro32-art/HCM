@@ -112,7 +112,7 @@ export function Andamento({ esito, definizioni, passo }: { esito: EsitoStatistic
         <Linea key={chiave(r.m)} titolo={nomeRiga(r.m, r.d)} scrivi={(v) => valoreAsse(v, r.m)} punti={pezzi.map(({ x, nomi, misure }) => {
           const m = misure.get(chiave(r.m));
           // di un pezzo che deve ancora cominciare si disegna solo ciò che è già previsto: uno zero sembrerebbe un calo
-          const valoreP = x.period_state === "futuro" && r.d.basis === "actual" ? null : (m?.value ?? null);
+          const valoreP = x.period_state === "futuro" && !r.d.forward_measures.includes(r.m.measure) ? null : (m?.value ?? null);
           return { ...nomi, valore: valoreP, testo: m ? valore(m) : "Non calcolabile", aperto: x.period_state !== "concluso" || m?.quality.status === "partial" };
         })} />
       ))}

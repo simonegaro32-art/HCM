@@ -157,7 +157,7 @@ export const NASCOSTO = "Non mostrato";
 export const ESITI: Record<NonNullable<EsitoStatistiche["reasons"]>[number]["outcome"], string> = { annullata: "Annullata", interrotta: "Interrotta", non_eseguita: "Non eseguita" };
 export const STATO_PERIODO: Record<EsitoStatistiche["period_state"], string | undefined> = {
   concluso: undefined,
-  in_corso: "Attenzione: il periodo non è ancora finito, quindi i numeri cambieranno. Non confrontarlo con un periodo intero.",
+  in_corso: "Attenzione: il periodo non è ancora finito, quindi i numeri cambieranno.",
   futuro: "Attenzione: il periodo non è ancora cominciato. Si vedono solo le visite e le prestazioni già previste.",
 };
 

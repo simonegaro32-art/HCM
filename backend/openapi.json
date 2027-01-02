@@ -14733,6 +14733,32 @@
             "title": "Filters",
             "type": "array"
           },
+          "forward_measures": {
+            "items": {
+              "enum": [
+                "count",
+                "satisfied",
+                "rate",
+                "mean",
+                "total",
+                "planned",
+                "actual",
+                "buffer",
+                "planned_rate",
+                "actual_rate",
+                "difference",
+                "people",
+                "vehicles",
+                "completed",
+                "unproductive",
+                "open",
+                "unattributed"
+              ],
+              "type": "string"
+            },
+            "title": "Forward Measures",
+            "type": "array"
+          },
           "group": {
             "enum": [
               "domanda",
@@ -14773,7 +14799,8 @@
           "cohort",
           "basis",
           "filters",
-          "comparable"
+          "comparable",
+          "forward_measures"
         ],
         "title": "RepDefinizione",
         "type": "object"

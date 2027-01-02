@@ -9,6 +9,7 @@ export const SEDI_STAT = [{ id: "aaaaaaaa-0000-4000-8000-000000000001", name: "S
 const voce = (metric_key: string, group: S["RepDefinizione"]["group"], label: string): S["RepDefinizione"] => ({
   metric_key, group, label, version: "1.0.0", definition: `Definizione di ${label}.`, cohort: "appuntamento", basis: "actual", filters: group === "operatori" || group === "mezzi" || group === "viaggi" || group === "costi" ? [] : ["service_id", "priority", "kind"],
   comparable: !["KPI-ECO-09", "KPI-RIS-06", "KPI-RIS-08", "KPI-RIS-09"].includes(metric_key),
+  forward_measures: metric_key === "KPI-RIS-07" ? ["planned"] : metric_key === "KPI-ECO-07" ? ["total"] : [],
 });
 export const REGISTRO_STAT: S["RepRegistro"] = {
   version: "1.0.0", max_days: 366, max_parts: 31, sites: SEDI_STAT,

@@ -159,6 +159,18 @@ def test_un_gruppo_nuovo_va_in_fondo_e_uno_tolto_sparisce(amb: Amb, m: SimpleNam
     assert [x["panel"] for x in p[1:]] == [x for x in PANNELLI if x != "motivi"]
 
 
+def test_una_vista_non_piu_ammessa_si_lascia_fuori(amb: Amb, m: SimpleNamespace) -> None:
+    salva(amb, m.az, m.h, 0, views=[{**VISTA, "label": "Mia"}, {**VISTA, "label": "Vecchia"}])
+    with come(amb.owner, m.az.id) as c:
+        c.execute("UPDATE dashboard_preference SET layout_spec = jsonb_set(jsonb_set(layout_spec, '{views,1,show}', '\"andamento\"'), '{views,1,metric}', '\"KPI-TOLTO\"')")  # fmt: skip
+        c.commit()
+    letta = leggi(amb, m.az, m.h)
+    assert letta.status_code == 200 and [v["label"] for v in letta.json()["views"]] == ["Mia"]
+    assert (
+        salva(amb, m.az, m.h, letta.json()["version"], views=[{**VISTA, "label": "Mia"}]).status_code == 200
+    )
+
+
 def test_si_cancella_con_l_account(amb: Amb, m: SimpleNamespace, app_dsn: str) -> None:
     from hcm_backend.hub_personale import CANCELLA_ACCOUNT
 

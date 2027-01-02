@@ -19,8 +19,8 @@ Questo file è l'**indice** di M10: evidenze, revisioni e residui stanno in `pac
 | Ondata | W | Stato implementazione | Stato verifica |
 |---|---|---|---|
 | 1 | W-REP-002 Indicatori sulle visite (record dell'ondata: [W-REP-002.md](pacchetti/W-REP-002.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata |
-| 1 | W-REP-001 Statistiche della Direzione | IMPLEMENTED; personalizzazione aggiunta nell'ondata 4 | come sopra |
-| 1 | W-REP-006 Più sedi | IMPLEMENTED; confronti aggiunti nell'ondata 4 | come sopra |
+| 1 | W-REP-001 Statistiche della Direzione | IMPLEMENTED salvo l'esportazione (ondata 5); personalizzazione aggiunta nell'ondata 4 | come sopra |
+| 1 | W-REP-006 Più sedi | IMPLEMENTED salvo esportazione e approfondimento (ondata 5); confronti aggiunti nell'ondata 4 | come sopra |
 | 1 | W-REP-008 Nessun obiettivo di prestazione | IMPLEMENTED | come sopra |
 | 1 | W-REP-009 Calcolo su richiesta | IMPLEMENTED per richiesta e limiti; lavori P4 e cache nell'ondata 5 | come sopra, CA parziale |
 | 2 | W-REP-004 Uso di operatori e mezzi (record dell'ondata: [W-REP-004.md](pacchetti/W-REP-004.md)) | IMPLEMENTED; andamento nel tempo aggiunto nell'ondata 4 | PASS solo con `ci-ok` verde della PR dell'ondata |
