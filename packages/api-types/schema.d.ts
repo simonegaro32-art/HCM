@@ -1867,6 +1867,30 @@ export interface paths {
         patch: operations["qualifiche_modifica"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/reporting/dashboard-preference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Statistiche Disposizione
+         * @description Gruppi da vedere, ordine e viste salvate di chi chiede; ETag = versione (0 = mai salvata).
+         */
+        get: operations["statistiche_disposizione"];
+        /**
+         * Statistiche Disposizione Salva
+         * @description Sostituisce la propria disposizione e le proprie viste (`If-Match` = versione, 0 all'inizio).
+         */
+        put: operations["statistiche_disposizione_salva"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/reporting/metrics": {
         parameters: {
             query?: never;
@@ -1900,6 +1924,8 @@ export interface paths {
          * Statistiche Interroga
          * @description Calcola gli indicatori adesso, per un periodo e una o piu sedi del proprio mandato, senza salvarli.
          *     Un dato che non si puo calcolare ha `value` nullo e il motivo in `quality`, mai zero.
+         *     Con `comparison` si aggiungono le `parts`: un altro periodo, le sedi una per una
+         *     o l'andamento nel tempo.
          */
         post: operations["statistiche_interroga"];
         delete?: never;
@@ -10669,6 +10695,54 @@ export interface components {
             temp_expires_at: string;
         };
         /**
+         * RepAndamento
+         * @description Il periodo diviso per giorni, settimane (dal lunedi) o mesi di calendario; il primo e l'ultimo pezzo possono essere piu corti.
+         */
+        RepAndamento: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "andamento";
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "giorno" | "settimana" | "mese";
+        };
+        /**
+         * RepConfrontoPeriodo
+         * @description Le stesse sedi e gli stessi filtri in un altro periodo; `period_end` escluso.
+         */
+        RepConfrontoPeriodo: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "periodo";
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+        };
+        /**
+         * RepConfrontoSedi
+         * @description Le sedi scelte, una per una.
+         */
+        RepConfrontoSedi: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "sedi";
+        };
+        /**
          * RepDefinizione
          * @description Una voce del registro: che cosa si misura e come, uguale per schermo ed esportazioni.
          */
@@ -10683,10 +10757,14 @@ export interface components {
              * @enum {string}
              */
             cohort: "ingresso" | "domanda" | "appuntamento" | "periodo";
+            /** Comparable */
+            comparable: boolean;
             /** Definition */
             definition: string;
             /** Filters */
             filters: ("service_id" | "priority" | "kind")[];
+            /** Forward Measures */
+            forward_measures: ("count" | "satisfied" | "rate" | "mean" | "total" | "planned" | "actual" | "buffer" | "planned_rate" | "actual_rate" | "difference" | "people" | "vehicles" | "completed" | "unproductive" | "open" | "unattributed")[];
             /**
              * Group
              * @enum {string}
@@ -10700,10 +10778,51 @@ export interface components {
             version: string;
         };
         /**
+         * RepDifferenza
+         * @description Il periodo scelto meno l'altro, nella stessa unita; per le percentuali sono punti percentuali. `relative`: quanto vale sull'altro
+         *     periodo, in percento. Nulli = non si confrontano, e `reason` dice perche. Nessun giudizio: non dice se e meglio o peggio.
+         */
+        RepDifferenza: {
+            /** Absolute */
+            absolute: number | null;
+            /**
+             * Measure
+             * @enum {string}
+             */
+            measure: "count" | "satisfied" | "rate" | "mean" | "total" | "planned" | "actual" | "buffer" | "planned_rate" | "actual_rate" | "difference" | "people" | "vehicles" | "completed" | "unproductive" | "open" | "unattributed";
+            /** Metric Key */
+            metric_key: string;
+            /** Reason */
+            reason: ("missing_value" | "partial_total" | "period_not_finished") | null;
+            /** Relative */
+            relative: number | null;
+        };
+        /**
+         * RepDisposizione
+         * @description Tutti i pannelli, ciascuno una volta, nell'ordine scelto, e le viste. Il salvataggio sostituisce tutto.
+         */
+        RepDisposizione: {
+            /** Panels */
+            panels: components["schemas"]["RepPannello"][];
+            /** Views */
+            views: components["schemas"]["RepVista"][];
+        };
+        /** RepDisposizioneUscita */
+        RepDisposizioneUscita: {
+            /** Panels */
+            panels: components["schemas"]["RepPannello"][];
+            /** Version */
+            version: number;
+            /** Views */
+            views: components["schemas"]["RepVista"][];
+        };
+        /**
          * RepDomanda
          * @description `period_end` escluso. Senza `site_ids` valgono tutte le sedi del mandato; senza `metrics` tutti gli indicatori.
          */
         RepDomanda: {
+            /** Comparison */
+            comparison?: (components["schemas"]["RepConfrontoPeriodo"] | components["schemas"]["RepConfrontoSedi"] | components["schemas"]["RepAndamento"]) | null;
             /** @default {} */
             filters: components["schemas"]["RepFiltri"];
             /** Metrics */
@@ -10733,6 +10852,8 @@ export interface components {
             metric_version: string;
             /** Missing Rates */
             missing_rates: components["schemas"]["RepTariffaMancante"][] | null;
+            /** Parts */
+            parts: components["schemas"]["RepParte"][] | null;
             /**
              * Period End
              * Format: date
@@ -10809,6 +10930,45 @@ export interface components {
             reason_code: string;
             /** Share */
             share: number;
+        };
+        /** RepPannello */
+        RepPannello: {
+            /** Panel */
+            panel: ("domanda" | "esiti" | "puntualita" | "durata" | "attesa" | "urgenze" | "continuita" | "operatori" | "mezzi" | "viaggi" | "costi" | "margini") | "motivi";
+            /**
+             * Visible
+             * @default true
+             */
+            visible: boolean;
+        };
+        /**
+         * RepParte
+         * @description Una parte di un confronto: l'altro periodo, una sede o un pezzo dell'andamento. Stesse misure di `RepEsito.results`, senza gli elenchi
+         *     e senza cio che non ha mai un valore. `differences`: solo per un altro periodo.
+         */
+        RepParte: {
+            /** Differences */
+            differences: components["schemas"]["RepDifferenza"][] | null;
+            /** Missing Rates */
+            missing_rates: components["schemas"]["RepTariffaMancante"][] | null;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Period State
+             * @enum {string}
+             */
+            period_state: "concluso" | "in_corso" | "futuro";
+            /** Results */
+            results: components["schemas"]["RepMisura"][];
+            site: components["schemas"]["RepSede"] | null;
         };
         /**
          * RepPrestazione
@@ -10889,6 +11049,8 @@ export interface components {
             items: components["schemas"]["RepDefinizione"][];
             /** Max Days */
             max_days: number;
+            /** Max Parts */
+            max_parts: number;
             /** Sites */
             sites: components["schemas"]["RepSede"][];
             /** Version */
@@ -10917,6 +11079,47 @@ export interface components {
             kind: "orario_qualifica" | "orario_operatore" | "chilometro" | "ricavo_prestazione";
             /** Name */
             name: string | null;
+        };
+        /**
+         * RepVista
+         * @description Le scelte della pagina con un nome. Le date, con la fine esclusa, ci sono solo se il periodo e `date`.
+         */
+        RepVista: {
+            /** Compare */
+            compare?: ("precedente" | "anno_prima" | "date") | null;
+            /** Compare End */
+            compare_end?: string | null;
+            /** Compare Start */
+            compare_start?: string | null;
+            /** @default {} */
+            filters: components["schemas"]["RepFiltri"];
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
+            /** Label */
+            label: string;
+            /** Metric */
+            metric?: string | null;
+            /**
+             * Period
+             * @enum {string}
+             */
+            period: "mese_scorso" | "questo_mese" | "ultimi_7" | "date";
+            /** Period End */
+            period_end?: string | null;
+            /** Period Start */
+            period_start?: string | null;
+            /**
+             * Show
+             * @enum {string}
+             */
+            show: "numeri" | "periodo" | "sedi" | "andamento";
+            /** Site Ids */
+            site_ids?: string[] | null;
+            /** Step */
+            step?: ("giorno" | "settimana" | "mese") | null;
         };
         /** RetAnteprima */
         RetAnteprima: {
@@ -21963,6 +22166,180 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VoceCatalogo"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    statistiche_disposizione: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepDisposizioneUscita"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    statistiche_disposizione_salva: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepDisposizione"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepDisposizioneUscita"];
                 };
             };
             /** @description Non autenticato */

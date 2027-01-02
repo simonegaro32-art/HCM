@@ -105,6 +105,7 @@ from hcm_backend import (
     sicurezza,
     sincronizzazione,
     statistiche,
+    statistiche_cruscotto,
     storico,
     tariffe,
     titolo_offline,
@@ -295,6 +296,8 @@ AZIONI_AUDIT = {
     "visite_storia": storico.A_CONSULTAZIONE,
     "statistiche_indicatori": statistiche.A_CONSULTA,
     "statistiche_interroga": statistiche.A_CONSULTA,
+    "statistiche_disposizione": statistiche_cruscotto.A_DISPOSIZIONE,
+    "statistiche_disposizione_salva": statistiche_cruscotto.A_DISPOSIZIONE,
     "tariffe_elenco": tariffe.A_ELENCO,
     "tariffe_imposta": tariffe.A_IMPOSTA,
     "hub_quadro": cruscotto.A_QUADRO,
@@ -5367,8 +5370,46 @@ def create_app(
         dati: statistiche.RepDomanda, sessione: realtime.Sessione = identita_tenant
     ) -> statistiche.RepEsito:
         """Calcola gli indicatori adesso, per un periodo e una o piu sedi del proprio mandato, senza salvarli.
-        Un dato che non si puo calcolare ha `value` nullo e il motivo in `quality`, mai zero."""
+        Un dato che non si puo calcolare ha `value` nullo e il motivo in `quality`, mai zero.
+        Con `comparison` si aggiungono le `parts`: un altro periodo, le sedi una per una
+        o l'andamento nel tempo."""
         return await statistiche_o_503().interroga(sessione, dati)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/reporting/dashboard-preference",
+        response_model=statistiche_cruscotto.RepDisposizioneUscita,
+        tags=["statistiche"],
+        operation_id="statistiche_disposizione",
+        responses=ERRORI_LETTURA,
+    )
+    async def statistiche_disposizione(
+        response: Response, sessione: realtime.Sessione = identita_tenant
+    ) -> statistiche_cruscotto.RepDisposizioneUscita:
+        """Gruppi da vedere, ordine e viste salvate di chi chiede; ETag = versione (0 = mai salvata)."""
+        d = await statistiche_cruscotto.ServizioDisposizione(statistiche_o_503()).leggi(sessione)
+        con_etag_numero(response, d.version)
+        return d
+
+    @app.put(
+        "/api/v1/tenants/{tenant_id}/reporting/dashboard-preference",
+        response_model=statistiche_cruscotto.RepDisposizioneUscita,
+        tags=["statistiche"],
+        operation_id="statistiche_disposizione_salva",
+        dependencies=[Depends(solo_direzione_statistiche)],
+        responses=ERRORI_ACCOUNT,
+    )
+    async def statistiche_disposizione_salva(
+        dati: statistiche_cruscotto.RepDisposizione,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> statistiche_cruscotto.RepDisposizioneUscita:
+        """Sostituisce la propria disposizione e le proprie viste (`If-Match` = versione, 0 all'inizio)."""
+        versione = account.versione_da_if_match(if_match)
+        servizio = statistiche_cruscotto.ServizioDisposizione(statistiche_o_503())
+        d = await servizio.salva(sessione, versione, dati)
+        con_etag_numero(response, d.version)
+        return d
 
     # --- Tariffe per costi e ricavi stimati (W-REP-005; HCM-08 API-015; PER-058, mai delegabile) ---
 

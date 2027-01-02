@@ -14621,6 +14621,76 @@
         "title": "ReimpostazionePassword",
         "type": "object"
       },
+      "RepAndamento": {
+        "additionalProperties": false,
+        "description": "Il periodo diviso per giorni, settimane (dal lunedi) o mesi di calendario; il primo e l'ultimo pezzo possono essere piu corti.",
+        "properties": {
+          "kind": {
+            "const": "andamento",
+            "title": "Kind",
+            "type": "string"
+          },
+          "step": {
+            "enum": [
+              "giorno",
+              "settimana",
+              "mese"
+            ],
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "step"
+        ],
+        "title": "RepAndamento",
+        "type": "object"
+      },
+      "RepConfrontoPeriodo": {
+        "additionalProperties": false,
+        "description": "Le stesse sedi e gli stessi filtri in un altro periodo; `period_end` escluso.",
+        "properties": {
+          "kind": {
+            "const": "periodo",
+            "title": "Kind",
+            "type": "string"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "period_start",
+          "period_end"
+        ],
+        "title": "RepConfrontoPeriodo",
+        "type": "object"
+      },
+      "RepConfrontoSedi": {
+        "additionalProperties": false,
+        "description": "Le sedi scelte, una per una.",
+        "properties": {
+          "kind": {
+            "const": "sedi",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "RepConfrontoSedi",
+        "type": "object"
+      },
       "RepDefinizione": {
         "description": "Una voce del registro: che cosa si misura e come, uguale per schermo ed esportazioni.",
         "properties": {
@@ -14643,6 +14713,10 @@
             "title": "Cohort",
             "type": "string"
           },
+          "comparable": {
+            "title": "Comparable",
+            "type": "boolean"
+          },
           "definition": {
             "title": "Definition",
             "type": "string"
@@ -14657,6 +14731,32 @@
               "type": "string"
             },
             "title": "Filters",
+            "type": "array"
+          },
+          "forward_measures": {
+            "items": {
+              "enum": [
+                "count",
+                "satisfied",
+                "rate",
+                "mean",
+                "total",
+                "planned",
+                "actual",
+                "buffer",
+                "planned_rate",
+                "actual_rate",
+                "difference",
+                "people",
+                "vehicles",
+                "completed",
+                "unproductive",
+                "open",
+                "unattributed"
+              ],
+              "type": "string"
+            },
+            "title": "Forward Measures",
             "type": "array"
           },
           "group": {
@@ -14698,15 +14798,185 @@
           "definition",
           "cohort",
           "basis",
-          "filters"
+          "filters",
+          "comparable",
+          "forward_measures"
         ],
         "title": "RepDefinizione",
+        "type": "object"
+      },
+      "RepDifferenza": {
+        "description": "Il periodo scelto meno l'altro, nella stessa unita; per le percentuali sono punti percentuali. `relative`: quanto vale sull'altro\nperiodo, in percento. Nulli = non si confrontano, e `reason` dice perche. Nessun giudizio: non dice se e meglio o peggio.",
+        "properties": {
+          "absolute": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Absolute"
+          },
+          "measure": {
+            "enum": [
+              "count",
+              "satisfied",
+              "rate",
+              "mean",
+              "total",
+              "planned",
+              "actual",
+              "buffer",
+              "planned_rate",
+              "actual_rate",
+              "difference",
+              "people",
+              "vehicles",
+              "completed",
+              "unproductive",
+              "open",
+              "unattributed"
+            ],
+            "title": "Measure",
+            "type": "string"
+          },
+          "metric_key": {
+            "title": "Metric Key",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "missing_value",
+                  "partial_total",
+                  "period_not_finished"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "relative": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relative"
+          }
+        },
+        "required": [
+          "metric_key",
+          "measure",
+          "absolute",
+          "relative",
+          "reason"
+        ],
+        "title": "RepDifferenza",
+        "type": "object"
+      },
+      "RepDisposizione": {
+        "additionalProperties": false,
+        "description": "Tutti i pannelli, ciascuno una volta, nell'ordine scelto, e le viste. Il salvataggio sostituisce tutto.",
+        "properties": {
+          "panels": {
+            "items": {
+              "$ref": "#/components/schemas/RepPannello"
+            },
+            "maxItems": 13,
+            "title": "Panels",
+            "type": "array"
+          },
+          "views": {
+            "items": {
+              "$ref": "#/components/schemas/RepVista"
+            },
+            "maxItems": 10,
+            "title": "Views",
+            "type": "array"
+          }
+        },
+        "required": [
+          "panels",
+          "views"
+        ],
+        "title": "RepDisposizione",
+        "type": "object"
+      },
+      "RepDisposizioneUscita": {
+        "additionalProperties": false,
+        "properties": {
+          "panels": {
+            "items": {
+              "$ref": "#/components/schemas/RepPannello"
+            },
+            "maxItems": 13,
+            "title": "Panels",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "views": {
+            "items": {
+              "$ref": "#/components/schemas/RepVista"
+            },
+            "maxItems": 10,
+            "title": "Views",
+            "type": "array"
+          }
+        },
+        "required": [
+          "panels",
+          "views",
+          "version"
+        ],
+        "title": "RepDisposizioneUscita",
         "type": "object"
       },
       "RepDomanda": {
         "additionalProperties": false,
         "description": "`period_end` escluso. Senza `site_ids` valgono tutte le sedi del mandato; senza `metrics` tutti gli indicatori.",
         "properties": {
+          "comparison": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "andamento": "#/components/schemas/RepAndamento",
+                    "periodo": "#/components/schemas/RepConfrontoPeriodo",
+                    "sedi": "#/components/schemas/RepConfrontoSedi"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RepConfrontoPeriodo"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RepConfrontoSedi"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RepAndamento"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison"
+          },
           "filters": {
             "$ref": "#/components/schemas/RepFiltri",
             "default": {}
@@ -14789,6 +15059,20 @@
               }
             ],
             "title": "Missing Rates"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RepParte"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts"
           },
           "period_end": {
             "format": "date",
@@ -14878,7 +15162,8 @@
           "reasons",
           "qualifications",
           "services",
-          "missing_rates"
+          "missing_rates",
+          "parts"
         ],
         "title": "RepEsito",
         "type": "object"
@@ -15063,6 +15348,127 @@
           "share"
         ],
         "title": "RepMotivo",
+        "type": "object"
+      },
+      "RepPannello": {
+        "additionalProperties": false,
+        "properties": {
+          "panel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "domanda",
+                  "esiti",
+                  "puntualita",
+                  "durata",
+                  "attesa",
+                  "urgenze",
+                  "continuita",
+                  "operatori",
+                  "mezzi",
+                  "viaggi",
+                  "costi",
+                  "margini"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "motivi",
+                "type": "string"
+              }
+            ],
+            "title": "Panel"
+          },
+          "visible": {
+            "default": true,
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "panel"
+        ],
+        "title": "RepPannello",
+        "type": "object"
+      },
+      "RepParte": {
+        "description": "Una parte di un confronto: l'altro periodo, una sede o un pezzo dell'andamento. Stesse misure di `RepEsito.results`, senza gli elenchi\ne senza cio che non ha mai un valore. `differences`: solo per un altro periodo.",
+        "properties": {
+          "differences": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RepDifferenza"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Differences"
+          },
+          "missing_rates": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RepTariffaMancante"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Rates"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "period_state": {
+            "enum": [
+              "concluso",
+              "in_corso",
+              "futuro"
+            ],
+            "title": "Period State",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/RepMisura"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepSede"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "period_start",
+          "period_end",
+          "period_state",
+          "site",
+          "results",
+          "differences",
+          "missing_rates"
+        ],
+        "title": "RepParte",
         "type": "object"
       },
       "RepPrestazione": {
@@ -15341,6 +15747,10 @@
             "title": "Max Days",
             "type": "integer"
           },
+          "max_parts": {
+            "title": "Max Parts",
+            "type": "integer"
+          },
           "sites": {
             "items": {
               "$ref": "#/components/schemas/RepSede"
@@ -15356,6 +15766,7 @@
         "required": [
           "version",
           "max_days",
+          "max_parts",
           "sites",
           "items"
         ],
@@ -15411,6 +15822,162 @@
           "name"
         ],
         "title": "RepTariffaMancante",
+        "type": "object"
+      },
+      "RepVista": {
+        "additionalProperties": false,
+        "description": "Le scelte della pagina con un nome. Le date, con la fine esclusa, ci sono solo se il periodo e `date`.",
+        "properties": {
+          "compare": {
+            "anyOf": [
+              {
+                "enum": [
+                  "precedente",
+                  "anno_prima",
+                  "date"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compare"
+          },
+          "compare_end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compare End"
+          },
+          "compare_start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compare Start"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/RepFiltri",
+            "default": {}
+          },
+          "is_default": {
+            "default": false,
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "label": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "period": {
+            "enum": [
+              "mese_scorso",
+              "questo_mese",
+              "ultimi_7",
+              "date"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "period_end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period End"
+          },
+          "period_start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Start"
+          },
+          "show": {
+            "enum": [
+              "numeri",
+              "periodo",
+              "sedi",
+              "andamento"
+            ],
+            "title": "Show",
+            "type": "string"
+          },
+          "site_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site Ids"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "enum": [
+                  "giorno",
+                  "settimana",
+                  "mese"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          }
+        },
+        "required": [
+          "label",
+          "period",
+          "show"
+        ],
+        "title": "RepVista",
         "type": "object"
       },
       "RetAnteprima": {
@@ -35594,6 +36161,276 @@
         ]
       }
     },
+    "/api/v1/tenants/{tenant_id}/reporting/dashboard-preference": {
+      "get": {
+        "description": "Gruppi da vedere, ordine e viste salvate di chi chiede; ETag = versione (0 = mai salvata).",
+        "operationId": "statistiche_disposizione",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepDisposizioneUscita"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Statistiche Disposizione",
+        "tags": [
+          "statistiche"
+        ]
+      },
+      "put": {
+        "description": "Sostituisce la propria disposizione e le proprie viste (`If-Match` = versione, 0 all'inizio).",
+        "operationId": "statistiche_disposizione_salva",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepDisposizione"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepDisposizioneUscita"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Statistiche Disposizione Salva",
+        "tags": [
+          "statistiche"
+        ]
+      }
+    },
     "/api/v1/tenants/{tenant_id}/reporting/metrics": {
       "get": {
         "description": "Gli indicatori disponibili, come si calcolano, con quali filtri, e le sedi fra cui scegliere.",
@@ -35696,7 +36533,7 @@
     },
     "/api/v1/tenants/{tenant_id}/reporting/queries": {
       "post": {
-        "description": "Calcola gli indicatori adesso, per un periodo e una o piu sedi del proprio mandato, senza salvarli.\nUn dato che non si puo calcolare ha `value` nullo e il motivo in `quality`, mai zero.",
+        "description": "Calcola gli indicatori adesso, per un periodo e una o piu sedi del proprio mandato, senza salvarli.\nUn dato che non si puo calcolare ha `value` nullo e il motivo in `quality`, mai zero.\nCon `comparison` si aggiungono le `parts`: un altro periodo, le sedi una per una\no l'andamento nel tempo.",
         "operationId": "statistiche_interroga",
         "parameters": [
           {

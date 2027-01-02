@@ -168,6 +168,61 @@ test("statistiche: la Direzione calcola sulle due sedi, le sedi una per volta fa
   await expect((await entra(browser, "laura.conti")).getByRole("button", { name: "Statistiche", exact: true })).toHaveCount(0);
 });
 
+test("statistiche: le sedi a confronto e i giorni uno per uno tornano con il totale, la vista salvata si ritrova al nuovo accesso", async ({ browser }) => {
+  const page = await entra(browser, "direzione");
+  await page.getByRole("button", { name: "Statistiche", exact: true }).click();
+  const oggi = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
+  const fra = (giorni: number) => new Date(Date.parse(oggi) + giorni * 86_400_000).toISOString().slice(0, 10);
+  const calcola = async () => {
+    await page.getByRole("button", { name: "Calcola", exact: true }).click();
+    await expect(page.getByText(/ancora quelli di prima/)).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: /^Dal / })).toBeVisible();
+  };
+  const numeri = async (riga: RegExp, tabella: string) =>
+    (await page.getByRole("table", { name: tabella }).getByRole("row", { name: riga }).getByRole("cell").allInnerTexts()).map((t) => Number(t.replace(/\./g, "")));
+  await page.getByLabel("Periodo").selectOption("date");
+  await page.getByLabel("Primo giorno").fill(oggi);
+  await page.getByLabel("Ultimo giorno (compreso)").fill(fra(13));
+
+  await page.getByLabel("Che cosa vedere").selectOption({ label: "Confronto fra le sedi" });
+  await calcola();
+  const [ostia, roma, tutte] = await numeri(/^Visite confermate/, "Come sono andate le visite");
+  expect(tutte).toBeGreaterThan(0);
+  expect(ostia! + roma!).toBe(tutte);
+
+  await page.getByLabel("Che cosa vedere").selectOption({ label: "Andamento nel tempo" });
+  await page.getByLabel("Indicatore da seguire").selectOption({ label: "Come sono andate le visite: Visite confermate" });
+  await page.getByLabel("Un punto").selectOption({ label: "Ogni giorno" });
+  await calcola();
+  await expect(page.getByRole("img", { name: /^Visite confermate/ })).toBeVisible();
+  const giorni = await numeri(/^\d/, "Andamento");
+  expect(giorni).toHaveLength(14);
+  expect(giorni.reduce((a, b) => a + b, 0)).toBe(tutte);
+
+  await page.getByLabel("Che cosa vedere").selectOption({ label: "Confronto con un altro periodo" });
+  await calcola();
+  await expect(page.getByText(/^Confronto con il periodo dal /)).toBeVisible();
+
+  // disposizione e vista restano sul server: si ritrovano entrando da un'altra finestra, e i numeri si chiedono di nuovo
+  await page.getByRole("button", { name: "Disponi la pagina" }).click();
+  await page.getByRole("checkbox", { name: "Puntualità", exact: true }).uncheck();
+  await page.getByRole("button", { name: "Salva disposizione" }).click();
+  await expect(page.getByText(/^Fatto: disposizione salvata/)).toBeVisible();
+  await page.getByRole("button", { name: "Salva questa vista" }).click();
+  await page.getByLabel("Nome della vista").fill("Due settimane");
+  await page.getByLabel("Apri le statistiche con questa vista").check();
+  await page.getByRole("button", { name: "Salva vista", exact: true }).click();
+  await expect(page.getByText(/^Fatto: vista «Due settimane» salvata/)).toBeVisible();
+  const altra = await entra(browser, "direzione");
+  await altra.getByRole("button", { name: "Statistiche", exact: true }).click();
+  await expect(altra.getByLabel("Viste salvate")).toHaveValue("Due settimane");
+  await expect(altra.getByLabel("Che cosa vedere")).toHaveValue("periodo");
+  await expect(altra.getByRole("heading", { name: /^Dal / })).toHaveCount(0);
+  await altra.getByRole("button", { name: "Calcola", exact: true }).click();
+  await expect(altra.getByRole("table", { name: "Come sono andate le visite" })).toBeVisible();
+  await expect(altra.getByRole("table", { name: "Puntualità" })).toHaveCount(0);
+});
+
 test("UA-12: il gestore attiva un'azienda, la sua Direzione entra e non vede i dati delle altre", async ({ browser }) => {
   const gestore = await (await browser.newContext()).newPage();
   await gestore.goto("/#/piattaforma");

@@ -7,12 +7,15 @@ HCM-04 PER-057; HCM-08 API-015 `T/reporting/metrics`, `T/reporting/queries`; HCM
 - Tre istruzioni SQL di lettura: visite, operatori mezzi e viaggi (`statistiche_risorse.py`), costi e ricavi (`statistiche_economia.py`). I numeri dello stesso
   gruppo vedono gli stessi fatti e nessun rapporto unisce due gruppi. Si fa solo quella che serve agli indicatori chiesti. Si legge a richiesta: niente si
   ricalcola in sottofondo, niente si salva, nessuna chiamata a servizi esterni.
+- Confronti (DEC-202, DEC-203): un altro periodo, le sedi una per una, o l'andamento per giorno, settimana o mese. Ogni parte e una lettura
+  a se dai fatti, con gli stessi filtri: niente si ricava sommando o sottraendo le altre parti (STAT-006, STAT-014). Le letture seguono una
+  dopo l'altra: se nel frattempo un fatto cambia, le parti possono differire dal totale di quel fatto.
 - Coorti (STAT-003): richieste per data di ingresso e sede che le ha ricevute; prestazioni per data richiesta; visite per orario
   concordato. Il recupero di una visita non eseguita resta la stessa prestazione (§4).
 - Nessun nome, nessun id di persona o di visita nella risposta; nessuna dimensione per operatore.
 - Priorita: quella che la richiesta aveva alla fine del giorno che conta (ingresso o data richiesta). Cambiarla dopo non riscrive il passato.
 - Freno (STAT-023): una lettura alla volta per azienda e poche per processo, prese prima della connessione; attesa e lettura hanno
-  un tempo massimo, poi un 503 che lo dice.
+  un tempo massimo, anche in tutto per i confronti, poi un 503 che lo dice.
 """
 
 # ruff: noqa: E501 (SQL)
@@ -20,14 +23,15 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime, time
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as AttesaConnessione
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -57,6 +61,10 @@ SEDI_MASSIME = 200
 INSIEME = 2
 TEMPO_MASSIMO_MS = 15_000
 ATTESA_MASSIMA_S = 5.0
+# quanto puo durare una domanda con tutte le sue letture: quanto le tre letture di prima
+TEMPO_TOTALE_MS = 3 * TEMPO_MASSIMO_MS
+# parti di un confronto: sedi, oppure giorni, settimane o mesi
+PARTI_MASSIME = 31
 _ANNULLATA_PER_TEMPO = "57014"
 
 Giorno = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2200, 1, 1))]
@@ -80,6 +88,36 @@ class RepFiltri(BaseModel):
     kind: Literal["singola", "ricorrente"] | None = None
 
 
+class RepConfrontoPeriodo(BaseModel):
+    """Le stesse sedi e gli stessi filtri in un altro periodo; `period_end` escluso."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["periodo"]
+    period_start: Giorno
+    period_end: Giorno
+
+
+class RepConfrontoSedi(BaseModel):
+    """Le sedi scelte, una per una."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["sedi"]
+
+
+Passo = Literal["giorno", "settimana", "mese"]
+
+
+class RepAndamento(BaseModel):
+    """Il periodo diviso per giorni, settimane (dal lunedi) o mesi di calendario; il primo e l'ultimo pezzo possono essere piu corti."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["andamento"]
+    step: Passo
+
+
 class RepDomanda(BaseModel):
     """`period_end` escluso. Senza `site_ids` valgono tutte le sedi del mandato; senza `metrics` tutti gli indicatori."""
 
@@ -90,6 +128,9 @@ class RepDomanda(BaseModel):
     site_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=SEDI_MASSIME)] | None = None
     metrics: Annotated[list[str], Field(min_length=1, max_length=100)] | None = None
     filters: RepFiltri = RepFiltri()
+    comparison: (
+        Annotated[RepConfrontoPeriodo | RepConfrontoSedi | RepAndamento, Field(discriminator="kind")] | None
+    ) = None
 
 
 class RepMotivo(BaseModel):
@@ -106,11 +147,27 @@ class RepSede(BaseModel):
     name: str
 
 
+# «in_corso» e «futuro»: i numeri cambieranno ancora, non vanno letti come un periodo finito
+StatoPeriodo = Literal["concluso", "in_corso", "futuro"]
+
+
+class RepParte(BaseModel):
+    """Una parte di un confronto: l'altro periodo, una sede o un pezzo dell'andamento. Stesse misure di `RepEsito.results`, senza gli elenchi
+    e senza cio che non ha mai un valore. `differences`: solo per un altro periodo."""
+
+    period_start: date
+    period_end: date
+    period_state: StatoPeriodo
+    site: RepSede | None
+    results: list[indicatori.RepMisura]
+    differences: list[indicatori.RepDifferenza] | None
+    missing_rates: list[indicatori.RepTariffaMancante] | None
+
+
 class RepEsito(BaseModel):
     period_start: date
     period_end: date
-    # «in_corso» e «futuro»: i numeri cambieranno ancora, non vanno letti come un periodo finito
-    period_state: Literal["concluso", "in_corso", "futuro"]
+    period_state: StatoPeriodo
     sites: list[RepSede]
     filters: RepFiltri
     data_as_of: datetime
@@ -123,11 +180,14 @@ class RepEsito(BaseModel):
     services: list[indicatori.RepPrestazione] | None
     # le tariffe che servono a completare costi e ricavi di questa risposta; nullo se non si sono chiesti costi e ricavi
     missing_rates: list[indicatori.RepTariffaMancante] | None
+    # nullo se non si e chiesto un confronto
+    parts: list[RepParte] | None
 
 
 class RepRegistro(BaseModel):
     version: str
     max_days: int
+    max_parts: int
     sites: list[RepSede]
     items: list[indicatori.RepDefinizione]
 
@@ -254,8 +314,102 @@ def confini(giorno: date, fuso: str) -> datetime:
     return datetime.combine(giorno, time.min, ZoneInfo(fuso)).astimezone(UTC)
 
 
+def _controlla(da: date, a: date, campo: str) -> None:
+    if not da < a:
+        raise account.RichiestaNonValida("periodo_non_valido", campo=campo)
+    if (a - da).days > GIORNI_MASSIMI:
+        raise account.RichiestaNonValida("periodo_troppo_ampio", campo=campo)
+
+
+def pezzi(da: date, a: date, passo: Passo) -> list[tuple[date, date]]:
+    """[da, a) diviso per giorni, settimane dal lunedi o mesi: pezzi attaccati, senza buchi, tagliati ai bordi."""
+    esito = []
+    while da < a:
+        if passo == "giorno":
+            dopo = da + timedelta(days=1)
+        elif passo == "settimana":
+            dopo = da + timedelta(days=7 - da.weekday())
+        else:
+            dopo = (da.replace(day=1) + timedelta(days=32)).replace(day=1)
+        esito.append((da, min(dopo, a)))
+        da = dopo
+    return esito
+
+
+Sede = Sequence[Any]  # id, nome, fuso
+
+
+@dataclass
+class _Letto:
+    """Il risultato per un periodo e un insieme di sedi."""
+
+    stato: StatoPeriodo
+    misure: list[indicatori.RepMisura]
+    motivi: list[RepMotivo] | None = None
+    qualifiche: list[indicatori.RepQualifica] | None = None
+    prestazioni: list[indicatori.RepPrestazione] | None = None
+    mancanti: list[indicatori.RepTariffaMancante] | None = None
+
+
+class _Lettore:
+    """Le letture di una domanda, una dopo l'altra, con lo stesso istante, gli stessi filtri e un tempo in tutto."""
+
+    def __init__(
+        self, conn: AsyncConnection, tenant: uuid.UUID, filtri: RepFiltri, ora: datetime, lettura_ms: float, totale_ms: float
+    ) -> None:  # fmt: skip
+        self.conn, self.tenant, self.filtri, self.ora, self.lettura_ms = conn, tenant, filtri, ora, lettura_ms
+        self._orologio = asyncio.get_running_loop().time
+        self._fine = self._orologio() + totale_ms / 1000
+
+    async def _conta(self, sql: TextClause, parametri: dict[str, Any]) -> Any:
+        resta = (self._fine - self._orologio()) * 1000
+        if resta < 1:  # zero vorrebbe dire «nessun limite»
+            raise LetturaTroppoLenta(M_LENTA)
+        # solo per questa transazione
+        await self.conn.execute(
+            text(f"SET LOCAL statement_timeout = {max(1, int(min(self.lettura_ms, resta)))}")
+        )
+        return (await self.conn.execute(sql, parametri)).one()._mapping
+
+    async def leggi(self, sedi: Sequence[Sede], da: date, a: date, chieste: frozenset[str]) -> _Letto:
+        f, ora = self.filtri, self.ora
+        inizi = [confini(da, r[2]) for r in sedi]
+        fini = [confini(a, r[2]) for r in sedi]
+        parametri = {"t": self.tenant, "sedi": [s[0] for s in sedi], "da": inizi, "a": fini, "fusi": [s[2] for s in sedi], "g0": da, "g1": a}  # fmt: skip
+        letto = _Letto("concluso" if max(fini) <= ora else "futuro" if min(inizi) > ora else "in_corso", [])
+        scelti = {"prestazione": f.service_id, "tipo": f.kind, "priorita": f.priority}
+        filtrato = any(v is not None for v in scelti.values())
+        if chieste - indicatori.RISORSE - indicatori.ECONOMIA:
+            r = await self._conta(_CONTA, {**parametri, **scelti})
+            # «urgente» non toglie niente agli indicatori sulle urgenze: solo «ordinaria» li rende senza senso
+            attivi: frozenset[indicatori.Filtro] = frozenset(
+                k for k in indicatori.TUTTI if getattr(f, k) not in (None, "urgente")
+            )
+            conti: dict[str, Any] = {k: v for k, v in r.items() if k != "motivi"}
+            letto.misure += indicatori.calcola(conti, attivi)
+            if indicatori.MOTIVI in chieste:
+                letto.motivi = [
+                    RepMotivo(outcome=e, reason_code=m, count=n, share=100 * n / conti[_TOTALE[e]])
+                    for e, m, n in r["motivi"]
+                ]
+        if chieste & indicatori.RISORSE:
+            # turni, mezzi e giri non hanno una prestazione o una priorita: con un filtro non si legge niente
+            u = None if filtrato else await self._conta(statistiche_risorse.CONTA, parametri)
+            letto.misure += indicatori.calcola_risorse(u)
+            if u is not None and indicatori.QUALIFICHE in chieste:
+                letto.qualifiche = indicatori.qualifiche(u["qualifiche"])
+        if chieste & indicatori.ECONOMIA:
+            e = await self._conta(statistiche_economia.CONTA, {**parametri, **scelti, "filtrato": filtrato})
+            letto.misure += indicatori.calcola_economia(e, filtrato)
+            letto.mancanti = [indicatori.RepTariffaMancante(kind=k, name=nome) for k, nome in e["mancanti"]]
+            if indicatori.PRESTAZIONI in chieste:
+                letto.prestazioni = indicatori.prestazioni(e["prestazioni"])
+        letto.misure = [m for m in letto.misure if m.metric_key in chieste]
+        return letto
+
+
 class ServizioStatistiche:
-    tempo_massimo_ms, attesa_massima_s = TEMPO_MASSIMO_MS, ATTESA_MASSIMA_S
+    tempo_massimo_ms, tempo_totale_ms, attesa_massima_s = TEMPO_MASSIMO_MS, TEMPO_TOTALE_MS, ATTESA_MASSIMA_S
 
     def __init__(
         self, engine: AsyncEngine, registro: audit.RegistroAudit, orologio: account.Orologio
@@ -282,7 +436,7 @@ class ServizioStatistiche:
             for freno in presi:
                 freno.release()
 
-    async def _direzione(
+    async def direzione(
         self, conn: AsyncConnection, sessione: Sessione
     ) -> tuple[identita.Attore, frozenset[uuid.UUID]]:
         """Direzione riletta dal database, con le sedi del suo mandato. A e O non arrivano a leggere una riga."""
@@ -302,18 +456,19 @@ class ServizioStatistiche:
             account.registra_negazioni(self.registro, sessione, A_CONSULTA, "azienda"),
             contesto.transazione_async(self.engine, sessione) as conn,
         ):
-            await self._direzione(conn, sessione)
+            await self.direzione(conn, sessione)
 
     async def definizioni(self, sessione: Sessione) -> RepRegistro:
         async with (
             account.registra_negazioni(self.registro, sessione, A_CONSULTA, "azienda"),
             contesto.transazione_async(self.engine, sessione) as conn,
         ):
-            attore, sedi = await self._direzione(conn, sessione)
+            attore, sedi = await self.direzione(conn, sessione)
             righe = (await conn.execute(_SEDI, {"t": attore.tenant_id, "sedi": sorted(sedi)})).all()
             return RepRegistro(
                 version=indicatori.VERSIONE,
                 max_days=GIORNI_MASSIMI,
+                max_parts=PARTI_MASSIME,
                 sites=[RepSede(id=r[0], name=r[1]) for r in righe],
                 items=indicatori.definizioni(),
             )
@@ -337,14 +492,15 @@ class ServizioStatistiche:
         # solo per questa transazione; la compilazione JIT qui costa piu della lettura
         await conn.execute(text(f"SET LOCAL statement_timeout = {int(self.tempo_massimo_ms)}"))
         await conn.execute(text("SET LOCAL jit = off"))
-        attore, mandato = await self._direzione(conn, sessione)
-        da, a, f = domanda.period_start, domanda.period_end, domanda.filters
-        if not da < a:
-            raise account.RichiestaNonValida("periodo_non_valido", campo="period_end")
-        if (a - da).days > GIORNI_MASSIMI:
-            raise account.RichiestaNonValida("periodo_troppo_ampio", campo="period_end")
-        chieste = set(domanda.metrics or (*indicatori.REGISTRO, *indicatori.ELENCHI))
-        if not chieste <= {*indicatori.REGISTRO, *indicatori.ELENCHI}:
+        # la stessa istruzione si ripete per ogni parte: dopo cinque volte il database userebbe un piano che non guarda le date e le sedi
+        # chieste, molto piu lento (misurato: 10 secondi invece di 2 su un anno)
+        await conn.execute(text("SET LOCAL plan_cache_mode = force_custom_plan"))
+        attore, mandato = await self.direzione(conn, sessione)
+        da, a, f, confronto = domanda.period_start, domanda.period_end, domanda.filters, domanda.comparison
+        _controlla(da, a, "period_end")
+        tutti = {*indicatori.REGISTRO, *indicatori.ELENCHI}
+        chieste = frozenset(domanda.metrics or tutti)
+        if not chieste <= tutti:
             raise account.RichiestaNonValida("indicatore_sconosciuto", campo="metrics")
         scelte = mandato if domanda.site_ids is None else frozenset(domanda.site_ids)
         if not scelte <= mandato:
@@ -354,54 +510,47 @@ class ServizioStatistiche:
             cerca = {"t": attore.tenant_id, "i": f.service_id}
             if (await conn.execute(_PRESTAZIONE, cerca)).first() is None:
                 raise account.NonTrovato(M_PRESTAZIONE, None, None, CH_STATISTICHE)
+        # prima di leggere: che cosa si confronta, e se si puo
+        confrontate = chieste & indicatori.CONFRONTABILI
+        parti: list[tuple[Sequence[Sede], date, date, RepSede | None]] = []
+        if confronto is not None and not confrontate:
+            raise account.RichiestaNonValida("indicatore_non_confrontabile", campo="metrics")
+        if isinstance(confronto, RepConfrontoPeriodo):
+            _controlla(confronto.period_start, confronto.period_end, "comparison")
+            parti = [(sedi, confronto.period_start, confronto.period_end, None)]
+        elif isinstance(confronto, RepConfrontoSedi):
+            if len(sedi) < 2:
+                raise account.RichiestaNonValida("confronto_con_una_sede", campo="comparison")
+            parti = [([s], da, a, RepSede(id=s[0], name=s[1])) for s in sedi]
+        elif confronto is not None:
+            parti = [(sedi, x, y, None) for x, y in pezzi(da, a, confronto.step)]
+        if len(parti) > PARTI_MASSIME:
+            raise account.RichiestaNonValida("confronto_troppo_lungo", campo="comparison")
         ora = self.orologio()
-        inizi = [confini(da, r[2]) for r in sedi]
-        fini = [confini(a, r[2]) for r in sedi]
-        parametri = {"t": attore.tenant_id, "sedi": [s[0] for s in sedi], "da": inizi, "a": fini, "fusi": [s[2] for s in sedi], "g0": da, "g1": a}  # fmt: skip
-        misure: list[indicatori.RepMisura] = []
-        motivi = qualifiche = prestazioni = mancanti = None
-        scelti = {"prestazione": f.service_id, "tipo": f.kind, "priorita": f.priority}
-        filtrato = any(v is not None for v in scelti.values())
-        if chieste - indicatori.RISORSE - indicatori.ECONOMIA:
-            r = (await conn.execute(_CONTA, {**parametri, **scelti})).one()._mapping
-            # «urgente» non toglie niente agli indicatori sulle urgenze: solo «ordinaria» li rende senza senso
-            attivi: frozenset[indicatori.Filtro] = frozenset(
-                k for k in indicatori.TUTTI if getattr(f, k) not in (None, "urgente")
-            )
-            conti: dict[str, Any] = {k: v for k, v in r.items() if k != "motivi"}
-            misure += indicatori.calcola(conti, attivi)
-            if indicatori.MOTIVI in chieste:
-                motivi = [
-                    RepMotivo(outcome=e, reason_code=m, count=n, share=100 * n / conti[_TOTALE[e]])
-                    for e, m, n in r["motivi"]
-                ]
-        if chieste & indicatori.RISORSE:
-            # turni, mezzi e giri non hanno una prestazione o una priorita: con un filtro non si legge niente
-            u = (
-                None
-                if filtrato
-                else (await conn.execute(statistiche_risorse.CONTA, parametri)).one()._mapping
-            )
-            misure += indicatori.calcola_risorse(u)  # type: ignore[arg-type]
-            if u is not None and indicatori.QUALIFICHE in chieste:
-                qualifiche = indicatori.qualifiche(u["qualifiche"])
-        if chieste & indicatori.ECONOMIA:
-            e = (await conn.execute(statistiche_economia.CONTA, {**parametri, **scelti, "filtrato": filtrato})).one()._mapping  # fmt: skip
-            misure += indicatori.calcola_economia(e, filtrato)  # type: ignore[arg-type]
-            mancanti = [indicatori.RepTariffaMancante(kind=k, name=nome) for k, nome in e["mancanti"]]
-            if indicatori.PRESTAZIONI in chieste:
-                prestazioni = indicatori.prestazioni(e["prestazioni"])
+        lettore = _Lettore(conn, attore.tenant_id, f, ora, self.tempo_massimo_ms, self.tempo_totale_ms)
+        tutto = await lettore.leggi(sedi, da, a, chieste)
+        lette: list[RepParte] = []
+        for insieme, x, y, sede in parti:
+            p = await lettore.leggi(insieme, x, y, confrontate)
+            diverse = None
+            if isinstance(confronto, RepConfrontoPeriodo):
+                questo = [m for m in tutto.misure if m.metric_key in confrontate]
+                diverse = indicatori.differenze(questo, p.misure, tutto.stato == p.stato == "concluso")
+            lette.append(
+                RepParte(period_start=x, period_end=y, period_state=p.stato, site=sede, results=p.misure, differences=diverse, missing_rates=p.mancanti)
+            )  # fmt: skip
         return RepEsito(
             period_start=da,
             period_end=a,
-            period_state="concluso" if max(fini) <= ora else "futuro" if min(inizi) > ora else "in_corso",
+            period_state=tutto.stato,
             sites=[RepSede(id=s[0], name=s[1]) for s in sedi],
             filters=f,
             data_as_of=ora,
             metric_version=indicatori.VERSIONE,
-            results=[m for m in misure if m.metric_key in chieste],
-            reasons=motivi,
-            qualifications=qualifiche,
-            services=prestazioni,
-            missing_rates=mancanti,
+            results=tutto.misure,
+            reasons=tutto.motivi,
+            qualifications=tutto.qualifiche,
+            services=tutto.prestazioni,
+            missing_rates=tutto.mancanti,
+            parts=None if confronto is None else lette,
         )
