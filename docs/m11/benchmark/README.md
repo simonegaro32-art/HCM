@@ -189,7 +189,7 @@ Il caso stretto, il database che cade proprio a metà di una conferma, non si la
 | 40-70 | 0,06 | 0,31 | 887 → 929 | 24 | 89 |
 | 70-104 | 0,06 | 0,34 | 929 → 971 | 24 | 88 |
 
-- 46.629 richieste, nessun errore: nove conferme hanno trovato l'orario già preso. Nessun evento o lavoro nuovo rimasto fermo, code vuote a ogni controllo, nessuna transazione dimenticata aperta, processi dei lavori fermi a 83 MB.
+- 46.629 richieste, nessun errore: nove risposte «conflitto», come quando un orario è già stato preso. Nessun evento o lavoro nuovo rimasto fermo, code vuote a ogni controllo, nessuna transazione dimenticata aperta, processi dei lavori fermi a 83 MB.
 - **La memoria del server cresce**, sempre più piano: circa 1 MB al minuto nell'ultima mezz'ora, su un limite di 1,5 GB. Una misura a parte ha contato gli oggetti tenuti dal programma: dopo ogni giro di richieste sono gli stessi (circa 309 mila), e 40-60 MB per processo tornano liberi appena si chiedono indietro al sistema. Sembra quindi memoria non restituita, non dati trattenuti; se si fermi da sola in una giornata intera non è provato, e si ricontrolla in M12.
 - Anche il p95 sale un po', restando nell'obiettivo. Nella mediana non si vede.
 - Il database è cresciuto di 320 MB, quasi tutti tempi di viaggio già calcolati: valgono al massimo 24 ore e si cancellano quando scadono, quindi non si accumulano per sempre.
