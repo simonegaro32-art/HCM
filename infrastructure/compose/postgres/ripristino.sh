@@ -1,22 +1,25 @@
 #!/bin/sh
 # Ripristino di PostgreSQL a un istante (W-SEC-013; HCM-10 INF-027 punto 3). Servizio one-shot "ripristino".
 # Uso: ripristino.sh "2026-12-02 18:00:00+00"   (oppure senza argomento: fino all'ultimo WAL archiviato)
+#      ripristino.sh --quale ["istante"]        (dice solo da quale copia partirebbe)
 # Solo su un volume dati vuoto (perdita o ambiente di recovery nuovo): non sovrascrive mai dati presenti.
-# Sceglie l'ultima copia completa precedente all'istante, prepara recovery.signal e restore_command;
+# Sceglie l'ultima copia completa FINITA prima dell'istante (da una ancora in corso non si puo tornare a meta), prepara recovery.signal e restore_command;
 # PostgreSQL al riavvio rilegge i WAL fino all'istante e passa in produzione su una nuova timeline.
 set -eu
 dati=/var/lib/postgresql/data
+quale=
+if [ "${1:-}" = --quale ]; then quale=si; shift; fi
 obiettivo="${1:-}"
-if [ -n "$(ls -A "$dati" 2>/dev/null)" ]; then
+if [ -z "$quale" ] && [ -n "$(ls -A "$dati" 2>/dev/null)" ]; then
   echo "ERRORE: $dati non è vuoto, ripristino rifiutato"; exit 1
 fi
-if [ -n "$obiettivo" ]; then
-  limite="$(date -u -d "$obiettivo" +%Y%m%dT%H%M%SZ)"
-  base="$(ls -1d /backup/base/*Z | sort | awk -v l="$limite" '{ n=$0; sub(".*/", "", n); if (n <= l) b=$0 } END { print b }')"
-else
-  base="$(ls -1d /backup/base/*Z | sort | tail -n 1)"
-fi
-[ -n "$base" ] || { echo "ERRORE: nessuna copia completa adatta"; exit 1; }
+base=
+for copia in $(ls -1d /backup/base/*Z 2>/dev/null | sort); do
+  # backup_manifest è l'ultimo file scritto da pg_basebackup: la sua ora è la fine della copia
+  if [ -z "$obiettivo" ] || [ "$(stat -c %Y "$copia/backup_manifest")" -lt "$(date -u -d "$obiettivo" +%s)" ]; then base="$copia"; fi
+done
+[ -n "$base" ] || { echo "ERRORE: nessuna copia completa adatta" >&2; exit 1; }
+if [ -n "$quale" ]; then basename "$base"; exit 0; fi
 pg_verifybackup -n "$base" >/dev/null   # integrità dei file della copia prima di usarla
 cp -a "$base"/. "$dati"/
 rm -f "$dati/backup_manifest"

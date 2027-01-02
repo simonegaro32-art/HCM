@@ -102,6 +102,8 @@ services:
       - ./postgres/pg_hba.conf:/etc/hcm/pg_hba.conf:ro
       - ./postgres/archivia.sh:/etc/hcm/archivia.sh:ro
       - ./postgres/01_ruoli.sh:/docker-entrypoint-initdb.d/01_ruoli.sh:ro
+    # Le letture su molti dati si dividono fra piu processi e si passano le righe qui: i 64 MB di Docker non bastano.
+    shm_size: 256m
     depends_on:
       certificati:
         condition: service_completed_successfully
@@ -196,6 +198,16 @@ services:
     cpus: 1.0
     mem_limit: 512m
     pids_limit: 64
+
+  # Il database non riparte ma il suo disco c'e ancora: mette in archivio i file di registro completi che aspettavano (DEC-222).
+  salva-registro:
+    <<: *ripristino
+    user: "999:999"
+    entrypoint: ["/bin/sh", "-euc", "cd /var/lib/postgresql/data/pg_wal; for f in $$(ls archive_status | sed -n 's/\\.ready$$//p' | sort); do sh /script/archivia.sh $$f $$f; echo archiviato $$f; done"]
+    volumes:
+      - ./postgres/archivia.sh:/script/archivia.sh:ro
+      - pgdata:/var/lib/postgresql/data:ro
+      - walarchivio:/wal
 
   # Database d'esame (DEC-222): lo stato piu recente, ricostruito a parte per sapere che cosa e stato tolto dopo il punto scelto. Prende
   # il nome `db` (il certificato vale per quello) mentre quello vero e fermo. Legge i WAL e non ne scrive.

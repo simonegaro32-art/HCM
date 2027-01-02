@@ -26,11 +26,12 @@ Nei giorni normali niente. Dopo un guasto:
 - Il ripristino a mano di M02 restituiva gli accessi tolti dopo il punto scelto: account sospesi, telefoni revocati, password vecchie, link di recupero già usati.
 - Una registrazione che il server aveva confermato e poi dimenticato spariva senza dirlo: il telefono l'aveva già tolta.
 - Un guasto a metà dell'archiviazione lasciava un file tronco, e da quel momento l'archivio restava fermo per sempre senza allarme.
+- Il database nei container aveva troppo poca memoria condivisa: con molti dati una lettura grande poteva fallire. L'ha trovato la misura.
 - La sospensione di un account non chiude le sue sessioni nella tabella: dopo un ripristino il lavoro fatto da sospeso poteva passare per buono. Ora lo guarda l'ufficio.
 
 ## Revisioni
 
-(in corso)
+- `domain-architect` (DEC-26): dodici rilievi, quattro gravi, tutti corretti o scritti in DEC-222. I gravi: un ripristino interrotto e rilanciato dimenticava gli accessi tolti; i dati attuali si toglievano prima di provare la copia giusta; il telefono cancellava le sue copie prima di sapere del ripristino; il lavoro fatto da sospeso valeva se la persona era stata poi riattivata.
 
 ## Residui
 

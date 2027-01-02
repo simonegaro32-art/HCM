@@ -24,7 +24,7 @@ import json
 import os
 import sys
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -39,7 +39,16 @@ VERSIONE = 1
 A_RIPRISTINO = "sistema.ripristino"
 SEGNAPOSTO = uuid.UUID("00000000-0000-0000-0000-00000000fa11")
 
+# Dove lavora ogni operatore con un accesso: cambia con un trasferimento, che non tocca la revisione dell'account.
+_SEDI = (
+    "SELECT a.id, o.main_site_id AS principale, s.destination_site_id AS destinazione, lower(s.period) AS dal, upper(s.period) AS al "
+    "FROM account a JOIN operator o ON o.tenant_id = a.tenant_id AND o.id = a.operator_id LEFT JOIN operator_site_assignment s "
+    "ON s.tenant_id = o.tenant_id AND s.operator_id = o.id AND s.cancelled_at IS NULL ORDER BY a.id, s.id"
+)
 _ESPORTA_PER_AZIENDA = {
+    "stati": "SELECT id, account_id, from_status, to_status, reason_code, actor_account_id, recorded_at, correlation_id FROM account_status_event ORDER BY recorded_at, id",
+    "sedi": _SEDI,
+    "pazienti_tolti": "SELECT id, revoked_at, revoked_by FROM patient_site_access WHERE revoked_at IS NOT NULL ORDER BY id",
     "account": "SELECT a.id, a.role_code, a.status, a.auth_revision, a.email_verified_at, "
     "(SELECT max(e.recorded_at) FROM account_status_event e WHERE e.account_id = a.id) AS stato_dal FROM account a ORDER BY a.id",
     "marcatori": "SELECT subject_ref, action, recorded_at FROM deletion_reconciliation_marker WHERE subject_type = 'account' ORDER BY recorded_at, id",
@@ -123,6 +132,7 @@ class EsitoAzienda:
     )  # sospesi adesso: accesso o permessi cambiati dopo il punto
     lasciati: list[str] = field(default_factory=list)  # come sopra, ma lasciati attivi da chi esegue
     dispositivi: int = 0
+    pazienti_tolti: int = 0
     sessioni_tolte: int = 0
     sessioni_chiuse: int = 0
     account_persi: list[str] = field(default_factory=list)  # creati dopo il punto
@@ -137,7 +147,6 @@ class EsitoRipristino:
     aziende: list[EsitoAzienda] = field(default_factory=list)
     aziende_perse: list[str] = field(default_factory=list)
     gestori_tolti: list[str] = field(default_factory=list)
-    gestori_da_rivedere: list[str] = field(default_factory=list)
 
 
 _FATTO = text("SELECT EXISTS (SELECT 1 FROM restore_event WHERE id = :id)")
@@ -190,6 +199,18 @@ _SESSIONI_SOSPESO = text(
 _CHIUDI_SESSIONI = text(
     "UPDATE session SET revoked_at = :ora, revoked_reason = 'restore' WHERE revoked_at IS NULL"
 )
+# Lo storico degli stati torna intero, senza le note: dice se il lavoro senza rete e stato fatto da chi in quel momento era sospeso, anche
+# se poi e stato riattivato. Se chi aveva deciso non esiste piu, al suo posto si scrive l'account stesso.
+_STATO_STORICO = text(
+    "INSERT INTO account_status_event (id, tenant_id, account_id, from_status, to_status, reason_code, actor_account_id, recorded_at, "
+    "correlation_id) SELECT CAST(:id AS uuid), :t, a.id, :from_status, :to_status, :reason_code, "
+    "COALESCE((SELECT x.id FROM account x WHERE x.id = CAST(:actor_account_id AS uuid)), a.id), CAST(:recorded_at AS timestamptz), "
+    ":correlation_id FROM account a WHERE a.id = CAST(:account_id AS uuid) ON CONFLICT (id) DO NOTHING"
+)
+_PAZIENTE_TOLTO = text(
+    "UPDATE patient_site_access SET revoked_at = CAST(:revoked_at AS timestamptz), revoked_by = "
+    "COALESCE((SELECT x.id FROM account x WHERE x.id = CAST(:revoked_by AS uuid)), granted_by) WHERE id = CAST(:id AS uuid) AND revoked_at IS NULL"
+)
 # Link di recupero, codici e sfide emessi prima del punto: uno gia usato dopo tornerebbe buono.
 _CONSUMA_SFIDE = text("UPDATE auth_challenge SET consumed_at = :ora WHERE consumed_at IS NULL")
 _EVENTO = text(
@@ -211,7 +232,7 @@ def riconcilia(
     adesso: datetime | None = None,
 ) -> EsitoRipristino:
     """`engine`: la connessione del proprietario, sul database ripristinato, con l'API ferma. `elenco=None` solo per scelta di chi
-    esegue: le revoche successive al punto sono perse e vanno rifatte a mano."""
+    esegue: non si sa chi abbia perso l'accesso, quindi si sospendono tutti tranne `lascia_attivi`."""
     if punto.tzinfo is None:
         raise ErroreRipristino("il punto del ripristino deve avere il fuso orario")
     ora = adesso or datetime.now(UTC)
@@ -234,8 +255,8 @@ def riconcilia(
         esito.aziende.append(
             _azienda(engine, azienda, punto, ora, chiave, note.get(azienda), frozenset(lascia_attivi))
         )
-    if not presenti or not all(a.gia_fatta for a in esito.aziende):
-        _piattaforma(engine, (elenco or {"piattaforma": []})["piattaforma"], ora, esito)
+    # Sempre, anche se le aziende erano gia fatte: una interruzione puo essere arrivata proprio qui. Rifarla non cambia niente.
+    _piattaforma(engine, None if elenco is None else elenco["piattaforma"], ora, esito)
     return esito
 
 
@@ -265,7 +286,13 @@ def _azienda(
         ]
     esito.privacy = len(cancellazione_account.riconcilia(engine, azienda, marcatori, ora).riapplicati)
     with contesto.transazione(engine, azienda) as conn:
-        if nota is not None:
+        if nota is None:
+            _tutti_sospesi(conn, ora, lascia, esito)
+        else:
+            for evento_stato in nota["stati"]:
+                conn.execute(_STATO_STORICO, evento_stato | {"t": azienda})
+            for p in nota["pazienti_tolti"]:
+                esito.pazienti_tolti += conn.execute(_PAZIENTE_TOLTO, p).rowcount
             _stato_azienda(conn, azienda, nota)
             _account(conn, nota, ora, lascia, esito)
             _dispositivi(conn, azienda, nota, ora, esito)
@@ -307,11 +334,51 @@ def _stato_azienda(conn: Connection, azienda: uuid.UUID, nota: dict[str, Any]) -
     conn.execute(text("UPDATE tenant SET access_revision = :rev WHERE id = :t AND access_revision < :rev"), p)
 
 
+def _tutti_sospesi(
+    conn: Connection, ora: datetime, lascia: frozenset[uuid.UUID], esito: EsitoAzienda
+) -> None:
+    """Senza elenco (o per un'azienda che l'elenco non conosce) non si sa chi abbia perso l'accesso: si chiudono tutti, tranne una Direzione
+    verificata di persona, che riapre gli altri uno per uno."""
+    attivi = [r for r in conn.execute(_ACCOUNT) if r.status == "attivo"]
+    direzioni = [r.id for r in attivi if r.role_code == "direzione"]
+    if direzioni and not lascia.intersection(direzioni):
+        raise ErroreRipristino(
+            f"azienda {esito.azienda}: senza elenco si sospendono tutti gli account. Verificare di persona una Direzione e rilanciare con "
+            f"--lascia-attivo per una di queste: {', '.join(map(str, direzioni))}"
+        )
+    for r in attivi:
+        if r.id in lascia:
+            esito.lasciati.append(str(r.id))
+            continue
+        p = {
+            "ora": ora,
+            "id": r.id,
+            "rev": r.auth_revision,
+            "account": r.id,
+            "device": None,
+            "motivo": "account",
+        }
+        conn.execute(_STATO_ACCOUNT, p | {"stato": "sospeso"})
+        conn.execute(_TITOLI, p)
+        esito.da_rivedere.append(str(r.id))
+
+
+def _sedi(righe: Iterable[dict[str, Any]], ora: datetime) -> dict[str, set[tuple[Any, ...]]]:
+    """Account -> sede principale e trasferimenti in corso o futuri."""
+    sedi: dict[str, set[tuple[Any, ...]]] = {}
+    for r in righe:
+        di = sedi.setdefault(r["id"], {(r["principale"],)})
+        if r["destinazione"] is not None and (r["al"] is None or datetime.fromisoformat(r["al"]) > ora):
+            di.add((r["destinazione"], r["dal"], r["al"]))
+    return sedi
+
+
 def _account(
     conn: Connection, nota: dict[str, Any], ora: datetime, lascia: frozenset[uuid.UUID], esito: EsitoAzienda
 ) -> None:
     righe = {str(r.id): r for r in conn.execute(_ACCOUNT)}
     direzioni = {i for i, r in righe.items() if r.role_code == "direzione" and r.status == "attivo"}
+    sedi_ora, sedi_ultime = _sedi(_righe(conn, _SEDI), ora), _sedi(nota["sedi"], ora)
     for e in nota["account"]:
         r = righe.get(e["id"])
         if r is None:
@@ -335,7 +402,11 @@ def _account(
             if e["status"] == "disattivato":
                 conn.execute(_DISPOSITIVI_ACCOUNT, p)
             esito.tolti.append(e["id"])
-        elif e["auth_revision"] != r.auth_revision or (email is not None and e["email_verified_at"] != email):
+        elif (
+            e["auth_revision"] != r.auth_revision
+            or (email is not None and e["email_verified_at"] != email)
+            or sedi_ora.get(e["id"]) != sedi_ultime.get(e["id"])
+        ):
             # Password, secondo fattore, sedi o permessi cambiati dopo il punto: quali, il database non lo sa piu.
             if r.id in lascia:
                 conn.execute(_REVISIONE, p)
@@ -386,26 +457,27 @@ def _dispositivi(
             conn.execute(passo, d)
 
 
-def _piattaforma(engine: Engine, note: list[dict[str, Any]], ora: datetime, esito: EsitoRipristino) -> None:
+def _piattaforma(
+    engine: Engine, note: list[dict[str, Any]] | None, ora: datetime, esito: EsitoRipristino
+) -> None:
+    """Il gestore della piattaforma non ha uno stato «sospeso»: nel dubbio si disattiva, e se ne crea un altro dalla riga di comando."""
     with engine.begin() as conn:
-        righe = {
-            str(r.id): r
-            for r in conn.execute(text("SELECT id, status, auth_revision FROM platform_identity FOR UPDATE"))
-        }
-        for e in note:
-            r = righe.get(e["id"])
-            if r is None or r.status == "disattivato":
+        ultimi = None if note is None else {e["id"]: e for e in note}
+        for r in conn.execute(
+            text("SELECT id, status, auth_revision FROM platform_identity FOR UPDATE")
+        ).all():
+            e = None if ultimi is None else ultimi.get(str(r.id))
+            if r.status == "disattivato" or (
+                e is not None and e["status"] == "attivo" and e["auth_revision"] == r.auth_revision
+            ):
                 continue
-            if e["status"] == "disattivato":
-                conn.execute(
-                    text(
-                        "UPDATE platform_identity SET status = 'disattivato', auth_revision = auth_revision + 1 WHERE id = :id"
-                    ),
-                    e,
-                )
-                esito.gestori_tolti.append(e["id"])
-            elif e["auth_revision"] != r.auth_revision:
-                esito.gestori_da_rivedere.append(e["id"])
+            conn.execute(
+                text(
+                    "UPDATE platform_identity SET status = 'disattivato', auth_revision = auth_revision + 1 WHERE id = :id"
+                ),
+                {"id": r.id},
+            )
+            esito.gestori_tolti.append(str(r.id))
         conn.execute(
             text("UPDATE platform_session SET revoked_at = :ora WHERE revoked_at IS NULL"), {"ora": ora}
         )
@@ -472,7 +544,8 @@ def racconta(e: EsitoRipristino) -> list[str]:
     righe = [f"database tornato a {e.punto}"]
     if not e.con_elenco:
         righe.append(
-            "ATTENZIONE: senza elenco. Sospensioni, revoche e cancellazioni fatte dopo quel punto sono perse e vanno rifatte a mano"
+            "ATTENZIONE: senza elenco. Tutti gli account sono sospesi tranne quelli lasciati attivi: la Direzione riapre chi ha verificato. "
+            "Telefoni da revocare, cancellazioni privacy e blocchi legali successivi al punto vanno rifatti a mano"
         )
     for a in e.aziende:
         if a.gia_fatta:
@@ -480,6 +553,7 @@ def racconta(e: EsitoRipristino) -> list[str]:
             continue
         righe.append(
             f"azienda {a.azienda}: cancellazioni {a.privacy}, accessi tolti di nuovo {len(a.tolti)}, dispositivi {a.dispositivi}, "
+            f"pazienti tolti a una sede {a.pazienti_tolti}, "
             f"sessioni chiuse {a.sessioni_chiuse + a.sessioni_tolte}"
         )
         for titolo, voci in (
@@ -491,10 +565,9 @@ def racconta(e: EsitoRipristino) -> list[str]:
         ):
             righe += [f"  {titolo}: {v}" for v in voci]
     righe += [f"azienda creata dopo il punto, da rifare: {i}" for i in e.aziende_perse]
-    righe += [f"gestore piattaforma disattivato di nuovo: {i}" for i in e.gestori_tolti]
     righe += [
-        f"gestore piattaforma con accesso cambiato dopo il punto, cambiare subito la password: {i}"
-        for i in e.gestori_da_rivedere
+        f"gestore piattaforma disattivato (tolto o cambiato dopo il punto): {i}; se serve, crearne uno con piattaforma crea-gestore"
+        for i in e.gestori_tolti
     ]
     return righe
 

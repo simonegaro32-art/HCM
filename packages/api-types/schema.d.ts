@@ -7597,7 +7597,7 @@ export interface components {
              * @enum {string}
              */
             presented_grant_status: "valido" | "scaduto" | "revocato" | "assente";
-            /** @description Il server e stato ripristinato negli ultimi sette giorni: il telefono rimanda, con gli stessi id, le registrazioni confermate fra `recovered_to` e `reopened_at` (DEC-222). Quelle rimaste rispondono `duplicate`. */
+            /** @description Il server e stato ripristinato negli ultimi trenta giorni: il telefono rimanda, con gli stessi id, le registrazioni confermate fra `recovered_to` e `reopened_at` (DEC-222). Quelle rimaste rispondono `duplicate`. */
             restore?: components["schemas"]["RipristinoNoto"] | null;
             /** Scope Revision */
             scope_revision: number;

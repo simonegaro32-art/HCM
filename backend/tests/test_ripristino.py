@@ -19,6 +19,8 @@ from tests import conservazione_ambiente as cons
 from tests import privacy_ambiente as pa
 from tests.account_ambiente import T0, Azienda, azienda_nuova
 from tests.auth_ambiente import CHIAVE_TOTP, PWD
+from tests.operatori_ambiente import inserisci_operatore, svuota_operatori_di_prova
+from tests.pazienti_ambiente import inserisci_paziente, svuota_pazienti_di_prova
 from tests.ripristino_ambiente import Fotografia, incidente, proprietario, svuota_ripristini_di_prova
 from tests.test_autenticazione_servizio import attiva_totp
 from tests.test_dispositivi_altrui import telefono
@@ -39,7 +41,9 @@ def amb(amb_sessioni: Any) -> Iterator[Any]:
     yield amb_sessioni
     owner = amb_sessioni.banco.owner
     svuota_ripristini_di_prova(owner)
+    svuota_pazienti_di_prova(owner)
     cons.svuota_conservazione_di_prova(owner)
+    svuota_operatori_di_prova(owner)
     pa.svuota_privacy_di_prova(owner)
 
 
@@ -176,8 +180,8 @@ def test_st_13_cio_che_e_stato_tolto_dopo_il_punto_resta_tolto(
         az, "SELECT object_code FROM security_audit_event WHERE action_code = %s", ripristino.A_RIPRISTINO
     )
     assert oggetti == [(f"ripristino:t2:r1:d1:s{x.sessioni_chiuse}",)]
-    # dopo sette giorni i telefoni non devono piu rimandare niente
-    amb.banco.avanza(days=7, minutes=1)
+    # dopo trenta giorni i telefoni non devono piu rimandare niente
+    amb.banco.avanza(days=30, minutes=1)
     assert telefono(amb, az, chi["normale"][1], tel["normale"]["istanza"])["risposta"]["restore"] is None
     racconto = "\n".join(ripristino.racconta(esito))
     assert str(tardi) in racconto and tardi_nome not in racconto and "blocchi legali da rifare" in racconto
@@ -229,16 +233,90 @@ def test_una_direzione_attiva_resta_sempre(amb: Any, az: Azienda, foto: Any) -> 
     assert esito.aziende[-1].lasciati == [str(d)] and entra(amb, az, d_nome) == 200
 
 
-def test_senza_elenco_si_dichiara_e_si_chiude_comunque(amb: Any, az: Azienda, foto: Any) -> None:
-    _, d_nome = nuovo(amb, az, D)
+def test_senza_elenco_si_chiudono_tutti_tranne_una_direzione_verificata(
+    amb: Any, az: Azienda, foto: Any
+) -> None:
+    d, d_nome = nuovo(amb, az, D)
+    o, o_nome = nuovo(amb, az, O)
     h = amb.bearer(amb.login(az, d_nome))
     punto, f = amb.banco.orologio(), foto()
     amb.banco.avanza(minutes=1)
-    esito = incidente(amb.banco.owner, f, punto, amb.banco.orologio(), elenco=False)
+    with pytest.raises(ripristino.ErroreRipristino, match=f"senza elenco.*{d}"):
+        incidente(amb.banco.owner, f, punto, amb.banco.orologio(), elenco=False)
+    with proprietario(amb.banco.owner) as e:
+        esito = ripristino.riconcilia(e, punto, None, lascia_attivi=[d], adesso=amb.banco.orologio())
     assert "ATTENZIONE: senza elenco" in "\n".join(ripristino.racconta(esito))
-    assert (
-        amb.client.get("/api/v1/me/sessions", headers=h).status_code == 401 and entra(amb, az, d_nome) == 200
-    )
+    assert amb.client.get("/api/v1/me/sessions", headers=h).status_code == 401
+    assert entra(amb, az, d_nome) == 200 and entra(amb, az, o_nome) == 401
+    manda(amb, az, amb.bearer(amb.login(az, d_nome)), o, "reactivate", reason_code="prova")
+    assert entra(amb, az, o_nome) == 200
+
+
+def test_sedi_cambiate_e_pazienti_tolti_dopo_il_punto(amb: Any, az: Azienda, foto: Any) -> None:
+    """Un trasferimento e la fine dell'accesso di una sede a un paziente non cambiano la revisione dell'account: si guardano a parte."""
+    owner = amb.banco.owner
+    d, _ = nuovo(amb, az, D)
+    o, _ = nuovo(amb, az, O)
+    fermo, _ = nuovo(amb, az, O)
+    for conto in (o, fermo):
+        operatore = inserisci_operatore(owner, az.id, az.s1, f"OP-{conto.hex[:8]}")
+        amb.righe(az, "UPDATE account SET operator_id = %s WHERE id = %s RETURNING 1", operatore, conto)
+    accesso = inserisci_paziente(owner, az.id, az.s1, d, "Bruna", "Sintetica")
+    punto, f = amb.banco.orologio(), foto()
+    amb.banco.avanza(minutes=1)
+    ora = amb.banco.orologio()
+    amb.righe(
+        az,
+        "INSERT INTO operator_site_assignment (tenant_id, operator_id, origin_site_id, destination_site_id, period, approved_by) "
+        "SELECT tenant_id, operator_id, %s, %s, tstzrange(%s, %s), %s FROM account WHERE id = %s RETURNING 1",
+        az.s1, az.s2, ora, ora + timedelta(days=3), d, o,
+    )  # fmt: skip
+    tolto = "SELECT revoked_at IS NOT NULL FROM patient_site_access WHERE patient_id = %s"
+    amb.righe(az, "UPDATE patient_site_access SET revoked_at = now(), revoked_by = %s WHERE patient_id = %s RETURNING 1", d, accesso)  # fmt: skip
+    amb.banco.avanza(minutes=1)
+    [esito] = [a for a in incidente(owner, f, punto, amb.banco.orologio()).aziende if a.azienda == str(az.id)]
+    assert esito.da_rivedere == [str(o)] and stato(amb, az, o) == "sospeso"
+    assert stato(amb, az, fermo) == "attivo"
+    assert esito.pazienti_tolti == 1 and amb.righe(az, tolto, accesso) == [(True,)]
+
+
+def test_il_gestore_della_piattaforma_si_riconcilia_anche_dopo_una_interruzione(
+    amb: Any, az: Azienda, foto: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = amb.banco.owner
+    nuovo(amb, az, D)
+    nomi = {k: f"gp-{k}-{uuid.uuid4().hex[:6]}" for k in ("tolto", "cambiato", "uguale")}
+    with psycopg.connect(owner) as c:
+        for n in nomi.values():
+            c.execute(
+                "INSERT INTO platform_identity (username_normalized, display_name) VALUES (%s, 'Sintetico')",
+                (n,),
+            )
+    punto, f = amb.banco.orologio(), foto()
+    with psycopg.connect(owner) as c:
+        c.execute("UPDATE platform_identity SET status = 'disattivato' WHERE username_normalized = %s", (nomi["tolto"],))  # fmt: skip
+        c.execute("UPDATE platform_identity SET auth_revision = 2 WHERE username_normalized = %s", (nomi["cambiato"],))  # fmt: skip
+    amb.banco.avanza(minutes=1)
+    with proprietario(owner) as e:
+        note = ripristino.esporta(e)
+        note["letto"] = amb.banco.orologio().isoformat()
+    f.torna()
+    vero = ripristino._piattaforma
+
+    def cade(*_: Any) -> None:
+        raise ConnectionError
+
+    with proprietario(owner) as e:
+        monkeypatch.setattr(ripristino, "_piattaforma", cade)
+        with pytest.raises(ConnectionError):
+            ripristino.riconcilia(e, punto, note, adesso=amb.banco.orologio())
+        monkeypatch.setattr(ripristino, "_piattaforma", vero)
+        esito = ripristino.riconcilia(e, punto, note, adesso=amb.banco.orologio())
+    assert all(a.gia_fatta for a in esito.aziende) and len(esito.gestori_tolti) == 2
+    with psycopg.connect(owner) as c:
+        stati = dict(c.execute("SELECT username_normalized, status FROM platform_identity").fetchall())
+        c.execute("DELETE FROM platform_identity WHERE username_normalized = ANY(%s)", (list(nomi.values()),))
+    assert [stati[nomi[k]] for k in ("tolto", "cambiato", "uguale")] == ["disattivato", "disattivato", "attivo"]  # fmt: skip
 
 
 def test_elenco_rovinato_o_punto_sbagliato_si_rifiutano(amb: Any, az: Azienda) -> None:

@@ -165,7 +165,7 @@ _REVOCA_SESSIONI_DISPOSITIVO = text(
     "RETURNING id"
 )
 # Con piu ripristini basta l'intervallo che li contiene: rimandare in piu non fa danni (DEC-222)
-MEMORIA_RIPRISTINO = timedelta(days=7)
+MEMORIA_RIPRISTINO = timedelta(days=30)
 _RIPRISTINO = text(
     "SELECT min(recovered_to), max(reopened_at) FROM restore_event WHERE tenant_id = :t AND reopened_at > :da"
 )
@@ -246,7 +246,7 @@ class EsitoHandshake(BaseModel):
     restore: RipristinoNoto | None = Field(
         default=None,
         description=(
-            "Il server e stato ripristinato negli ultimi sette giorni: il telefono rimanda, con gli stessi "
+            "Il server e stato ripristinato negli ultimi trenta giorni: il telefono rimanda, con gli stessi "
             "id, le registrazioni confermate fra `recovered_to` e `reopened_at` (DEC-222). Quelle rimaste "
             "rispondono `duplicate`."
         ),

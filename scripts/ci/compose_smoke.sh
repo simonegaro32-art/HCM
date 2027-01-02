@@ -277,9 +277,23 @@ psql_q "update account set status = 'sospeso', version = version + 1, auth_revis
 # Incidente: errore logico (righe cancellate per sbaglio), poi si torna indietro con la procedura intera.
 psql_q "delete from prova_pitr; delete from prova_persistenza;" >/dev/null
 incidente="$(date +%s)"
+ripristina() { infrastructure/compose/ripristina.sh "$ENV_FILE" "$@"; }
+if ripristina "$punto"; then echo "FAIL: ripristino senza conferma"; exit 1; fi
+# Un istante da cui non si puo tornare si scopre prima di togliere i dati: si rifiuta, e il database di adesso c'e ancora.
+if ripristina "2020-01-01 00:00:00+00" --sostituisci; then echo "FAIL: ripristino senza una copia adatta"; exit 1; fi
+dc up -d --wait --no-deps db
+[ "$(psql_q "select status from account where id = '$tolta'")" = "sospeso" ] || { echo "FAIL: dati tolti senza una copia adatta"; exit 1; }
+dc stop db   # e da fermo la procedura lo riaccende da sola, per non perdere l'ultimo file
+# Interrotto a database gia sostituito: ripartire da capo perderebbe la sospensione, quindi si rifiuta; si riprende.
 inizio="$(date +%s)"
-if infrastructure/compose/ripristina.sh "$ENV_FILE" "$punto"; then echo "FAIL: ripristino senza conferma"; exit 1; fi
-infrastructure/compose/ripristina.sh "$ENV_FILE" "$punto" --sostituisci || { echo "FAIL: ripristino"; dc logs --tail 40 db; exit 1; }
+setsid infrastructure/compose/ripristina.sh "$ENV_FILE" "$punto" --sostituisci & chi=$!
+until [ "$(cat "$ENV_FILE.ripristino/fase" 2>/dev/null)" = riconciliazione ]; do
+  kill -0 "$chi" 2>/dev/null || { echo "FAIL: ripristino"; dc logs --tail 40 db; exit 1; }
+  sleep 0.2
+done
+kill -- "-$chi"; wait "$chi" || true
+if ripristina "$punto" --sostituisci; then echo "FAIL: ripartito da capo dopo una interruzione"; exit 1; fi
+ripristina --riprendi || { echo "FAIL: ripristino"; dc logs --tail 40 db; exit 1; }
 wait_ready 18000
 fine="$(date +%s)"
 [ "$(psql_q "select string_agg(username_normalized || '=' || status, ',' order by username_normalized) from account where tenant_id = '$azienda'")" = "resta=attivo,tolta=sospeso" ] \
@@ -304,7 +318,10 @@ psql_q "update account set status = 'sospeso', version = version + 1, auth_revis
 segmento="$(psql_q 'select pg_walfile_name(pg_switch_wal())')"
 for _ in $(seq 1 30); do [[ ! "$(psql_q 'select last_archived_wal from pg_stat_archiver')" < "$segmento" ]] && break; sleep 1; done
 dc kill db >/dev/null; dc rm -f db >/dev/null; docker volume rm hcm-ci_pgdata >/dev/null
-infrastructure/compose/ripristina.sh "$ENV_FILE" ultimo --sostituisci || { echo "FAIL: ripristino dopo la perdita del disco"; dc logs --tail 40 db; exit 1; }
+esito=0; ripristina ultimo --sostituisci || esito=$?
+[ "$esito" = 4 ] || { echo "FAIL: ripristino dopo la perdita del disco, esito $esito"; dc logs --tail 40 db; exit 1; }
+[ -z "$(dc ps -q --status running api)" ] || { echo "FAIL: riaperto senza conferma"; exit 1; }
+ripristina --riprendi --riapri || { echo "FAIL: riapertura dopo la perdita del disco"; exit 1; }
 wait_ready 18000
 [ "$(psql_q "select string_agg(username_normalized || '=' || status, ',' order by username_normalized) from account where tenant_id = '$azienda'")" = "nuova=attivo,resta=sospeso,tolta=sospeso" ] \
   || { echo "FAIL: dati perduti con il disco"; exit 1; }

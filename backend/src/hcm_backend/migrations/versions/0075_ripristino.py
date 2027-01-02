@@ -8,7 +8,7 @@ registrazioni che il server aveva gia confermato: senza, sparirebbero in silenzi
 - `session.revoked_reason` ammette `restore`: le sessioni chiuse da un ripristino. Diverso da `admin`, che toglie valore al lavoro fatto
   senza rete dopo la chiusura: qui nessuno ha tolto l'accesso alla persona.
 
-Rollback: rifiutato (55000, nessuna modifica) se c'e stato un ripristino negli ultimi sette giorni, perche i telefoni possono ancora
+Rollback: rifiutato (55000, nessuna modifica) se c'e stato un ripristino negli ultimi trenta giorni, perche i telefoni possono ancora
 doverlo sapere. Le sessioni chiuse con `restore` diventano `logout` e restano chiuse.
 
 Revision ID: 0075
@@ -89,8 +89,8 @@ def downgrade() -> None:
         BEGIN
             FOR v_t IN SELECT id FROM public.tenant LOOP
                 PERFORM set_config('hcm.tenant_id', v_t::text, true);
-                IF EXISTS (SELECT 1 FROM public.restore_event WHERE reopened_at > now() - interval '7 days') THEN
-                    RAISE EXCEPTION 'downgrade 0075 rifiutato: c''e stato un ripristino negli ultimi sette giorni e i telefoni '
+                IF EXISTS (SELECT 1 FROM public.restore_event WHERE reopened_at > now() - interval '30 days') THEN
+                    RAISE EXCEPTION 'downgrade 0075 rifiutato: c''e stato un ripristino negli ultimi trenta giorni e i telefoni '
                         'possono ancora doverlo sapere. Nessuna modifica eseguita.' USING ERRCODE = '55000';
                 END IF;
                 UPDATE public.session SET revoked_reason = 'logout' WHERE revoked_reason = 'restore';

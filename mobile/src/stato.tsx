@@ -20,7 +20,7 @@ import { ArchivioCopieSqlite } from "./lavoro/archivio-sqlite";
 import { cancellaCopie, senzaCopie } from "./lavoro/copia-pura";
 import { conFilePronti, Lavoro } from "./lavoro/lavoro-pura";
 import { ArchivioSqlite } from "./sync/archivio-sqlite";
-import { Coda, TENUTA_CONFERMATE_MS, type Porta } from "./sync/coda";
+import { Coda, TENUTA_MASSIMA_MS, type Porta } from "./sync/coda";
 import { trasportoHttp } from "./sync/trasporto";
 
 /** Ogni quanto l'app, se è davanti, invia ciò che è in attesa e si aggiorna: una visita confermata compare entro 30 secondi. */
@@ -176,7 +176,7 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
     ottieniDb().then(
       (aperto) => {
         dbRef.current = aperto;
-        void new ArchivioSqlite(aperto.db).scordaConfermate(Date.now() - TENUTA_CONFERMATE_MS).catch((e: unknown) => segnalaErrore("confermate", e));
+        void new ArchivioSqlite(aperto.db).scordaConfermate(Date.now() - TENUTA_MASSIMA_MS).catch((e: unknown) => segnalaErrore("confermate", e));
         if (attivo) setDb(aperto);
       },
       (e: unknown) => {

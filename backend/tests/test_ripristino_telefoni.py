@@ -150,6 +150,29 @@ def test_sy_10_chi_e_stato_sospeso_dopo_il_punto_non_rientra_con_la_coda(
     assert [e for e, _ in invia(amb, p, c)] == ["conflict"]
 
 
+def test_sy_10_il_lavoro_fatto_da_sospeso_non_vale_nemmeno_se_poi_e_stato_riattivato(
+    amb: Amb, giro: SimpleNamespace, foto: Any
+) -> None:
+    """Sospeso alle 8:30 e riattivato alle 9:20, tutto dopo il punto: il database non ne saprebbe piu niente."""
+    g, p = giro, giro.p
+    punto, f = amb.banco.orologio(), foto()
+    url = f"/api/v1/tenants/{g.az.id}/accounts/{p.id}"
+    for ora, azione in (("08:30", "suspend"), ("09:20", "reactivate")):
+        quando(amb, g.m, ora)
+        versione = amb.client.get(url, headers=g.m.h).headers["etag"]
+        r = amb.client.post(f"{url}/{azione}", headers=g.m.h | {"If-Match": versione}, json={"reason_code": "prova"})  # fmt: skip
+        assert r.status_code == 200, r.text
+    c = fatto(p, g.a.id, "arrivo", "09:02")
+    quando(amb, g.m, "09:30")
+    incidente(amb.owner, f, punto, amb.banco.orologio())
+    quando(amb, g.m, "10:00")
+    versione = amb.client.get(url, headers=g.m.h).headers["etag"]
+    r = amb.client.post(f"{url}/reactivate", headers=g.m.h | {"If-Match": versione}, json={"reason_code": "prova"})  # fmt: skip
+    assert r.status_code == 200, r.text
+    rientra(amb, g.m, "10:10", p)
+    assert [e for e, _ in invia(amb, p, c)] == ["conflict"]
+
+
 def test_ft_12_guasto_lungo_si_lavora_sul_giro_noto_fino_alla_scadenza_del_titolo(
     amb: Amb, giro: SimpleNamespace, foto: Any
 ) -> None:
@@ -165,7 +188,7 @@ def test_ft_12_guasto_lungo_si_lavora_sul_giro_noto_fino_alla_scadenza_del_titol
     fuori = fatto(p, g.b.id, "arrivo", tardi)
     domani = istante(alle("07:00")) + timedelta(hours=27)
     amb.banco.orologio.ora = domani
-    incidente(amb.owner, f, punto, domani, elenco=False)
+    incidente(amb.owner, f, punto, domani)
     nome = amb.righe(g.az, "SELECT username_normalized FROM account WHERE id = %s", p.id)[0][0]
     p.h = amb.accesso(g.az, nome)
     telefono(amb, p)

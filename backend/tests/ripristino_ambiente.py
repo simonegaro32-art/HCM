@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
 
@@ -101,5 +101,3 @@ def svuota_ripristini_di_prova(owner_dsn: str) -> None:
             c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
             c.execute("DELETE FROM restore_event")
         c.execute("ALTER TABLE restore_event ENABLE TRIGGER USER")
-
-

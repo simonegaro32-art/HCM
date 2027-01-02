@@ -60,7 +60,8 @@ sleep "${ATTESA_DISCO:-95}"   # oltre un minuto: l'archivio lavora al suo passo
 rotto="$(date +%s)"
 dc kill db >/dev/null; kill "$chi"; wait "$chi" 2>/dev/null || true
 dc rm -f db >/dev/null; docker volume rm hcm-misura_pgdata >/dev/null
-infrastructure/compose/ripristina.sh "$F" ultimo --sostituisci; pronta
+infrastructure/compose/ripristina.sh "$F" ultimo --sostituisci || [ $? = 4 ]
+infrastructure/compose/ripristina.sh "$F" --riprendi --riapri; pronta
 rto2=$(($(date +%s) - rotto))
 rpo2="$(sql "select $rotto - floor(extract(epoch from max(quando)))::bigint from prova_battito")"
 dopo="$(sql "select count(*) from visit")"

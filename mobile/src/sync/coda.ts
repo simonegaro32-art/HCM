@@ -13,7 +13,7 @@
  *   resta in coda in stato "conflitto" con il motivo, per una scelta umana;
  * - le voci partono nell'ordine in cui sono state fatte: nessuna supera quella prima, anche se è in attesa di un nuovo tentativo;
  * - fa eccezione una voce che aspetta i suoi file (`pronta`, DEC-183): non parte, non viene contata come tentativo e non ferma le altre;
- * - una voce confermata resta da parte ancora tre giorni (`TENUTA_CONFERMATE_MS`): se il server viene ripristinato a un'ora precedente la
+ * - una voce confermata resta da parte ancora otto giorni (`TENUTA_CONFERMATE_MS`): se il server viene ripristinato a un'ora precedente la
  *   dimentica, e il telefono la rimanda con lo stesso id (DEC-222). Chi l'aveva ancora risponde "duplicato";
  * - errori di rete: nuovo tentativo con attesa esponenziale limitata, che chi chiama può saltare quando il server è tornato;
  * - ogni voce appartiene a un account (tenant_id, account_id; W-APP-011): la coda lavora
@@ -63,8 +63,13 @@ export interface Voce {
   readonly motivo: string | null;
 }
 
-/** Per quanto il telefono sa ancora rimandare ciò che il server aveva confermato. */
-export const TENUTA_CONFERMATE_MS = 72 * 3_600_000;
+/** Per quanto il telefono sa ancora rimandare ciò che il server aveva confermato: otto giorni, per un ripristino fino a una settimana indietro. */
+export const TENUTA_CONFERMATE_MS = 8 * 24 * 3_600_000;
+/**
+ * Pulizia all'apertura, prima di sapere dal server se c'è stato un ripristino: toglie solo ciò che non servirebbe comunque, perché il server
+ * ne parla per 30 giorni. Quella degli otto giorni si fa dopo un invio, quindi quando il telefono lo sa già.
+ */
+export const TENUTA_MASSIMA_MS = TENUTA_CONFERMATE_MS + 30 * 24 * 3_600_000;
 
 /** Il server è tornato indietro: ciò che aveva ricevuto fra i due istanti (ora del server) può non averlo più. */
 export interface Ripristino {

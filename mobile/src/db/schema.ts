@@ -90,7 +90,7 @@ export const MIGRAZIONI: readonly string[] = [
      dati BLOB NOT NULL,
      PRIMARY KEY (tenant_id, account_id, id)
    );`,
-  // Migrazione 8 (W-ARC-019, DEC-222): copia delle registrazioni già confermate, per tre giorni. Se il server torna a un'ora precedente
+  // Migrazione 8 (W-ARC-019, DEC-222): copia delle registrazioni già confermate, per otto giorni. Se il server torna a un'ora precedente
   // le ha dimenticate, e il telefono le rimanda. `stato`: com'era in coda quando è partita ("da_verificare" resta tale).
   `CREATE TABLE voce_confermata (
      id TEXT PRIMARY KEY NOT NULL,

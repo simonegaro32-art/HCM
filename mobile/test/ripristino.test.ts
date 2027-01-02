@@ -124,7 +124,7 @@ describe.each([
     expect(await coda.pendenti()).toEqual([]);
   });
 
-  it("vale solo per il proprio account, e dopo tre giorni il telefono non tiene più niente", async () => {
+  it("vale solo per il proprio account, e dopo otto giorni il telefono non tiene più niente", async () => {
     const archivio = crea();
     const mio = mondo(archivio);
     const suo = mondo(archivio, ALTRO);
