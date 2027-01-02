@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
+import { Text, TextInput } from "../componenti/Testo";
 import { useAzioniSessione, useStatoApp } from "../stato";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
 

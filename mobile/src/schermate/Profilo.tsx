@@ -1,7 +1,8 @@
 import { useNetworkState } from "expo-network";
 import { useCallback, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 
+import { Text } from "../componenti/Testo";
 import { giornoLungo, oggiIn, ora } from "../agenda/date-pura";
 import { useAdesso, useRilettura } from "../agenda/usoAgenda";
 import { MSG_LAVORO_OFFLINE_NON_VALIDO, MSG_REVOCATO } from "../auth/porta-offline-pura";

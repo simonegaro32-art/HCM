@@ -1,27 +1,29 @@
-/* Token visivi dell'hub (HCM-09 UI-PR-03; skill hcm-design §3). PROVVISORI (U5): font e palette sono una proposta
-   finché il titolare non li conferma. Questo è l'UNICO file con colori, font, misure e raggi: i componenti usano
-   solo var(--...). Font di sistema: nessun font esterno né da CDN (privacy, offline). */
+/* Token visivi dell'hub (HCM-09 UI-PR-03; skill hcm-design §3), approvati dal titolare il 2027-01-02 (DEC-220). Questo è
+   l'UNICO file con colori, font, misure e raggi: i componenti usano solo var(--...). Gli stessi colori stanno in
+   mobile/src/tema.ts. Il carattere è nel pacchetto (packages/caratteri), mai da Internet. */
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 200 800; font-display: swap; src: url("../../../packages/caratteri/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 200 800; font-display: swap; src: url("../../../packages/caratteri/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
 :root {
-  --font-testo: "Segoe UI", "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
+  --font-testo: "Atkinson Hyperlegible Next", Verdana, sans-serif;
   --font-numeri: tabular-nums;
 
-  /* neutri caldi + un solo accento */
-  --colore-sfondo: #f6f4ef;
+  --colore-sfondo: #ffffff;
   --colore-superficie: #ffffff;
-  --colore-bordo: #c9c4b8;
-  --colore-testo: #1f1d19;
-  --colore-testo-secondario: #4d493f;
-  --colore-accento: #1d5c63;
+  --colore-tinta: #eaf2f1; /* riga scelta, passaggio del mouse */
+  --colore-bordo: #cdd8d6; /* righe che separano */
+  --colore-bordo-campo: #66736f; /* contorno di campi e pulsanti: 3:1 sul bianco */
+  --colore-testo: #17211f;
+  --colore-testo-secondario: #4b5956;
+  --colore-accento: #125e66;
   --colore-su-accento: #ffffff;
-  --colore-intestazione: #24312f;
-  --colore-su-intestazione: #f6f4ef;
-  --colore-focus: #8a4b00;
+  --colore-focus: #17211f;
 
   /* semantici: sempre accompagnati da testo e simbolo */
   --colore-errore: #8f1d1d;
   --colore-errore-sfondo: #fbeceb;
-  --colore-attenzione: #6b4a00;
-  --colore-attenzione-sfondo: #fbf1d8;
+  --colore-attenzione: #694600;
+  --colore-attenzione-sfondo: #fff2cf;
   --colore-ok: #14532d;
   --colore-ok-sfondo: #e6f2e8;
 
@@ -32,12 +34,16 @@
   --spazio-6: 24px;
   --spazio-8: 32px;
 
-  --raggio: 4px;
+  --raggio: 6px;
   --bordo: 1px solid var(--colore-bordo);
+  --bordo-campo: 1px solid var(--colore-bordo-campo);
+  --altezza-tocco: 2.75rem; /* 44px */
   --dimensione-testo: 1rem;
-  --dimensione-titolo: 1.25rem;
+  --dimensione-sezione: 1.25rem;
+  --dimensione-titolo: 1.625rem;
   --peso-normale: 400;
   --peso-forte: 700;
   --larghezza-modulo: 28rem;
+  --larghezza-righe: 45rem;
   --durata-cambio: 120ms;
 }

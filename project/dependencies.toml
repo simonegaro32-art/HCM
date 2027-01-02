@@ -943,6 +943,18 @@ alternative = "expo-document-picker e expo-sharing (due librerie al posto di una
 approvazione = "W-CHT-003, DEC-183, delega del titolare DEC-20"
 
 [[pacchetto]]
+nome = "expo-font"
+versione = "58.0.12"
+ecosistema = "npm"
+repository = "github.com/expo/expo"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Include nell'app il carattere di packages/caratteri (solo plugin di configurazione; nessun caricamento da rete)"
+alternative = "copia a mano dei file nel progetto nativo, che si perde a ogni prebuild"
+approvazione = "Fase Design D1, DEC-221, delega del titolare DEC-20"
+
+[[pacchetto]]
 nome = "expo-image-picker"
 versione = "58.0.10"
 ecosistema = "npm"

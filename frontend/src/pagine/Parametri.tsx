@@ -2,6 +2,7 @@
 // solo se il server risponde alla lettura (403 = nascosta: i permessi li decide il backend). Ogni modifica passa da
 // un passo di conferma (valore vecchio -> nuovo); la validazione locale e solo una guida, il server resta autoritativo.
 // Nessun suggerimento di valori e nessuna simulazione (HCM-09 §8). Nessun "salvato" prima della risposta.
+import { NOMI } from "../testi/parole";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Client } from "../api/client";
 import { useSede } from "../contesto/sede";
@@ -419,7 +420,7 @@ export default function Parametri({ client }: { client: Client }) {
 
   return (
     <section aria-labelledby="titolo-parametri">
-      <h2 id="titolo-parametri">Parametri</h2>
+      <h2 id="titolo-parametri">{NOMI.parametri}</h2>
       <p>
         Valori che regolano margini di viaggio, tolleranze e orari dei controlli. Il valore di una sede, se c'è, prevale su quello dell'azienda.
         Gli intervalli consigliati sono provvisori: sono valori di partenza da calibrare, non un obbligo.

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 
+import { Text } from "../componenti/Testo";
 import { aperta, filtra, linkNavigazione, orario, previsto, sposta, testoStato, type Filtro } from "../agenda/agenda-pura";
 import { giornoLungo, oggiIn, ora } from "../agenda/date-pura";
 import { useAdesso } from "../agenda/usoAgenda";

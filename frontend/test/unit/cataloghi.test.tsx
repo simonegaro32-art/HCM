@@ -10,6 +10,7 @@ import Cataloghi from "../../src/pagine/Cataloghi";
 import { creaServitoreCataloghi, ID, type OpzioniCataloghi } from "./servitoreCataloghi";
 import { avviaGestione } from "./servitoreGestione";
 import { problema, PWD, sedeA, TENANT } from "./servitore";
+import { haPagina } from "./menu";
 
 afterEach(() => {
   cleanup();
@@ -136,16 +137,16 @@ test("menu: Direzione e Amministrativo vedono «Cataloghi», l'Operatore no", as
     scrivi("Nome utente", "utente.prova");
     scrivi("Password", PWD);
     clic("Accedi");
-    await screen.findByRole("button", { name: "Il mio account" });
+    await screen.findByRole("button", { name: "Impostazioni" });
   }
   await entra("D");
-  expect(screen.getByRole("button", { name: "Cataloghi" })).toBeTruthy();
+  expect(haPagina("cataloghi")).toBe(true);
   cleanup();
   await entra("A");
-  expect(screen.getByRole("button", { name: "Cataloghi" })).toBeTruthy();
+  expect(haPagina("cataloghi")).toBe(true);
   cleanup();
   await entra("O");
-  expect(screen.queryByRole("button", { name: "Cataloghi" })).toBeNull();
+  expect(haPagina("cataloghi")).toBe(false);
 });
 
 // --- Aggiungi, rinomina, disattiva, riattiva ---

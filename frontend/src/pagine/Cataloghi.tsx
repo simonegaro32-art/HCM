@@ -2,6 +2,7 @@
 // azienda. Sola lettura per chi non puo scrivere: la scrittura e della Direzione (PER-054); la pagina mostra i pulsanti
 // solo alla Direzione e, se il server risponde 403 a una scrittura (mandato parziale), passa subito in sola lettura.
 // Nessuna bozza d'esempio (scelta del titolare ancora aperta). Nessun «salvato» prima della risposta del server.
+import { NOMI } from "../testi/parole";
 import { useCallback, useState } from "react";
 import type { Profilo } from "../api/accesso";
 import type { Client } from "../api/client";
@@ -36,10 +37,10 @@ export default function Cataloghi({ client, profilo, sessioneScaduta, fuso }: { 
 
   return (
     <section aria-labelledby="titolo-cataloghi">
-      <h2 id="titolo-cataloghi">Cataloghi</h2>
+      <h2 id="titolo-cataloghi">{NOMI.cataloghi}</h2>
       <p>Qualifiche, tipi di dotazione e prestazioni dell'azienda, comuni a tutte le sedi. Il codice di ogni elemento non si cambia; nulla si cancella.</p>
       {!puoScrivere && <p className="messaggio">Sola lettura: i cataloghi li modificano la Direzione e l'Amministrativo con la delega di configurazione su tutte le sedi.</p>}
-      <nav className="pagine" aria-label="Cataloghi">
+      <nav className="pagine" aria-label={NOMI.cataloghi}>
         {voce("qualifiche", "Qualifiche")}
         {voce("dotazioni", "Tipi di dotazione")}
         {voce("prestazioni", "Prestazioni")}

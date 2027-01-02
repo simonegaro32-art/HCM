@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { VISITE_MASSIME } from "./api";
 import Scenari, { type ContestoScenari } from "./Scenari";
 
-const RILETTO = "Attenzione: la riorganizzazione potrebbe essere già stata confermata. Guarda le visite rimaste da sistemare nella pagina «Conflitti operativi».";
+const RILETTO = "Attenzione: la riorganizzazione potrebbe essere già stata confermata. Guarda le visite rimaste da sistemare nella pagina «Visite con problemi».";
 
 export default function Colpite({ ctx, visite, chi, suConfermato, suRileggi }: { ctx: ContestoScenari; /** `null`: non si e riusciti a leggerle. */ visite: string[] | null; chi: string; suConfermato(testo: string): void; /** Una conferma forse arrivata: la pagina rilegge e questo riquadro si toglie. */ suRileggi(testo: string): void }) {
   const [aperto, setAperto] = useState(false);
   const riga = useRef<HTMLParagraphElement>(null);
   useEffect(() => { riga.current?.focus(); }, []);
-  if (visite === null) return <p ref={riga} tabIndex={-1} className="messaggio attenzione">Attenzione: non è stato possibile controllare le visite già confermate. Guarda la pagina «Conflitti operativi».</p>;
+  if (visite === null) return <p ref={riga} tabIndex={-1} className="messaggio attenzione">Attenzione: non è stato possibile controllare le visite già confermate. Guarda la pagina «Visite con problemi».</p>;
   if (visite.length === 0) return <p ref={riga} tabIndex={-1} role="status">Nessuna visita confermata è diventata da sistemare.</p>;
   return (
     <>

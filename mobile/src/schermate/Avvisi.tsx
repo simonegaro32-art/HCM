@@ -1,7 +1,8 @@
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 
+import { Text } from "../componenti/Testo";
 import { useAdesso } from "../agenda/usoAgenda";
 import { ora } from "../agenda/date-pura";
 import { arrivato, perQuando, testoArgomento, testoBanda, testoGravita, testoNovita, titoloAvviso, type Avviso } from "../avvisi/avvisi-pura";

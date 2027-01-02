@@ -1,9 +1,10 @@
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useIsFocused } from "@react-navigation/native";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Text } from "../componenti/Testo";
 import { useAdesso } from "../agenda/usoAgenda";
 import { annunciNuovi, chatDaLeggere } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";

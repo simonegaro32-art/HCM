@@ -1,6 +1,7 @@
 // Pagina «Conflitti operativi» (W-VIS-001, W-VIS-002, HCM-09 UI-VIS-11). Chi la usa: l'Amministrativo alla scrivania, con le
 // visite dei prossimi giorni da rimettere a posto. Azione primaria: aprire un conflitto e cercare un rimedio. Dati: causa,
 // risorsa, orario della visita e fattibilita; mai il nome del paziente (UI-PR-05). Il permesso lo decide il server (403).
+import { NOMI } from "../testi/parole";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Client } from "../api/client";
 import { Messaggio, Selezione } from "../componenti/moduli";
@@ -133,7 +134,7 @@ export default function Conflitti({ client, suNegato, suAperti, suApriRichiesta,
   if (negato) {
     return (
       <section aria-labelledby={`${id}-t`}>
-        <h2 id={`${id}-t`}>Conflitti operativi</h2>
+        <h2 id={`${id}-t`}>{NOMI.conflitti}</h2>
         <Messaggio testo="Errore: il tuo accesso non consente di vedere i conflitti di questa sede. Se ti serve, chiedilo alla Direzione." />
       </section>
     );
@@ -141,7 +142,7 @@ export default function Conflitti({ client, suNegato, suAperti, suApriRichiesta,
   const filtrato = filtri.stato !== "aperto" || filtri.causa !== undefined;
   return (
     <section aria-labelledby={`${id}-t`}>
-      <h2 id={`${id}-t`}>Conflitti operativi</h2>
+      <h2 id={`${id}-t`}>{NOMI.conflitti}</h2>
       <p>Visite, richieste e turni della sede {sede.name} ({sede.code}) che hanno un problema da guardare. Una visita confermata resta confermata: qui vedi se adesso si può ancora fare.</p>
       <Telefono client={client} tenantId={tenantId} siteId={siteId} fuso={fuso} fallimento={fallimento} giro={giro} suApriVisita={suApriVisita} />
       {aperti !== undefined && <p>Conflitti aperti nella sede: <strong>{aperti}</strong></p>}

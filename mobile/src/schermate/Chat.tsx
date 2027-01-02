@@ -1,9 +1,10 @@
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useIsFocused } from "@react-navigation/native";
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
-import { KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Text, TextInput } from "../componenti/Testo";
 import { FILE_MASSIMI, spiega, type FileScelto } from "../file/file-pura";
 import { ora } from "../agenda/date-pura";
 import { useAdesso, useRilettura } from "../agenda/usoAgenda";

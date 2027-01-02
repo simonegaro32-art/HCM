@@ -219,7 +219,7 @@ export default function Checklist({ client, suNegato }: { client: Client; suNega
         ) : tipi === "errore" ? (
           <p role="alert">Errore: i tipi di dotazione non si sono caricati. Ricarica la pagina.</p>
         ) : attivi.length === 0 && standard.items.length === 0 ? (
-          <p>Nei cataloghi non c'è ancora nessun tipo di dotazione attivo: aggiungilo in Cataloghi.</p>
+          <p>Non c'è ancora nessun tipo di dotazione attivo: aggiungilo in «Prestazioni e qualifiche».</p>
         ) : (
           <form className="modulo" onSubmit={(ev) => void salvaStandard(ev)}>
             <fieldset>

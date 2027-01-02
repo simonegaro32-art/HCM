@@ -179,7 +179,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
           {v.open_conflicts > 0 && !chiusa(v) && (
             <div className="messaggio attenzione">
               <p>Attenzione: {v.open_conflicts === 1 ? "c'è un problema aperto" : `ci sono ${v.open_conflicts} problemi aperti`} su questa visita{v.feasibility_reasons.length ? `: ${v.feasibility_reasons.map(testoCausa).join(", ")}` : ""}.</p>
-              <button type="button" onClick={() => vai({ t: "conflitti" })}>Vedi i conflitti operativi</button>
+              <button type="button" onClick={() => vai({ t: "conflitti" })}>Vedi le visite con problemi</button>
             </div>
           )}
           {v.execution_events.length > 0 && (

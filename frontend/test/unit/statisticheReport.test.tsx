@@ -9,6 +9,7 @@ import { oraFino, riassunto } from "../../src/statistiche/reportApi";
 import { passoPer } from "../../src/statistiche/scelte";
 import { creaServitore, json, problema, sedeA } from "./servitore";
 import { CALCOLO, creaServitoreStatistiche, esitoStat, lavoroStat, modelloStat, SEDI_STAT } from "./servitoreStatistiche";
+import { apriPagina } from "./menu";
 
 type S = components["schemas"];
 let salvati: string[] = [];
@@ -31,7 +32,7 @@ function monta(risposte: Parameters<typeof creaServitoreStatistiche>[0] = {}) {
   render(<App client={creaClient("http://api.prova", fetchFinto as typeof fetch)} />);
   return st;
 }
-const apri = async () => { fireEvent.click(await screen.findByRole("button", { name: "Statistiche" })); await screen.findByRole("button", { name: "Calcola" }); };
+const apri = async () => { await apriPagina("statistiche"); await screen.findByRole("button", { name: "Calcola" }); };
 const clic = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const campo = (nome: string, value: string) => fireEvent.change(screen.getByLabelText(nome), { target: { value } });
 const inCoda = () => json(202, lavoroStat({ state: "in_attesa", result: null }));

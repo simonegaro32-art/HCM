@@ -1,4 +1,4 @@
-import { NavigationContainer } from "@react-navigation/native";
+import { DefaultTheme, NavigationContainer, type Theme } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -19,8 +19,18 @@ import { Segnala } from "./src/schermate/Segnala";
 import { Visita } from "./src/schermate/Visita";
 import { Wipe } from "./src/schermate/Wipe";
 import { FornitoreStato, useStatoApp } from "./src/stato";
+import { carattere, colori } from "./src/tema";
 
 const Stack = createNativeStackNavigator<Rotte & RotteAccesso>();
+
+const normale = { fontFamily: carattere, fontWeight: "400" } as const;
+const forte = { fontFamily: carattere, fontWeight: "700" } as const;
+/** Titoli e frecce in alto: stesso carattere e stessi colori delle schermate. */
+const tema: Theme = {
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, primary: colori.accento, background: colori.sfondo, card: colori.sfondo, text: colori.testo, border: colori.bordo },
+  fonts: { regular: normale, medium: normale, bold: forte, heavy: forte },
+};
 
 /** Le schermate di lavoro esistono solo con una sessione presente: senza, c'è solo l'Accesso. */
 function Navigazione() {
@@ -58,7 +68,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <FornitoreStato>
-        <NavigationContainer>
+        <NavigationContainer theme={tema}>
           <Navigazione />
         </NavigationContainer>
         <StatusBar style="auto" />

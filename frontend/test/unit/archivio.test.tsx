@@ -20,6 +20,7 @@ async function avvia(hub: Opzioni["hub"]) {
 }
 type Server = ReturnType<typeof creaServitore>;
 const ricerche = (s: Server) => s.hub.chiamate.filter((c) => c.coda === "/chat/search").map((c) => Object.fromEntries(c.query));
+const cerca = () => fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: "Cerca" })); // non quello del menu
 const clic = (nome: RegExp | string) => fireEvent.click(screen.getByRole("button", { name: nome }));
 const scegli = (etichetta: string, valore: string) => fireEvent.change(screen.getByLabelText(etichetta), { target: { value: valore } });
 const risultati = async () => within(await screen.findByRole("list", { name: "Risultati" })).getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
@@ -36,7 +37,7 @@ test("si apre con l'archivio più recente; parole e filtri vanno al server e si 
   scegli("Allegati", "pdf");
   scegli("Urgenza", "risolta");
   expect(ricerche(s)).toHaveLength(1); // si cerca solo premendo
-  clic("Cerca");
+  cerca();
   await screen.findByText("Nessun risultato. Prova con meno parole o meno filtri.");
   expect(ricerche(s)[1]).toEqual({ q: "guanti", kind: "sede", operator: OPA, from: "2026-12-01", to: "2026-12-14", attachment: "pdf", urgent: "risolta" });
   clic("Togli parole e filtri");
@@ -48,7 +49,7 @@ test("si dice in quale file si è trovato e che cosa non si è potuto guardare",
   const [a, b] = [allegato(1, "verbale.pdf"), allegato(2, "altro.pdf")];
   await avvia({ archivio: [{}, { items: [trovato(1, { attachments: [a, b], found_in_files: [a.id] }), trovato(2, { kind: "annuncio", title: "Orario", operator_name: null, archived_at: "2026-12-10T08:00:00Z" })], pending_files: 1, partial_files: 1, unreadable_files: 2 }, { searches_files: false }] });
   scegli("Parole da cercare (facoltative)", "guanti");
-  clic("Cerca");
+  cerca();
   await screen.findByText("Trovato dentro il file «verbale.pdf».");
   expect(await risultati()).toEqual(["Neri Anna: canale della sede", "Annuncio: Orario"]);
   expect(screen.getByText(/^Attenzione: 1 allegato non è ancora stato letto e per ora si trova solo dal nome/)).toBeTruthy();
@@ -56,7 +57,7 @@ test("si dice in quale file si è trovato e che cosa non si è potuto guardare",
   expect(screen.getByText(/^1 allegato è stato letto solo in parte/)).toBeTruthy();
   expect(screen.getByText(/^2 allegati non si riescono a leggere e si trovano solo dal nome/)).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "Apri la conversazione" })).toHaveLength(1); // un annuncio non ne ha
-  clic("Cerca");
+  cerca();
   await screen.findByText(/^Con il tuo accesso la ricerca guarda i testi e i nomi dei file/);
 });
 
@@ -82,7 +83,7 @@ test("messaggi vicini, conversazione e ritorno ai risultati", async () => {
 test("i più vecchi si aggiungono senza doppioni, con i filtri della ricerca fatta", async () => {
   const s = await avvia({ archivio: [{}, { items: [trovato(3), trovato(2)], next_cursor: "dopo" }, { items: [trovato(2), trovato(1)] }] });
   scegli("Parole da cercare (facoltative)", "uno");
-  clic("Cerca");
+  cerca();
   await screen.findByText(/^I più recenti: 2 risultati/);
   scegli("Parole da cercare (facoltative)", "altro"); // scritto e non cercato
   clic("Mostra i più vecchi");
@@ -97,7 +98,7 @@ test("errori: si dice che cosa correggere, e i risultati di prima non restano so
   await avvia({ forza: { "GET /chat/search": [primo, non("q", "ricerca_senza_parole"), non("to", "periodo_non_valido"), () => Promise.reject(new TypeError("rete")), () => problema(403, "permesso_negato")] } });
   await risultati();
   for (const atteso of [/da una a otto parole/, /il periodo non è valido/, /non raggiungibile|connessione|server/i, /non consente di cercare/]) {
-    clic("Cerca");
+    cerca();
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(atteso));
     expect(screen.queryByRole("list", { name: "Risultati" })).toBeNull();
   }

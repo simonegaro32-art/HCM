@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Modal, Pressable, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { Text } from "../componenti/Testo";
 import { eFoto, FILE_MASSIMI, genere, peso, statoInUscita, testoRifiuto, type FileLetto, type FileScelto } from "../file/file-pura";
 import { apriDocumento, apriFoto, chiudiFoto, scatta, scegliDocumento, scegliFoto, type Scelti } from "../file/telefono";
 import { fileVietati } from "../lavoro/lavoro-pura";

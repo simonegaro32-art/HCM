@@ -3,11 +3,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { creaClient } from "../../src/api/client";
-import Lavoro from "../../src/componenti/Lavoro";
+import { Suspense, useState } from "react";
+import Lavoro, { type PaginaLavoro } from "../../src/componenti/Lavoro";
 import { ProviderSede, type ContestoSede } from "../../src/contesto/sede";
 import { testoEvento, testoValore } from "../../src/hub/testi";
 import { corpoVista, daVista, ordina, partenza, passa, scartoDi } from "../../src/hub/vista";
 import { daRiprendere, daSalvare } from "../../src/richieste/modModello";
+import type { Meta } from "../../src/hub/contesto";
+import { NOMI as PAROLE } from "../../src/testi/parole";
 import { json, problema, sedeA, TENANT } from "./servitore";
 import { creaHub, evento, IO, PAZ, RIC, visita, type OpzioniHub } from "./servitoreHub";
 import { NOMI, OPA, OPB, VEA, VEB, VIS } from "./datiVisite";
@@ -17,6 +20,19 @@ const FUSO = "Europe/Rome";
 const V2 = "f2000000-0000-4000-8000-000000000002";
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: ADESSO }); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+/** Il pezzo di App che serve qui: una pagina alla volta; «vai» verso una visita apre Visite, il resto esce. */
+const DA_PROVARE: PaginaLavoro[] = ["inizio", "visite", "cerca", "storico", "esporta", "bozze"];
+function Pagine({ client, vai }: { client: ReturnType<typeof creaClient>; vai: (m: Meta) => void }) {
+  const [x, setX] = useState<{ p: PaginaLavoro; visita?: { id: string; bozza?: string | undefined }; n: number }>({ p: "inizio", n: 0 });
+  const [fermo, setFermo] = useState(false);
+  return (
+    <>
+      <nav aria-label="Menu di prova">{DA_PROVARE.map((p) => <button key={p} type="button" disabled={fermo} onClick={() => setX({ p, n: x.n + 1 })}>{PAROLE[p]}</button>)}</nav>
+      <Suspense><Lavoro key={`${x.p}-${x.n}`} client={client} pagina={x.p} visita={x.visita} suInvio={setFermo} vai={(m) => (m.t === "visita" ? setX({ p: "visite", visita: m, n: x.n + 1 }) : vai(m))} /></Suspense>
+    </>
+  );
+}
 
 function monta(opz: OpzioniHub = {}) {
   const hub = creaHub(opz);
@@ -32,8 +48,8 @@ function monta(opz: OpzioniHub = {}) {
     return problema(404, "non_trovato");
   });
   const contesto: ContestoSede = { tenantId: TENANT, accountId: IO, sede: sedeA, leggiBozza: () => "", scriviBozza: () => undefined, sessioneScaduta: scaduta, sedeNonValida: vi.fn() };
-  render(<ProviderSede value={contesto}><Lavoro client={creaClient("http://hub.test", finto)} vai={vai} /></ProviderSede>);
-  const pagina = (nome: string) => fireEvent.click(within(screen.getByRole("navigation", { name: "Pagine della sede" })).getByRole("button", { name: nome }));
+  render(<ProviderSede value={contesto}><Pagine client={creaClient("http://hub.test", finto)} vai={vai} /></ProviderSede>);
+  const pagina = (p: PaginaLavoro) => fireEvent.click(within(screen.getByRole("navigation", { name: "Menu di prova" })).getByRole("button", { name: PAROLE[p] }));
   return { ...hub, vai, scaduta, pagina };
 }
 const settimana = [visita({ agreed_start: "2026-12-14T08:00:00Z" }), visita({ id: V2, agreed_start: "2026-12-15T10:00:00Z", patient_name: "Ugo Verdi", feasibility_state: "non_fattibile", feasibility_reasons: ["veicolo_indisponibile"], open_conflicts: 1, operators: [{ id: OPB, name: "Bruno Gialli" }], operator_ids: [OPB], vehicle: { id: VEB, code: "MEZZO-2" }, priority: "urgente" })];
@@ -171,7 +187,7 @@ test("personalizzare: nasconde, sposta e salva; un'altra finestra viene segnalat
 
 test("visita ritardata da un'urgenza: accanto al concordato c'e quando comincia davvero, in calendario, tabella e dettaglio", async () => {
   const s = monta({ visite: [visita({ agreed_start: "2026-12-14T08:00:00Z", expected_start: "2026-12-14T08:08:00Z" }), visita({ id: V2, agreed_start: "2026-12-15T10:00:00Z", patient_name: "Ugo Verdi" })] });
-  s.pagina("Visite");
+  s.pagina("visite");
   const cal = await screen.findByRole("region", { name: "Calendario" });
   expect(within(cal).getAllByText(/^Prevista alle/).map((x) => x.textContent)).toEqual(["Prevista alle 09:08"]);
   expect(within(screen.getByRole("region", { name: "Tabella" })).getAllByText(/prevista alle 09:08/)).toHaveLength(1);
@@ -182,7 +198,7 @@ test("visita ritardata da un'urgenza: accanto al concordato c'e quando comincia 
 
 test("visite: calendario e tabella mostrano le stesse visite, filtri e scelta sono comuni", async () => {
   const s = monta({ visite: settimana });
-  s.pagina("Visite");
+  s.pagina("visite");
   const cal = await screen.findByRole("region", { name: "Calendario" });
   const tab = screen.getByRole("region", { name: "Tabella" });
   const nomi = (e: HTMLElement) => within(e).getAllByRole("button", { name: /^Apri la visita/ }).map((b) => /, (\w+ \w+)/.exec(b.getAttribute("aria-label")!)![1]);
@@ -206,7 +222,7 @@ test("visite: calendario e tabella mostrano le stesse visite, filtri e scelta so
 
 test("visite: la storia mostra prima, dopo, motivo e autore; nessun comando per cambiarla", async () => {
   const s = monta({ visite: settimana, storia: [evento()] });
-  s.pagina("Visite");
+  s.pagina("visite");
   fireEvent.click(within(await screen.findByRole("region", { name: "Tabella" })).getByRole("button", { name: /Rosa Bianchi/ }));
   const tabella = await screen.findByRole("table", { name: /Che cosa è successo/ });
   expect(tabella.textContent).toContain("Visita modificata");
@@ -217,7 +233,7 @@ test("visite: la storia mostra prima, dopo, motivo e autore; nessun comando per 
 
 test("visite: un caricamento fallito non lascia sotto le date nuove i dati vecchi", async () => {
   const s = monta({ visite: settimana, forza: { "GET /visits": [() => json(200, { items: settimana, next_cursor: null, as_of: "2026-12-14T09:00:00Z" }), () => { throw new TypeError("rete"); }] } });
-  s.pagina("Visite");
+  s.pagina("visite");
   await screen.findByRole("region", { name: "Tabella" });
   fireEvent.click(screen.getByRole("button", { name: "Settimana dopo" }));
   await waitFor(() => expect(s.chiamate.filter((c) => c.coda === "/visits")).toHaveLength(2));
@@ -227,7 +243,7 @@ test("visite: un caricamento fallito non lascia sotto le date nuove i dati vecch
 
 test("viste: salva, rinomina, nome gia usato, predefinita al ritorno, elimina senza toccare le visite", async () => {
   const s = monta({ visite: settimana });
-  s.pagina("Visite");
+  s.pagina("visite");
   await screen.findByRole("region", { name: "Tabella" });
   fireEvent.change(screen.getByLabelText("Operatore"), { target: { value: OPB } });
   const salva = (nome: string) => {
@@ -243,8 +259,8 @@ test("viste: salva, rinomina, nome gia usato, predefinita al ritorno, elimina se
   fireEvent.click(screen.getByRole("button", { name: "Annulla" }));
   fireEvent.click(screen.getByRole("button", { name: "Aprila sempre all'inizio" }));
   expect(await screen.findByText(/si aprirà da sola/)).toBeTruthy();
-  s.pagina("Inizio");
-  s.pagina("Visite");
+  s.pagina("inizio");
+  s.pagina("visite");
   await screen.findByRole("region", { name: "Tabella" });
   expect((screen.getByLabelText("Operatore") as HTMLSelectElement).value).toBe(OPB);
   expect((screen.getByLabelText("Vista") as HTMLSelectElement).value).toBe(s.viste[0]!.id);
@@ -257,10 +273,10 @@ test("viste: salva, rinomina, nome gia usato, predefinita al ritorno, elimina se
 
 test("cerca: solo premendo Cerca, gruppi vietati assenti, risultati apribili, piu risultati", async () => {
   const s = monta({ ricerca: { patients: { items: [{ id: PAZ, first_name: "Rosa", last_name: "Bianchi", phone: "0600000" }], has_more: true }, visits: { items: [], has_more: false }, operators: null, vehicles: null } });
-  s.pagina("Cerca");
+  s.pagina("cerca");
   const campo = await screen.findByLabelText("Che cosa cerchi");
   fireEvent.change(campo, { target: { value: "b" } });
-  fireEvent.click(screen.getByRole("button", { name: "Cerca", hidden: false, current: false }));
+  fireEvent.click(within(screen.getByRole("search")).getByRole("button", { name: "Cerca" }));
   expect(await screen.findByText(/almeno 2 caratteri/)).toBeTruthy();
   fireEvent.change(campo, { target: { value: "  bian  rosa " } });
   expect(s.chiamate.some((c) => c.coda === "/search")).toBe(false);
@@ -276,7 +292,7 @@ test("cerca: solo premendo Cerca, gruppi vietati assenti, risultati apribili, pi
 
 test("storico della sede: periodo nel fuso della sede, limite di 31 giorni, solo lettura", async () => {
   const s = monta({ storia: [evento()] });
-  s.pagina("Storico");
+  s.pagina("storico");
   const tabella = await screen.findByRole("table", { name: /Eventi della sede/ });
   expect(tabella.textContent).toContain("Rosa Bianchi");
   const c = s.chiamate.find((x) => x.coda === "/operational-history")!;
@@ -292,7 +308,7 @@ test("storico della sede: periodo nel fuso della sede, limite di 31 giorni, solo
 test("bozze: elenco, avviso se la visita e cambiata, riprende e scarta solo dopo conferma", async () => {
   const b = { id: "ee100000-0000-4000-8000-000000000001", kind: "modifica_visita" as const, visit_id: VIS, request_id: RIC, base_version: 1, patient_name: "Rosa Bianchi", agreed_start: "2026-12-21T08:00:00Z", stale: true, created_at: "2026-12-14T08:00:00Z", updated_at: "2026-12-14T08:30:00Z", version: 2, new_request: null, visit_change: { inizio: "", minuti: "45", veicolo: "", operatori: {}, conducente: "", domicilio: false } };
   const s = monta({ bozze: [b], visite: settimana });
-  s.pagina("Bozze");
+  s.pagina("bozze");
   expect(await screen.findByText(/la visita è cambiata dopo la bozza/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /^Scarta: Modifica/ }));
   expect(s.bozze).toHaveLength(1);

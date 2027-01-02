@@ -11,7 +11,7 @@ export const TITOLI: Record<string, string> = {
   veicoli: "Veicoli",
   prestazioni: "Prestazioni",
   turni: "Turni",
-  parametri: "Parametri",
+  parametri: "Regole",
   verifica: "Verifica e completamento",
 };
 
@@ -32,10 +32,10 @@ export const IN_ARRIVO = "In arrivo: si configureranno con una prossima versione
 /** Cosa manca, per ogni codice dei minimi (DEC-69). */
 export const MANCANTI: Record<string, string> = {
   sedi_mancanti: "Manca una sede. Rivolgiti al gestore della piattaforma.",
-  qualifica_mancante: "Manca almeno una qualifica attiva: aggiungila in Cataloghi.",
+  qualifica_mancante: "Manca almeno una qualifica attiva: aggiungila in «Prestazioni e qualifiche».",
   operatore_mancante: "Manca almeno un operatore attivo con una qualifica: aggiungilo in Operatori.",
   veicolo_mancante: "Manca almeno un veicolo attivo: aggiungilo in Veicoli.",
-  prestazione_mancante: "Manca almeno una prestazione attiva: aggiungila in Cataloghi.",
+  prestazione_mancante: "Manca almeno una prestazione attiva: aggiungila in «Prestazioni e qualifiche».",
   parametri_non_confermati: "I parametri non sono ancora confermati dalla Direzione.",
 };
 

@@ -369,7 +369,6 @@ export default function Account(props: Props) {
 
   return (
     <div className="account">
-      <h1>Il mio account</h1>
       {erroreStato && (
         <div>
           <Messaggio testo={erroreStato} />

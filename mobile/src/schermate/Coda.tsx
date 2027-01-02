@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 
+import { Text } from "../componenti/Testo";
 import { useAdesso } from "../agenda/usoAgenda";
 import { MSG_REVOCATO, puoMostrareContenuto } from "../auth/porta-offline-pura";
 import { TESTO_PROBLEMA } from "../file/file-pura";

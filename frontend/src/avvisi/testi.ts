@@ -10,7 +10,7 @@ type Categoria = Avviso["category"];
 export const GRAVITA: Record<Avviso["severity"], string> = { urgente: "Urgente (!)", importante: "Importante", informativa: "Informativo" };
 /** Solo quelle che arrivano all'ufficio: le altre sono per l'app degli operatori. */
 export const CATEGORIE: { valore: Categoria; testo: string }[] = [
-  { valore: "conflitto", testo: "Conflitti operativi" }, { valore: "esecuzione", testo: "Visite non fatte" }, { valore: "segnalazione", testo: "Segnalazioni dagli operatori" },
+  { valore: "conflitto", testo: "Visite con problemi" }, { valore: "esecuzione", testo: "Visite non fatte" }, { valore: "segnalazione", testo: "Segnalazioni dagli operatori" },
   { valore: "registrazione", testo: "Registrazioni da controllare" }, { valore: "passaggio", testo: "Operatori da avvisare" }, { valore: "trasferimento", testo: "Richieste trasferite" },
   { valore: "mezzo", testo: "Mezzi e rientri" }, { valore: "domicilio", testo: "Indirizzi da controllare" },
   { valore: "messaggio", testo: "Messaggi urgenti" },
@@ -56,7 +56,7 @@ export function mete(a: Avviso): { testo: string; meta: Meta }[] {
   const v = a.visits.length === 1 ? a.visits[0] : undefined;
   if (v?.visit_id) m.push({ testo: "Apri la visita", meta: { t: "visita", id: v.visit_id } });
   else if (v?.request_id) m.push({ testo: "Apri la richiesta", meta: { t: "richiesta", id: v.request_id } });
-  if (a.state === "aperto" && (a.category === "conflitto" || a.category === "registrazione")) m.push({ testo: "Vedi i conflitti operativi", meta: { t: "conflitti" } });
+  if (a.state === "aperto" && (a.category === "conflitto" || a.category === "registrazione")) m.push({ testo: "Vedi le visite con problemi", meta: { t: "conflitti" } });
   if (a.code === "turno_finito_prima" && a.operator_id) m.push({ testo: "Apri l'operatore", meta: { t: "operatore", id: a.operator_id } });
   if (a.state === "aperto" && a.category === "mezzo") m.push({ testo: "Vedi la mappa dei mezzi", meta: { t: "mappa" } });
   if (a.state === "aperto" && a.code === "domicilio_da_controllare") m.push({ testo: "Controlla l'indirizzo", meta: { t: "indirizzi" } });

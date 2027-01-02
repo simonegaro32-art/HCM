@@ -2,6 +2,7 @@
 // password al primo accesso e scelta sede; parametri (fuori dal consigliato, ripristino); elenco e creazione account
 // con password temporanea mostrata una volta; tastiera e focus; nessun dato in localStorage o sessionStorage.
 import { expect, test, type Page } from "@playwright/test";
+import { vaiA } from "./menu";
 import { RICORRENZA, PNG_BLU, PNG_ROSSO, PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
 import { VISITE } from "../unit/datiScenari";
 import { allegato, annuncio, avviso, visita, conversazione, mappa, messaggio, proposta, trovato, urgenza } from "../unit/servitoreHub";
@@ -52,7 +53,7 @@ test("accesso con cambio della password temporanea e poi scelta della sede", asy
   await page.getByRole("button", { name: "Conferma sede Sede Beta" }).click();
 
   await expect(page.getByText("Sede Beta (SB)")).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Pagine della sede" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Pagine di Agenda" })).toBeVisible();
   expect(api.stato.contesto).toBe(sedeB.id);
   expect(api.stato.passwordCambiata).toBe(true);
   await nessunDatoNelBrowser(page);
@@ -64,7 +65,7 @@ test("parametri: conferma fuori dal consigliato e ripristino del valore dell'azi
   await api.pronto;
   await page.goto("/");
   await expect(page.getByText("Sede Alfa (SA)")).toBeVisible(); // sede unica: attivata dal server
-  await page.getByRole("navigation", { name: "Pagine della sede" }).getByRole("button", { name: "Parametri" }).click();
+  await vaiA(page, "parametri");
 
   const voce = page.getByRole("listitem", { name: NOME_PARAM });
   await expect(voce).toBeVisible();
@@ -103,7 +104,7 @@ test("account: elenco e creazione con password temporanea mostrata una sola volt
   await expect(page.getByRole("heading", { name: "Scegli la sede" })).toBeVisible();
   await page.getByLabel("Sede Alfa (SA)").check();
   await page.getByRole("button", { name: "Conferma sede Sede Alfa" }).click();
-  await page.getByRole("button", { name: "Account", exact: true }).click();
+  await vaiA(page, "account");
 
   await expect(page.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
   const tabella = page.getByRole("table", { name: "Account che puoi gestire" });
@@ -157,14 +158,13 @@ test("tastiera: Tab raggiunge i controlli principali e il focus e visibile", asy
     nomi.push(info.nome);
     contorni.push(info.contorno);
   }
-  for (const atteso of ["Account", "Il mio account", "Esci", "Inizio", "Visite", "Cerca", "Storico", "Bozze", "Eventi", "Parametri", "Personalizza i riquadri"]) {
+  for (const atteso of ["Agenda", "Pazienti", "Squadra", "Messaggi", "Cerca", "Impostazioni", "Oggi", "Visite", "Richieste", "Bozze", "Visite con problemi", "Avvisi", "Personalizza i riquadri"]) {
     expect(nomi, `Tab deve raggiungere «${atteso}»`).toContain(atteso);
   }
   contorni.forEach((c, i) => expect(c, `contorno di «${nomi[i]}»`).toMatch(/^solid 3px$/));
 
-  // Con la tastiera si apre la pagina Parametri e si arriva al pulsante di modifica.
-  await page.getByRole("button", { name: "Parametri" }).focus();
-  await page.keyboard.press("Enter");
+  // Con la tastiera si apre la pagina Regole, dentro Impostazioni, e si arriva al pulsante di modifica.
+  await vaiA(page, "parametri", true);
   await expect(page.getByRole("listitem", { name: NOME_PARAM })).toBeVisible();
   await page.getByRole("button", { name: `Modifica ${NOME_PARAM}` }).focus();
   await page.keyboard.press("Enter");
@@ -178,8 +178,8 @@ test("cataloghi: la Direzione aggiunge una qualifica e disattiva una qualifica i
   await api.pronto;
   await page.goto("/");
   await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
-  await page.getByRole("button", { name: "Cataloghi", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Cataloghi" })).toBeVisible();
+  await vaiA(page, "cataloghi");
+  await expect(page.getByRole("heading", { name: "Prestazioni e qualifiche" })).toBeVisible();
   const infermiere = page.getByRole("row", { name: /INF/ });
   await expect(infermiere).toContainText("Medicazione (MED)");
 
@@ -208,7 +208,7 @@ test("cataloghi: l'Amministrativo senza delega su tutte le sedi riceve 403 e la 
   await api.pronto;
   await page.goto("/");
   await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
-  await page.getByRole("button", { name: "Cataloghi", exact: true }).click();
+  await vaiA(page, "cataloghi");
   await expect(page.getByRole("row", { name: /INF/ })).toContainText("Infermiere");
   await expect(page.getByText(/Sola lettura/)).toHaveCount(0);
   await page.getByLabel("Codice").fill("LOG");
@@ -249,7 +249,7 @@ test("marchio: due aziende con nome e logo diversi, ognuna vede il proprio; la D
 
   // La Direzione di «Blu» cambia nome e sostituisce il logo: l'intestazione cambia solo dopo la risposta.
   const page = blu.page;
-  await page.getByRole("button", { name: "Logo e nome", exact: true }).click();
+  await vaiA(page, "marchio");
   await expect(page.getByRole("heading", { name: "Logo e nome" })).toBeVisible();
   await page.getByLabel("Nome mostrato", { exact: true }).fill("Blu Assistenza");
   await page.getByRole("button", { name: "Salva il nome" }).click();
@@ -286,7 +286,7 @@ test("marchio: l'Amministrativo senza delega su tutte le sedi riceve 403 e la pa
   await api.pronto;
   await page.goto("/");
   await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
-  await page.getByRole("button", { name: "Logo e nome", exact: true }).click();
+  await vaiA(page, "marchio");
   await expect(page.getByText(/Sola lettura/)).toHaveCount(0);
   await page.getByLabel("Nome mostrato", { exact: true }).fill("Nuovo nome");
   await page.getByRole("button", { name: "Salva il nome" }).click();
@@ -300,16 +300,16 @@ test("configurazione iniziale: si apre al primo accesso, riprende dal passo salv
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Configurazione iniziale" })).toBeVisible();
   const passi = page.getByRole("navigation", { name: "Passi della configurazione iniziale" });
-  await expect(passi.getByRole("button", { name: "Parametri (da fare)" })).toBeVisible();
+  await expect(passi.getByRole("button", { name: "Regole (da fare)" })).toBeVisible();
   await expect(passi.getByRole("button", { name: "Operatori (fatto)" })).toBeVisible();
   await expect(passi.getByText(/in arrivo/)).toHaveCount(0);
 
   // Interrompere: si salva il passo e si ricarica la pagina; si riprende da li.
-  await passi.getByRole("button", { name: /Parametri/ }).click();
-  await expect(page.getByRole("heading", { name: "Parametri", level: 3 })).toBeVisible();
+  await passi.getByRole("button", { name: /Regole/ }).click();
+  await expect(page.getByRole("heading", { name: "Regole", level: 3 })).toBeVisible();
   expect(api.ob.passo).toBe("parametri");
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Parametri", level: 3 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Regole", level: 3 })).toBeVisible();
 
   await page.getByRole("button", { name: "Conferma i parametri attuali" }).click();
   await page.getByRole("group", { name: "Conferma dei parametri" }).getByRole("button", { name: "Conferma i parametri" }).click();
@@ -321,8 +321,9 @@ test("configurazione iniziale: si apre al primo accesso, riprende dal passo salv
   await page.getByRole("button", { name: "Conferma: completa la configurazione" }).click();
 
   // Interfaccia ordinaria: il wizard e la sua voce spariscono.
-  await expect(page.getByRole("navigation", { name: "Pagine della sede" })).toBeVisible();
-  await expect(page.getByRole("banner").getByRole("button", { name: "Configurazione iniziale" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Pagine di Agenda" })).toBeVisible();
+  await vaiA(page, "sedi");
+  await expect(page.getByRole("button", { name: "Configurazione iniziale" })).toHaveCount(0);
   expect(api.ob.completato).toBe(true);
   expect(api.chiamate.filter((c) => c.metodo !== "GET" && c.percorso.includes("/onboarding")).map((c) => c.ifMatch)).toEqual(['"0"', '"1"', '"2"', '"3"']);
   await nessunDatoNelBrowser(page);
@@ -335,7 +336,7 @@ test("operatori: la Direzione crea un operatore con due qualifiche e lo ritrova 
   await api.pronto;
   await page.goto("/");
   await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
-  await page.getByRole("button", { name: "Operatori", exact: true }).click();
+  await vaiA(page, "operatori");
   await expect(page.getByRole("heading", { name: "Operatori", exact: true })).toBeVisible();
   await expect(page.getByText(/Non c'è ancora nessun operatore in questa sede/)).toBeVisible();
 
@@ -369,7 +370,7 @@ test("pazienti: la Direzione crea un paziente, lo trova con la ricerca e lo modi
   await api.pronto;
   await page.goto("/");
   await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
-  await page.getByRole("button", { name: "Pazienti", exact: true }).click();
+  await vaiA(page, "pazienti");
   await expect(page.getByRole("heading", { name: "Pazienti", exact: true })).toBeVisible();
   await expect(page.getByText(/Non c'è ancora nessun paziente in questa sede/)).toBeVisible();
 
@@ -393,7 +394,7 @@ test("pazienti: la Direzione crea un paziente, lo trova con la ricerca e lo modi
 
   await page.getByRole("button", { name: "Torna all'elenco" }).click();
   await page.getByLabel(/Cerca per nome/).fill("bianchi");
-  await page.getByRole("button", { name: "Cerca", exact: true }).click();
+  await page.getByRole("main").getByRole("button", { name: "Cerca", exact: true }).click();
   await expect(page.getByRole("row", { name: /Bianchi Giulia 3335556666/ })).toBeVisible();
   expect(new URL(page.url()).search).toBe("");
   expect(page.url()).not.toMatch(/bianchi/i);
@@ -407,7 +408,7 @@ test("richieste: la Direzione crea una bozza con ricorrenza, controlla i duplica
   api.pazienti.push({ id: "c0000000-0000-4000-8000-000000000101", first_name: "Giulia", last_name: "Bianchi", phone: "3331112222", version: 1 });
   await page.goto("/");
   await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
-  await page.getByRole("button", { name: "Richieste", exact: true }).click();
+  await vaiA(page, "richieste");
   await expect(page.getByRole("heading", { name: "Richieste", exact: true })).toBeVisible();
   await expect(page.getByText(/Non c'è ancora nessuna richiesta in questa sede/)).toBeVisible();
 
@@ -489,7 +490,7 @@ test("trasferimenti: chiede una persona all'altra sede nell'ora locale, poi acce
   await api.pronto;
   await page.goto("/");
   await scegliSedeAlfa(page);
-  await page.getByRole("button", { name: "Operatori", exact: true }).click();
+  await vaiA(page, "operatori");
   await page.getByRole("button", { name: "Richieste di trasferimento" }).click();
   await expect(page.getByRole("heading", { name: "Richieste di trasferimento" })).toBeVisible();
 
@@ -537,10 +538,7 @@ test("sedi: la Direzione crea una sede e la ritrova nell'elenco; il menu Sedi e 
   await api.pronto;
   await page.goto("/");
   await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
-  const voce = page.getByRole("button", { name: "Sedi", exact: true });
-  await voce.focus();
-  await expect(voce).toBeFocused();
-  await page.keyboard.press("Enter");
+  await vaiA(page, "sedi", true);
   await expect(page.getByRole("heading", { name: "Sedi", exact: true })).toBeVisible();
   await expect(page.getByRole("row", { name: /SA Sede Alfa/ })).toBeVisible();
   await page.getByRole("button", { name: "Nuova sede" }).click();
@@ -571,7 +569,7 @@ async function apriRichiestaDaPianificare(page: Page, sedi = [sedeA], priorita =
     await page.getByRole("button", { name: "Conferma sede Sede Alfa" }).click();
   }
   await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
-  await page.getByRole("button", { name: "Richieste", exact: true }).click();
+  await vaiA(page, "richieste");
   await page.getByRole("button", { name: /^Apri la richiesta/ }).click();
   await expect(page.getByRole("table", { name: /Occorrenze della richiesta/ })).toBeVisible();
   return api;
@@ -677,7 +675,7 @@ test("conflitti operativi: dal numero nel menu al rimedio in anteprima e alla ve
   const api = simulaApi(page, { sedi: [sedeA], autenticato: true, conflitto: { fattibile: true } });
   await api.pronto;
   await page.goto("/");
-  const voce = page.getByRole("button", { name: "Conflitti operativi (1 aperto)" });
+  const voce = page.getByRole("button", { name: "Visite con problemi (1 da sistemare)" });
   await voce.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("row", { name: /Veicolo fermato dopo la conferma.*Confermata per il 21\/12\/2026.*Non fattibile \(!\)/ })).toBeVisible();
@@ -692,7 +690,7 @@ test("conflitti operativi: dal numero nel menu al rimedio in anteprima e alla ve
   await page.getByRole("button", { name: "Conferma la verifica" }).click();
   await expect(page.getByText("Fatto: conflitto segnato come verificato.")).toBeVisible();
   await expect(page.getByText(/Nessun conflitto aperto in questa sede/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Conflitti operativi", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Visite con problemi", exact: true })).toBeVisible();
   expect(new URL(page.url()).search).toBe("");
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);
@@ -703,7 +701,7 @@ test("modifica assistita: dal rimedio del conflitto alla conferma, solo con la t
   await api.pronto;
   await page.goto("/");
   const premi = async (nome: string | RegExp) => { await page.getByRole("button", { name: nome }).focus(); await page.keyboard.press("Enter"); };
-  await premi("Conflitti operativi (1 aperto)");
+  await premi("Visite con problemi (1 da sistemare)");
   await premi(/^Apri il conflitto/);
   await premi("Cerca rimedi");
   await premi("Usa il rimedio 1: altro veicolo");
@@ -729,7 +727,7 @@ test("scenari a confronto: dal conflitto alla conferma solo con la tastiera; pri
   await api.pronto;
   await page.goto("/");
   const premi = async (nome: string | RegExp) => { await page.getByRole("button", { name: nome }).focus(); await page.keyboard.press("Enter"); };
-  await premi("Conflitti operativi (1 aperto)");
+  await premi("Visite con problemi (1 da sistemare)");
   await premi(/^Apri il conflitto/);
   await premi("Riorganizza il giro");
   await expect(page.getByRole("heading", { name: "Scenari trovati: 2" })).toBeFocused();
@@ -790,10 +788,8 @@ test("visite e ricerca solo da tastiera: il titolo della visita riceve il focus,
   const api = simulaApi(page, { sedi: [sedeA], autenticato: true, hub: { visite: [visita({ agreed_start: new Date().toISOString() })] } });
   await api.pronto;
   await page.goto("/");
-  const nav = page.getByRole("navigation", { name: "Pagine della sede" });
-  await expect(page.getByRole("heading", { name: /Oggi in sede/ })).toBeVisible();
-  await nav.getByRole("button", { name: "Visite", exact: true }).focus();
-  await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: /Oggi in sede/ })).toBeVisible();
+  await vaiA(page, "visite", true);
   const apri = page.getByRole("table").getByRole("button").first();
   await expect(apri).toBeVisible();
   await apri.focus();
@@ -805,8 +801,7 @@ test("visite e ricerca solo da tastiera: il titolo della visita riceve il focus,
   await expect(page.getByRole("heading", { name: /^Visita del/ })).toHaveCount(0);
   await expect(page.locator(":focus")).toHaveCount(1); // il focus non si perde
 
-  await nav.getByRole("button", { name: "Cerca", exact: true }).focus();
-  await page.keyboard.press("Enter");
+  await vaiA(page, "cerca", true);
   await page.getByLabel("Che cosa cerchi").focus();
   await page.keyboard.type("a");
   await page.keyboard.press("Enter");
@@ -1000,7 +995,7 @@ test("annunci solo con la tastiera: pubblicare, vedere chi ha aperto, archiviare
   await page.goto("/");
   const premi = async (nome: string | RegExp) => { await page.getByRole("button", { name: nome, exact: true }).first().focus(); await page.keyboard.press("Enter"); };
   const largo = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  await premi("Annunci");
+  await vaiA(page, "annunci", true);
   await premi("Scrivi un annuncio");
   await expect(page.getByLabel("Titolo")).toBeFocused();
   await page.keyboard.type("Chiusura del 24");
@@ -1054,6 +1049,7 @@ test("messaggi urgenti solo con la tastiera: dall'avviso in ogni pagina a «riso
   await page.keyboard.press("Enter");
   await expect(zona).toContainText("Fatto: urgenza di Neri Anna risolta.");
   expect(await largo()).toBeLessThanOrEqual(0);
+  await vaiA(page, "mio", true);
   await premi(/^Non sono disponibile$/);
   await expect(page.getByText("non disponibile", { exact: true })).toBeVisible();
   if (process.env["HCM_SCATTI"]) await page.screenshot({ path: `${process.env["HCM_SCATTI"]}/urgenze-stretta.png`, fullPage: true });
@@ -1067,7 +1063,7 @@ test("mappa dei mezzi e indirizzo corretto solo con la tastiera; testo ingrandit
   await api.pronto;
   await page.goto("/");
   const premi = async (nome: string) => { await page.getByRole("button", { name: nome, exact: true }).focus(); await page.keyboard.press("Enter"); };
-  await premi("Mappa dei mezzi");
+  await vaiA(page, "mappa", true);
   await expect(page.getByRole("region", { name: "Elenco dei mezzi" })).toContainText("quell'uscita è a rischio");
   // i segni stanno dentro il foglio
   const foglio = (await page.getByRole("img", { name: /Schema con la sede/ }).boundingBox())!;
@@ -1079,7 +1075,7 @@ test("mappa dei mezzi e indirizzo corretto solo con la tastiera; testo ingrandit
   await page.setViewportSize({ width: 640, height: 800 }); // come un ingrandimento al 200%
   const largo = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(await largo()).toBeLessThanOrEqual(0);
-  await premi("Indirizzi da controllare");
+  await vaiA(page, "indirizzi", true);
   await expect(page.getByRole("article", { name: "Rosa Bianchi" })).toContainText("Via Prova 10");
   expect(await largo()).toBeLessThanOrEqual(0);
   await premi("Controlla e correggi l'indirizzo");
@@ -1103,7 +1099,7 @@ test("archivio dei messaggi: si cerca, si rilegge e si torna solo con la tastier
   await premi(/^Messaggi/);
   await premi("Cerca nell'archivio");
   await expect(page.getByRole("heading", { name: "Cercare nell'archivio" })).toBeFocused();
-  await expect(page.getByRole("button", { name: "Cerca", exact: true })).toBeEnabled(); // finché la pagina carica i più recenti, Invio non cerca
+  await expect(page.getByRole("main").getByRole("button", { name: "Cerca", exact: true })).toBeEnabled(); // finché la pagina carica i più recenti, Invio non cerca
   await page.getByLabel(/^Parole da cercare/).focus();
   await page.keyboard.type("guanti");
   await page.keyboard.press("Enter");
@@ -1139,7 +1135,7 @@ test("esporta: si scelgono elenco, colonne e formato e si scarica solo con la ta
   });
   await page.goto("/");
   const premi = async (nome: string) => { await page.getByRole("button", { name: nome, exact: true }).focus(); await page.keyboard.press("Enter"); };
-  await premi("Esporta");
+  await vaiA(page, "esporta", true);
   await premi("Usa: Visite urgenti della settimana");
   await expect(page.getByRole("heading", { name: /^Che cosa esportare, dal modello/ })).toBeFocused();
   await page.getByRole("checkbox", { name: "Indirizzo" }).focus();

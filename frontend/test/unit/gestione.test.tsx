@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import App from "../../src/App";
 import { avviaGestione, idAccount, IO, PWD_TEMP, type OpzioniGestione } from "./servitoreGestione";
 import { PWD, sedeA, sedeB } from "./servitore";
+import { apriPagina, haPagina, vaiA } from "./menu";
 
 afterEach(() => {
   cleanup();
@@ -16,7 +17,7 @@ afterEach(() => {
 const scrivi = (etichetta: string | RegExp, valore: string) => fireEvent.change(screen.getByLabelText(etichetta), { target: { value: valore } });
 const clic = (nome: string | RegExp) => fireEvent.click(screen.getByRole("button", { name: nome }));
 
-async function entra(opz: Partial<OpzioniGestione> = {}, pagina: "Account" | "Permessi e deleghe" | null = "Account") {
+async function entra(opz: Partial<OpzioniGestione> = {}, pagina: "account" | "permessi" | null = "account") {
   const s = avviaGestione({ sedi: [sedeA, sedeB], ...opz });
   render(<App client={s.client} />);
   await screen.findByRole("button", { name: "Accedi" });
@@ -24,10 +25,10 @@ async function entra(opz: Partial<OpzioniGestione> = {}, pagina: "Account" | "Pe
   scrivi("Nome utente", "utente.prova");
   scrivi("Password", PWD);
   clic("Accedi");
-  await screen.findByRole("button", { name: "Il mio account" });
+  await screen.findByRole("button", { name: "Impostazioni" });
   if (pagina) {
-    clic(pagina);
-    if (pagina === "Account") await screen.findByRole("heading", { name: "Elenco degli account" });
+    vaiA(pagina);
+    if (pagina === "account") await screen.findByRole("heading", { name: "Elenco degli account" });
   }
   return s;
 }
@@ -46,16 +47,16 @@ function nessunSegreto(...segreti: string[]) {
 
 test("menu: la Direzione vede Account e Permessi e deleghe, l'Amministrativo solo Account, l'Operatore nessuna", async () => {
   await entra({ ruolo: "D", sedi: [sedeA] }, null);
-  expect(screen.getByRole("button", { name: "Account" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Permessi e deleghe" })).toBeTruthy();
+  expect(haPagina("account")).toBe(true);
+  expect(haPagina("permessi")).toBe(true);
   cleanup();
   await entra({ ruolo: "A", sedi: [sedeA] }, null);
-  expect(screen.getByRole("button", { name: "Account" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Permessi e deleghe" })).toBeNull();
+  expect(haPagina("account")).toBe(true);
+  expect(haPagina("permessi")).toBe(false);
   cleanup();
   await entra({ ruolo: "O", sedi: [sedeA] }, null);
-  expect(screen.queryByRole("button", { name: "Account" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Permessi e deleghe" })).toBeNull();
+  expect(haPagina("account")).toBe(false);
+  expect(haPagina("permessi")).toBe(false);
 });
 
 // --- UI-ADM-01: elenco ---
@@ -111,7 +112,7 @@ test("elenco: senza account il testo dice cosa fare", async () => {
   scrivi("Nome utente", "utente.prova");
   scrivi("Password", PWD);
   clic("Accedi");
-  fireEvent.click(await screen.findByRole("button", { name: "Account" }));
+  await apriPagina("account");
   expect(await screen.findByText(/Nessun account ancora\. Creane uno con «Nuovo account»/)).toBeTruthy();
 });
 
@@ -251,7 +252,7 @@ test("dettaglio: 403 senza dettagli sulla modifica; account non più disponibile
   await screen.findByText("Omar Neri");
 });
 
-test("dettaglio del proprio account: rimanda a «Il mio account» senza azioni di gestione", async () => {
+test("dettaglio del proprio account: rimanda a «Il mio profilo» senza azioni di gestione", async () => {
   const s = await entra();
   await apriDettaglio("Utente Prova");
   expect(screen.getByText(/Questo è il tuo account/)).toBeTruthy();
@@ -259,8 +260,8 @@ test("dettaglio del proprio account: rimanda a «Il mio account» senza azioni d
   expect(screen.queryByRole("button", { name: "Disattiva account" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Reimposta password" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Salva modifiche" })).toBeNull();
-  clic("Vai a Il mio account");
-  await screen.findByRole("heading", { name: "Il mio account" });
+  clic("Vai a Il mio profilo");
+  await screen.findByRole("heading", { name: "Il mio profilo" });
   expect(s.registro.some((c) => c.metodo !== "GET")).toBe(false);
 });
 
@@ -374,7 +375,7 @@ test("restrizione del trattamento: solo per la Direzione, con conferma che dice 
   await entra({ ruolo: "A" });
   await apriDettaglio("Anna Verdi");
   expect(screen.queryByRole("button", { name: "Limita il trattamento" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Permessi e deleghe" })).toBeNull();
+  expect(haPagina("permessi")).toBe(false);
 });
 
 test("sessione scaduta (401) durante un'azione: si torna all'accesso e non resta nulla a schermo", async () => {
@@ -390,7 +391,7 @@ test("sessione scaduta (401) durante un'azione: si torna all'accesso e non resta
 // --- UI-ADM-04: permessi e deleghe ---
 
 async function apriPermessi(nome: string, opz: Partial<OpzioniGestione> = {}) {
-  const s = await entra(opz, "Permessi e deleghe");
+  const s = await entra(opz, "permessi");
   fireEvent.click(await screen.findByRole("button", { name: `Permessi di ${nome}` }));
   await screen.findByRole("heading", { name: new RegExp(`Permessi di ${nome}`) });
   return s;
@@ -518,7 +519,7 @@ test("eccezioni: il 422 del server ha un testo comprensibile e senza codici", as
 });
 
 test("permessi: il proprio account si consulta ma non si modifica", async () => {
-  const s = await entra({}, "Permessi e deleghe");
+  const s = await entra({}, "permessi");
   fireEvent.click(await screen.findByRole("button", { name: "Permessi di Utente Prova" }));
   await screen.findByText(/Non puoi modificare i tuoi permessi/);
   expect(screen.queryByRole("button", { name: "Togli permesso" })).toBeNull();

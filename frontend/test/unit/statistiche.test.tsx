@@ -6,6 +6,7 @@ import { creaClient } from "../../src/api/client";
 import { controllaDate, giorniDi, oggiIn } from "../../src/statistiche/api";
 import { creaServitore, json, problema, sedeA } from "./servitore";
 import { creaServitoreStatistiche, esitoStat, SEDI_STAT } from "./servitoreStatistiche";
+import { apriPagina, haPagina } from "./menu";
 
 afterEach(cleanup);
 
@@ -20,7 +21,7 @@ function monta(risposte: Parameters<typeof creaServitoreStatistiche>[0] = {}, ru
   return st;
 }
 const apri = async () => {
-  fireEvent.click(await screen.findByRole("button", { name: "Statistiche" }));
+  await apriPagina("statistiche");
   await screen.findByRole("button", { name: "Calcola" });
 };
 const premi = () => fireEvent.click(screen.getByRole("button", { name: "Calcola" }));
@@ -40,8 +41,8 @@ test("periodi: mese scorso a cavallo d'anno, febbraio bisestile, oggi nel fuso d
 
 test("l'Amministrativo non ha la voce", async () => {
   monta({}, "A");
-  await screen.findByRole("button", { name: "Il mio account" });
-  expect(screen.queryByRole("button", { name: "Statistiche" })).toBeNull();
+  await screen.findByRole("button", { name: "Impostazioni" });
+  expect(haPagina("statistiche")).toBe(false);
 });
 
 test("la domanda porta la fine esclusa, le sedi scelte e i filtri", async () => {
@@ -165,7 +166,7 @@ test("errori: nessuna sede, periodo rovesciato, troppo lento, sede tolta, rete, 
 
 test("registro negato o prestazioni non caricate", async () => {
   monta({ registro: () => problema(403, "ruolo_non_consentito") });
-  fireEvent.click(await screen.findByRole("button", { name: "Statistiche" }));
+  await apriPagina("statistiche");
   await screen.findByText(/le vede solo la Direzione/);
   cleanup();
   monta({ prestazioni: () => problema(500, "errore") });

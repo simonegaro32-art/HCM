@@ -47,7 +47,7 @@ test("allegati: la foto dal telefono si apre nell'ufficio, il PDF dell'ufficio a
   await page.getByRole("button", { name: "Cerca nell'archivio" }).click();
   await page.getByLabel(/^Parole da cercare/).fill("deambulatore piegh");
   await expect(async () => {
-    await page.getByRole("button", { name: "Cerca", exact: true }).click();
+    await page.getByRole("main").getByRole("button", { name: "Cerca", exact: true }).click();
     await expect(page.getByText("Trovato dentro il file «istruzioni.pdf».")).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 120_000, intervals: [5_000] });
   expect(await tel.trovati("deambulatore piegh")).toContain("istruzioni.pdf");

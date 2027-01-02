@@ -1,9 +1,10 @@
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useIsFocused } from "@react-navigation/native";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Text, TextInput } from "../componenti/Testo";
 import {
   aperta, azioniAmmesse, cambiataDopo, chiusa, dividiAzioni, ferma, linkNavigazione, linkTelefono, mancanza, MOTIVI, NOTA_MASSIMA, orario, previsto, rientroPossibile, testoEvento, testoFatto, testoMotivo, testoRespinta,
   testoStato, TITOLO_AZIONE, type Azione, type Motivo,

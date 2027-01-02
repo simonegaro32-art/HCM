@@ -9,6 +9,7 @@ import { tacche } from "../../src/statistiche/Grafici";
 import { altroPeriodo, PARTENZA, scelteDa, vistaDa } from "../../src/statistiche/scelte";
 import { creaServitore, json, problema, sedeA } from "./servitore";
 import { creaServitoreStatistiche, disposizioneStat, esitoStat, PANNELLI_STAT, SEDI_STAT } from "./servitoreStatistiche";
+import { apriPagina } from "./menu";
 
 afterEach(cleanup);
 type S = components["schemas"];
@@ -25,7 +26,7 @@ function monta(risposte: Parameters<typeof creaServitoreStatistiche>[0] = {}) {
   return st;
 }
 const apri = async () => {
-  fireEvent.click(await screen.findByRole("button", { name: "Statistiche" }));
+  await apriPagina("statistiche");
   await screen.findByRole("button", { name: "Calcola" });
 };
 const clic = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));

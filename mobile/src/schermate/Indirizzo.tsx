@@ -1,7 +1,8 @@
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 
+import { Text, TextInput } from "../componenti/Testo";
 import { NOTA_MASSIMA, testoRespinta } from "../agenda/agenda-pura";
 import { useAdesso } from "../agenda/usoAgenda";
 import { testoNegato } from "../auth/porta-offline-pura";

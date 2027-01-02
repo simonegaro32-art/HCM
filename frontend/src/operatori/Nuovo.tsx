@@ -99,7 +99,7 @@ export default function Nuovo({ ctx, suTorna, suApri }: { ctx: ContestoOperatori
       <fieldset>
         <legend>Qualifiche (anche più di una)</legend>
         {ctx.cataloghi === "errore" && <p className="messaggio attenzione" role="alert">Attenzione: l'elenco delle qualifiche non è disponibile. Puoi assegnarle più tardi.</p>}
-        {ctx.cataloghi === "ok" && attive.length === 0 && <p>Nessuna qualifica attiva nei cataloghi. Aggiungila dalla pagina Cataloghi.</p>}
+        {ctx.cataloghi === "ok" && attive.length === 0 && <p>Nessuna qualifica attiva. Aggiungila in «Prestazioni e qualifiche».</p>}
         {attive.map((q) => (
           <label key={q.id} className="opzione">
             <input type="checkbox" checked={scelte.includes(q.id)} onChange={(ev) => setScelte((s) => (ev.target.checked ? [...s, q.id] : s.filter((x) => x !== q.id)))} />

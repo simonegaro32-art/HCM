@@ -8,6 +8,7 @@ import { aggiungi, unisci } from "../../src/messaggi/api";
 import { OPB } from "./datiVisite";
 import { creaServitore, problema, sedeA, type Opzioni } from "./servitore";
 import { conversazione, messaggio, type OpzioniHub } from "./servitoreHub";
+import { haPagina, vaiA } from "./menu";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -306,7 +307,7 @@ test("il testo in sospeso resta alla sua persona, anche cambiando pagina", async
   scrivi("Per Anna");
   await apri(/Gialli Bruno/);
   expect((screen.getByLabelText("Messaggio per Gialli Bruno") as HTMLTextAreaElement).value).toBe("");
-  clic("Torna al lavoro");
+  vaiA("inizio");
   await apri(/^Messaggi/);
   await apri(/Neri Anna/);
   expect((screen.getByLabelText("Messaggio per Neri Anna") as HTMLTextAreaElement).value).toBe("Per Anna");
@@ -345,7 +346,7 @@ test("un messaggio nuovo arriva da solo; se l'aggiornamento non riesce lo si dic
   await act(() => vi.advanceTimersByTimeAsync(10_000));
   await waitFor(() => expect(foglio().getByText("Due")).toBeTruthy());
   await waitFor(() => expect(c.letti).toBe(2));
-  clic("Torna al lavoro");
+  vaiA("inizio");
   s.hub.chiamate.length = 0;
   c.messaggi.push(messaggio(3, "Tre"));
   await act(() => vi.advanceTimersByTimeAsync(30_000));
@@ -358,9 +359,12 @@ test("errore del server nel menu e nella pagina; senza permesso la voce sparisce
   await apri(/^Messaggi \(non aggiornati\)$/);
   expect((await screen.findByRole("alert")).textContent).toContain("riprova tra poco");
   cleanup();
-  avvia({ forza: { "GET /conversations": [() => problema(403, "permesso_negato")] } });
-  await screen.findByRole("button", { name: "Mappa dei mezzi" });
-  await waitFor(() => expect(screen.queryByRole("button", { name: /^Messaggi/ })).toBeNull());
+  const n = avvia({ forza: { "GET /conversations": [() => problema(403, "permesso_negato")] } });
+  await waitFor(() => expect(n.hub.chiamate.some((c) => c.coda === "/conversations")).toBe(true));
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  expect(haPagina("messaggi")).toBe(false);
+  expect(haPagina("annunci")).toBe(true);
+  expect(screen.getByRole("button", { name: /^Messaggi/ }).textContent).toBe("Messaggi"); // nessun numero da aggiornare
 });
 
 test("cinquanta alla volta, i precedenti si chiedono", async () => {

@@ -1,5 +1,6 @@
-import { Linking, ScrollView, StyleSheet, Text } from "react-native";
+import { Linking, ScrollView, StyleSheet } from "react-native";
 
+import { Text } from "../componenti/Testo";
 import { MSG_BLOCCO_SCHERMO, MSG_BLOCCO_SCHERMO_TITOLO } from "../auth/wipe-pura";
 import { useAzioniSessione, useStatoApp } from "../stato";
 import { colori, spazio, testoBase } from "../tema";

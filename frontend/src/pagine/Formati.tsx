@@ -4,6 +4,7 @@
 // Scrivono Direzione e Amministrativo con delega su tutte le sedi (DEC-67): al primo 403 la pagina passa in sola lettura.
 // Ogni modifica usa If-Match con la revisione letta (`revision`, cresce a ogni modifica); cambiare la struttura crea una nuova versione e i turni già importati
 // restano legati a quella usata. Nessun «salvato» prima della risposta del server.
+import { NOMI } from "../testi/parole";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { Profilo } from "../api/accesso";
 import type { Client } from "../api/client";
@@ -183,7 +184,7 @@ export default function Formati({ client, profilo, sessioneScaduta }: Props) {
   const cambia = (campo: keyof Bozza) => (v: string) => setBozza((b) => (b ? { ...b, [campo]: v } : b));
   return (
     <section aria-labelledby={`${id}-titolo`}>
-      <h2 id={`${id}-titolo`}>Formati Excel</h2>
+      <h2 id={`${id}-titolo`}>{NOMI.formati}</h2>
       <p>
         Se i turni arrivano in un foglio Excel già vostro, qui si dice al sistema dove trovare i dati: poi, nella pagina «Turni», si sceglie il formato e si carica il file così com'è.
         Il formato vale per tutte le sedi. Cambiare la struttura crea una nuova versione: i turni già importati restano legati a quella usata.

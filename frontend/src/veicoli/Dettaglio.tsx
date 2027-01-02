@@ -251,7 +251,7 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
         <div className="campo">
           <label htmlFor={`${uid}-prep`}>Preparazione in minuti (facoltativa)</label>
           <input id={`${uid}-prep`} type="text" inputMode="numeric" maxLength={2} value={preparazione} aria-describedby={`${uid}-prep-aiuto`} onChange={(ev) => setPreparazione(ev.target.value)} />
-          <p id={`${uid}-prep-aiuto`} className="aiuto">Da 0 a 60. Se vuota vale il valore della sede (pagina Parametri). Durante la preparazione il veicolo non si usa.</p>
+          <p id={`${uid}-prep-aiuto`} className="aiuto">Da 0 a 60. Se vuota vale il valore della sede (pagina «Regole»). Durante la preparazione il veicolo non si usa.</p>
         </div>
         <div className="azioni"><button type="submit" disabled={invio}>{invio ? "Invio in corso…" : "Registra rientro"}</button></div>
       </form>

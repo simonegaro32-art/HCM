@@ -7,6 +7,7 @@ import { testoAperture, testoStato } from "../../src/annunci/api";
 import { creaClient } from "../../src/api/client";
 import { creaServitore, problema, sedeA, type Opzioni } from "./servitore";
 import { annuncio } from "./servitoreHub";
+import { apriPagina } from "./menu";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -24,7 +25,7 @@ const rete = () => Promise.reject(new TypeError("rete"));
 
 test("si pubblica con l'ultimo giorno; non si modifica e non si cancella", async () => {
   const s = avvia({ annunci: [] });
-  await apri("Annunci");
+  await apriPagina("annunci");
   await screen.findByText("Nessun annuncio attivo in questa sede.");
   clic("Scrivi un annuncio");
   const invia = screen.getByRole("button", { name: "Pubblica l'annuncio" }) as HTMLButtonElement;
@@ -45,14 +46,14 @@ test("si pubblica con l'ultimo giorno; non si modifica e non si cancella", async
 
 test("caduta la rete la bozza resta, anche cambiando pagina, e riprovando non esce due volte", async () => {
   const s = avvia({ annunci: [], forza: { "POST /announcements": [rete, rete] } });
-  await apri("Annunci");
+  await apriPagina("annunci");
   await apri("Scrivi un annuncio");
   scrivi(/^Titolo/, "Uno");
   scrivi(/^Testo/, "Testo");
   clic("Pubblica l'annuncio");
   expect((await screen.findByRole("alert")).textContent).toContain("non uscirà due volte");
   await apri(/^Messaggi/);
-  await apri("Annunci");
+  await apriPagina("annunci");
   expect((await screen.findByRole("alert")).textContent).toContain("non uscirà due volte");
   expect(valore(/^Titolo/)).toBe("Uno");
   clic("Pubblica l'annuncio");
@@ -74,7 +75,7 @@ test("riprovando dopo una risposta persa, se intanto è finito in archivio lo si
     "POST /announcements": [() => problema(502, "x"), () => new Response(JSON.stringify(annuncio(9, { title: "Uno", archived_at: "2026-12-14T08:30:00Z" })), { status: 200, headers: { "content-type": "application/json" } })],
     [`POST /announcements/${a.id}/archive`]: [rete],
   } });
-  await apri("Annunci");
+  await apriPagina("annunci");
   await apri("Scrivi un annuncio");
   scrivi(/^Titolo/, "Uno");
   scrivi(/^Testo/, "Testo");
@@ -91,7 +92,7 @@ test("riprovando dopo una risposta persa, se intanto è finito in archivio lo si
 
 test("un rifiuto del server si spiega e il testo resta", async () => {
   avvia({ annunci: [], forza: { "POST /announcements": [() => problema(409, "troppi_annunci_attivi"), () => problema(422, "x")] } });
-  await apri("Annunci");
+  await apriPagina("annunci");
   await apri("Scrivi un annuncio");
   scrivi(/^Titolo/, "Uno");
   scrivi(/^Testo/, "Testo");
@@ -110,7 +111,7 @@ test("chi l'ha aperto: nomi e ore, con quelle arrivate dopo; mai «letto» o «c
     { operator_name: "Neri Anna", first_opened_at: "2026-12-14T08:10:00Z", received_at: "2026-12-14T08:10:01Z" },
     { operator_name: "Gialli Bruno", first_opened_at: "2026-12-14T09:00:00Z", received_at: "2026-12-14T12:00:00Z" },
   ] }, forza: { [`GET /announcements/${a.id}/views`]: [rete] } });
-  await apri("Annunci");
+  await apriPagina("annunci");
   await screen.findByText("Aperto da 2 operatori. Ne manca 1 fra chi adesso nella sede può leggerlo.");
   clic("Vedi chi l'ha aperto");
   await screen.findByRole("alert");
@@ -126,7 +127,7 @@ test("tolto il permesso, i nomi di chi l'ha aperto spariscono alla rilettura", a
   const a = annuncio(1, { opened_count: 1 });
   const hub: NonNullable<Opzioni["hub"]> = { annunci: [a], apertureDi: { [a.id]: [{ operator_name: "Neri Anna", first_opened_at: "2026-12-14T08:10:00Z", received_at: "2026-12-14T08:10:01Z" }] } };
   avvia(hub);
-  await apri("Annunci");
+  await apriPagina("annunci");
   await apri("Vedi chi l'ha aperto");
   await screen.findByText("Neri Anna");
   hub.annunciA = { can_see_views: false };
@@ -138,7 +139,7 @@ test("tolto il permesso, i nomi di chi l'ha aperto spariscono alla rilettura", a
 test("archiviare chiede conferma; se un collega lo ha già fatto lo si dice", async () => {
   const [a, b] = [annuncio(1), annuncio(2)];
   const s = avvia({ annunci: [a, b] });
-  await apri("Annunci");
+  await apriPagina("annunci");
   const voce = (n: number) => within(screen.getByRole("article", { name: `Annuncio ${n}` }));
   await screen.findByRole("article", { name: "Annuncio 1" });
   fireEvent.click(voce(1).getByRole("button", { name: "Archivia" }));
@@ -165,7 +166,7 @@ test("cambiando elenco mentre si pubblica il modulo resta, e la conferma arriva"
   let rispondi: () => void = () => undefined;
   const attesa = new Promise<void>((ok) => { rispondi = ok; });
   const s = avvia({ annunci: [], forza: { "POST /announcements": [async () => { await attesa; return new Response(JSON.stringify(annuncio(7, { title: "Lento" })), { status: 200, headers: { "content-type": "application/json" } }); }] } });
-  await apri("Annunci");
+  await apriPagina("annunci");
   await apri("Scrivi un annuncio");
   scrivi(/^Titolo/, "Lento");
   scrivi(/^Testo/, "Testo");
@@ -183,7 +184,7 @@ test("l'archivio si legge a pagine, senza doppioni; rileggendo non perde righe e
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const annunci = Array.from({ length: 25 }, (_, i) => annuncio(i + 1, { archived_at: `2026-12-${String(i + 1).padStart(2, "0")}T08:00:00Z` }));
   avvia({ annunci });
-  await apri("Annunci");
+  await apriPagina("annunci");
   await apri("Archivio");
   await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(20));
   clic("Mostra gli annunci precedenti");
@@ -196,13 +197,13 @@ test("l'archivio si legge a pagine, senza doppioni; rileggendo non perde righe e
 
 test("senza permesso di pubblicare o di vedere chi ha aperto restano solo i testi; senza permesso di leggere lo si dice", async () => {
   avvia({ annunci: [annuncio(1, { opened_count: null, not_opened_count: null })], annunciA: { can_publish: false, can_see_views: false } });
-  await apri("Annunci");
+  await apriPagina("annunci");
   await screen.findByText("Testo 1");
   for (const nome of ["Scrivi un annuncio", "Archivia", "Vedi chi l'ha aperto"]) expect(screen.queryByRole("button", { name: nome })).toBeNull();
   expect(screen.queryByText(/Aperto da|Nessun operatore/)).toBeNull();
   cleanup();
   avvia({ forza: { "GET /announcements": [() => problema(403, "permesso_negato")] } });
-  await apri("Annunci");
+  await apriPagina("annunci");
   await screen.findByText(/non consente di leggere gli annunci/);
 });
 
@@ -210,7 +211,7 @@ test("se il server non risponde si dice, e gli annunci di prima restano", async 
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const forza: Record<string, (() => Promise<Response>)[]> = {};
   avvia({ annunci: [annuncio(1)], forza });
-  await apri("Annunci");
+  await apriPagina("annunci");
   await screen.findByText("Testo 1");
   forza["GET /announcements"] = [rete];
   await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });

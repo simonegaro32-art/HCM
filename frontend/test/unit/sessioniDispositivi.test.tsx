@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import App from "../../src/App";
 import { avviaGestione, idAccount, ID_DISPOSITIVO, ID_SESSIONE, type OpzioniGestione } from "./servitoreGestione";
 import { PWD, sedeA, sedeB } from "./servitore";
+import { vaiA } from "./menu";
 
 afterEach(() => {
   cleanup();
@@ -23,8 +24,8 @@ async function entra(opz: Partial<OpzioniGestione> = {}) {
   scrivi("Nome utente", "utente.prova");
   scrivi("Password", PWD);
   clic("Accedi");
-  await screen.findByRole("button", { name: "Il mio account" });
-  clic("Account");
+  await screen.findByRole("button", { name: "Impostazioni" });
+  vaiA("account");
   await screen.findByRole("heading", { name: "Elenco degli account" });
   return s;
 }

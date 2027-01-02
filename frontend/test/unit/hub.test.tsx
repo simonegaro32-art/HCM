@@ -4,6 +4,7 @@ import { afterEach, expect, test } from "vitest";
 import App from "../../src/App";
 import { creaClient } from "../../src/api/client";
 import { CODICE_TOTP, creaServitore, json, problema, PWD, sedeA, sedeB, type Opzioni } from "./servitore";
+import { apriPagina, esci, vaiA } from "./menu";
 
 afterEach(() => {
   cleanup();
@@ -98,7 +99,7 @@ test("cambio sede: annulla le richieste in volo e nessun dato di A compare sotto
     },
   });
   await scegli(sedeA);
-  fireEvent.click(await screen.findByRole("button", { name: "Eventi" }));
+  await apriPagina("eventi");
   await waitFor(() => expect(segnali).toHaveLength(1));
   expect(segnali[0]!.aborted).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Cambia sede" }));
@@ -110,7 +111,7 @@ test("cambio sede: annulla le richieste in volo e nessun dato di A compare sotto
     inVolo[0]!(json(200, { eventi: [{ event_id: "1", event_type: "evento-alfa", aggregate_id: "a", aggregate_version: 1, occurred_at: "x", kind: "event" }], cursore: 1, completo: true }));
   });
   expect(screen.queryByText("evento-alfa")).toBeNull();
-  fireEvent.click(await screen.findByRole("button", { name: "Eventi" }));
+  await apriPagina("eventi");
   expect(await screen.findByText("evento-beta")).toBeTruthy();
   expect(ambiti).toEqual([`site:${sedeA.id}`, `site:${sedeB.id}`]);
   expect(screen.queryByText("evento-alfa")).toBeNull();
@@ -131,7 +132,7 @@ test("bozze solo in memoria, separate per sede, svuotate all'uscita", async () =
   await scegli(sedeA);
   expect(((await screen.findByLabelText("Appunto non salvato")) as HTMLTextAreaElement).value).toBe("nota di A");
   expect(localStorage.length + sessionStorage.length).toBe(0);
-  fireEvent.click(screen.getByRole("button", { name: "Esci" }));
+  esci();
   await accedi();
   await scegli(sedeA);
   expect(((await screen.findByLabelText("Appunto non salvato")) as HTMLTextAreaElement).value).toBe("");
@@ -143,7 +144,7 @@ test.each([
 ])("%i su una rotta di sede: si torna alla scelta della sede con messaggio chiaro", async (stato, codice, testo) => {
   const s = avvia({ sedi: [sedeA, sedeB], autenticato: true, eventi: () => problema(stato, codice) });
   await scegli(sedeA);
-  fireEvent.click(await screen.findByRole("button", { name: "Eventi" }));
+  await apriPagina("eventi");
   expect((await screen.findByRole("alert")).textContent).toContain(testo);
   expect(await screen.findByRole("radio", { name: /Sede Beta/ })).toBeTruthy();
   expect(intestazione().getByText("da scegliere")).toBeTruthy();
@@ -155,7 +156,7 @@ test("401 su una rotta: si torna all'accesso e lo stato è pulito", async () => 
   avvia({ sedi: [sedeA, sedeB], autenticato: true, eventi: () => problema(401, "non_autenticato") });
   await scegli(sedeA);
   fireEvent.change(await screen.findByLabelText("Appunto non salvato"), { target: { value: "riservato" } });
-  fireEvent.click(screen.getByRole("button", { name: "Eventi" }));
+  vaiA("eventi");
   expect((await screen.findByRole("alert")).textContent).toBe("Sessione scaduta. Accedi di nuovo.");
   expect(screen.getByRole("button", { name: "Accedi" })).toBeTruthy();
   expect(screen.queryByRole("banner")).toBeNull();
@@ -183,7 +184,7 @@ test("uscita non confermata dal server (logout 403): stato locale pulito e avvis
   await accedi();
   await scegli(sedeA);
   fireEvent.change(await screen.findByLabelText("Appunto non salvato"), { target: { value: "nota di A" } });
-  fireEvent.click(screen.getByRole("button", { name: "Esci" }));
+  esci();
   expect((await screen.findByRole("alert")).textContent).toBe("Uscita non confermata dal server: riprova o chiudi il browser.");
   expect(screen.getByRole("button", { name: "Accedi" })).toBeTruthy();
   expect(screen.queryByLabelText("Appunto non salvato")).toBeNull();
@@ -208,7 +209,7 @@ test("uscita durante un cambio sede in corso: la risposta tardiva non riporta al
   inAttesa = true;
   await scegli(sedeB);
   await waitFor(() => expect(intestazione().getByText("cambio in corso…")).toBeTruthy());
-  fireEvent.click(screen.getByRole("button", { name: "Esci" }));
+  esci();
   await screen.findByRole("button", { name: "Accedi" });
   await act(async () => { rilascia(json(200, { site_id: sedeB.id })); });
   expect(screen.getByRole("button", { name: "Accedi" })).toBeTruthy();

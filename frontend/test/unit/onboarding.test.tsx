@@ -8,6 +8,7 @@ import { creaClient } from "../../src/api/client";
 import OnboardingPagina from "../../src/pagine/Onboarding";
 import { creaServitore, sedeA, TENANT } from "./servitore";
 import { creaServitoreOnboarding, type OpzioniOnboarding } from "./servitoreOnboarding";
+import { haPagina, vaiA } from "./menu";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -45,7 +46,7 @@ test("passi nell'ordine, stato a parole, passi delle risorse selezionabili (DEC-
   const voci = passi().getAllByRole("listitem").map((li) => li.textContent);
   expect(voci).toEqual([
     "Nome e logo (facoltativo)", "Sedi (fatto)", "Qualifiche (da fare)", "Operatori (fatto)", "Veicoli (da fare)",
-    "Prestazioni (da fare)", "Turni (facoltativo)", "Parametri (da fare)", "Verifica e completamento (facoltativo)",
+    "Prestazioni (da fare)", "Turni (facoltativo)", "Regole (da fare)", "Verifica e completamento (facoltativo)",
   ]);
   expect(passi().getByRole("button", { name: /Qualifiche/ }).getAttribute("aria-current")).toBe("step");
   expect(screen.queryByText(/In arrivo/)).toBeNull(); // nessun passo e piu «in arrivo»
@@ -63,7 +64,7 @@ test("passo Veicoli: spiega il minimo, apre la pagina Veicoli; in Verifica dice 
   expect(screen.getByText(/Manca almeno un veicolo attivo/)).toBeTruthy();
 });
 
-test("scegliere un passo lo salva sul server con If-Match; il pulsante della pagina standard apre Cataloghi", async () => {
+test("scegliere un passo lo salva sul server con If-Match; il pulsante della pagina standard apre Prestazioni e qualifiche", async () => {
   const s = montaPagina();
   await screen.findByRole("heading", { name: "Nome e logo", level: 3 });
   fireEvent.click(screen.getByRole("button", { name: "Vai al passo successivo: Sedi" }));
@@ -74,13 +75,13 @@ test("scegliere un passo lo salva sul server con If-Match; il pulsante della pag
     ['"0"', { current_step: "sedi" }],
     ['"1"', { current_step: "qualifiche" }],
   ]);
-  fireEvent.click(screen.getByRole("button", { name: "Apri Cataloghi" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apri Prestazioni e qualifiche" }));
   expect(s.vai).toHaveBeenCalledWith("cataloghi");
 });
 
 test("parametri: la Direzione conferma in due tempi; chi non puo vede il perche", async () => {
   const s = montaPagina("direzione", { passo: "parametri" });
-  await screen.findByRole("heading", { name: "Parametri", level: 3 });
+  await screen.findByRole("heading", { name: "Regole", level: 3 });
   fireEvent.click(screen.getByRole("button", { name: "Conferma i parametri attuali" }));
   const gruppo = screen.getByRole("group", { name: "Conferma dei parametri" });
   expect(s.chiamate.some((c) => c.percorso.endsWith("/confirm"))).toBe(false); // niente prima della conferma
@@ -97,7 +98,7 @@ test("verifica: con i minimi mancanti il completamento e disabilitato e la lista
   montaPagina("direzione", { passo: "verifica", qualifica: true });
   await screen.findByRole("heading", { name: "Verifica e completamento", level: 3 });
   const lista = screen.getAllByRole("listitem").map((li) => li.textContent);
-  expect(lista).toContain("Manca almeno una prestazione attiva: aggiungila in Cataloghi.");
+  expect(lista).toContain("Manca almeno una prestazione attiva: aggiungila in «Prestazioni e qualifiche».");
   expect(lista).toContain("I parametri non sono ancora confermati dalla Direzione.");
   expect((screen.getByRole("button", { name: "Completa la configurazione iniziale" }) as HTMLButtonElement).disabled).toBe(true);
 });
@@ -119,7 +120,7 @@ test("409 al completamento: si rilegge e si spiega senza dare nulla per fatto", 
   fireEvent.click(screen.getByRole("button", { name: "Conferma: completa la configurazione" }));
   await screen.findByText(/Mancano ancora dei passi/);
   expect(s.suCompletato).not.toHaveBeenCalled();
-  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toContain("Manca almeno una prestazione attiva: aggiungila in Cataloghi.");
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toContain("Manca almeno una prestazione attiva: aggiungila in «Prestazioni e qualifiche».");
 });
 
 test("412: si ricarica e si avvisa", async () => {
@@ -142,30 +143,29 @@ test("hub: al primo accesso della Direzione si apre la configurazione iniziale e
   montaApp({ passo: "prestazioni" });
   await screen.findByRole("heading", { name: "Configurazione iniziale" });
   await screen.findByRole("heading", { name: "Prestazioni", level: 3 });
-  const banner = within(screen.getByRole("banner"));
-  expect(banner.getByRole("button", { name: "Configurazione iniziale" }).getAttribute("aria-current")).toBe("page");
-  fireEvent.click(banner.getByRole("button", { name: "Torna al lavoro" }));
+  expect(within(screen.getByRole("navigation", { name: "Pagine di Azienda" })).getByRole("button", { name: "Configurazione iniziale" }).getAttribute("aria-current")).toBe("page");
+  vaiA("inizio");
   await screen.findByRole("heading", { name: "Appunto provvisorio" });
-  expect(banner.getByRole("button", { name: "Configurazione iniziale" })).toBeTruthy(); // si puo riprendere
+  expect(haPagina("onboarding")).toBe(true); // si puo riprendere
 });
 
-test("hub: il pulsante Apri Parametri porta alla pagina Parametri della sede", async () => {
+test("hub: il pulsante «Apri Regole» porta alla pagina Regole della sede", async () => {
   montaApp({ passo: "parametri" });
-  await screen.findByRole("heading", { name: "Parametri", level: 3 });
-  fireEvent.click(screen.getByRole("button", { name: "Apri Parametri" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Parametri" }).getAttribute("aria-current")).toBe("page"));
+  await screen.findByRole("heading", { name: "Regole", level: 3 });
+  fireEvent.click(screen.getByRole("button", { name: "Apri Regole" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Regole" }).getAttribute("aria-current")).toBe("page"));
 });
 
 test("hub: completato o non autorizzato = nessuna voce e nessun wizard", async () => {
   montaApp({ completato: true });
   await screen.findByRole("heading", { name: "Appunto provvisorio" });
   await new Promise((r) => setTimeout(r, 20));
-  expect(within(screen.getByRole("banner")).queryByRole("button", { name: "Configurazione iniziale" })).toBeNull();
+  expect(haPagina("onboarding")).toBe(false);
   cleanup();
   montaApp({ negato: true }, "A");
   await screen.findByRole("heading", { name: "Appunto provvisorio" });
   await new Promise((r) => setTimeout(r, 20));
-  expect(within(screen.getByRole("banner")).queryByRole("button", { name: "Configurazione iniziale" })).toBeNull();
+  expect(haPagina("onboarding")).toBe(false);
 });
 
 test("hub: l'Operatore non chiede nemmeno lo stato dell'onboarding", async () => {
@@ -181,5 +181,5 @@ test("hub: dopo il completamento la voce sparisce e si torna al lavoro", async (
   fireEvent.click(screen.getByRole("button", { name: "Completa la configurazione iniziale" }));
   fireEvent.click(screen.getByRole("button", { name: "Conferma: completa la configurazione" }));
   await screen.findByRole("heading", { name: "Appunto provvisorio" });
-  expect(within(screen.getByRole("banner")).queryByRole("button", { name: "Configurazione iniziale" })).toBeNull();
+  expect(haPagina("onboarding")).toBe(false);
 });
