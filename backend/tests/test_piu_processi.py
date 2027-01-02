@@ -123,16 +123,26 @@ def scena(amb: SimpleNamespace) -> Iterator[SimpleNamespace]:
     a_id, a = utente(amb.owner, az, ruolo=identita.DIREZIONE, sedi=[az.s1, az.s2])
     h = accedi(amb, az, a)
     aperti: list[ClientConnection] = []
+    fermo = 0
     try:
-        for _ in range(SOCKET):
+        for n in range(SOCKET):
+            if (
+                n == SOCKET // 2
+            ):  # a riposo puo accettare tutto un processo solo: quello si ferma, e il resto va altrove
+                tenuti = processi(amb)
+                fermo = max(tenuti, key=lambda pid: tenuti[pid])
+                os.kill(fermo, signal.SIGSTOP)
             ws = connect(f"ws://{amb.base}/api/v1/ws", additional_headers=h)
             aperti.append(ws)
             ws.send(json.dumps({"tipo": "subscribe", "ambito": "tenant"}))
             assert ricevi(ws)["kind"] == "subscribed"
+        os.kill(fermo, signal.SIGCONT)
         tenuti = processi(amb)
         assert sum(tenuti.values()) == SOCKET and sum(n > 0 for n in tenuti.values()) >= 2, tenuti
         yield SimpleNamespace(az=az, d=accedi(amb, az, d), a_id=a_id, a=h, ws=aperti)
     finally:
+        if fermo:
+            os.kill(fermo, signal.SIGCONT)
         for ws in aperti:
             ws.close()
 

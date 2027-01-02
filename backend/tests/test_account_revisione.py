@@ -395,7 +395,7 @@ def test_m7_la_revoca_dei_websocket_non_fa_fallire_la_risposta(
     _, hd = env.utente(az, D)
     operatore, _ = env.utente(az, O)
 
-    async def rotta(*_: Any) -> int:
+    async def rotta(*_: Any, **__: Any) -> int:
         raise RuntimeError("guasto sintetico")
 
     monkeypatch.setattr(env.client.app.state.hub, "revoca_account", rotta)  # type: ignore[attr-defined]
