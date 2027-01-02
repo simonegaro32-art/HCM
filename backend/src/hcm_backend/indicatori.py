@@ -362,7 +362,7 @@ def assente(chiave: str, misura: Misura, unita: Unita, motivo: MotivoQualita) ->
 def _quota(chiave: str, misura: Misura, parte: float, tutto: float, q: RepQualita) -> RepMisura:
     """Ore su ore o euro su euro, in percento."""
     if q.status != "unavailable" and tutto == 0:
-        q = RepQualita(status="not_applicable", reason="zero_denominator")
+        q = q.model_copy(update={"status": "not_applicable", "reason": "zero_denominator"})
     vale = q.status in ("complete", "partial")
     return RepMisura(
         metric_key=chiave, measure=misura, unit="percento", value=100 * parte / tutto if vale else None,
@@ -479,9 +479,10 @@ def _copri(righe: list[RepQualifica]) -> None:
 # --- costi, ricavi e margini ---
 
 
-def _manca(senza_tariffa: int) -> MotivoQualita:
-    """Prima cio che la Direzione puo sistemare: una tariffa. Il resto e un giro di cui non si conoscono tempi o chilometri."""
-    return "missing_rate" if senza_tariffa else "missing_data"
+def _manca(senza_tariffa: int, mancanti: int) -> MotivoQualita:
+    """Una tariffa, se basta a spiegare tutto cio che manca. Altrimenti di qualche giro non si conoscono tempi o chilometri; le tariffe che
+    mancano escono comunque per nome in `missing_rates`."""
+    return "missing_rate" if senza_tariffa >= mancanti else "missing_data"
 
 
 _COSTI: tuple[tuple[str, Misura, str], ...] = (
@@ -498,9 +499,9 @@ def calcola_economia(c: Mapping[str, Any], filtrato: bool) -> list[RepMisura]:
     misure = []
     for chiave, misura, voce in _COSTI:
         noti, giri, senza, euro = c["periodo"].get(voce, vuoto)
-        misure.append(somma(chiave, misura, "euro", euro, _qualita(noti, giri, _manca(senza))))
+        misure.append(somma(chiave, misura, "euro", euro, _qualita(noti, giri, _manca(senza, giri - noti))))
     noti, giri, senza, _ = c["periodo"].get("totale", vuoto)
-    q = _qualita(noti, giri, _manca(senza))
+    q = _qualita(noti, giri, _manca(senza, giri - noti))
     misure += [somma("KPI-ECO-13", d, "euro", c["destinazioni"].get(d, 0), q) for d in _DESTINAZIONI]
     if filtrato:
         misure = [_non_per_questo_filtro(m) for m in misure]
@@ -508,11 +509,11 @@ def calcola_economia(c: Mapping[str, Any], filtrato: bool) -> list[RepMisura]:
     n, senza = v["completate"], v["costo_senza_tariffa"]
     ricavi = _qualita(v["con_ricavo"], n, "missing_rate")
     # nel margine manca una tariffa se manca un ricavo o un costo orario
-    margini = _qualita(v["con_margine"], n, _manca(senza + n - v["con_ricavo"]))
+    margini = _qualita(v["con_margine"], n, _manca(senza + n - v["con_ricavo"], n - v["con_margine"]))
     margine, ricavo = float(v["ricavo_margine"]) - float(v["costo_margine"]), float(v["ricavo_margine"])
     misure += [
-        rapporto("KPI-ECO-08", "mean", "euro_visita", float(v["costo"]), v["con_costo"], n, _manca(senza)),
-        rapporto("KPI-LOG-10", "mean", "euro_visita", float(v["strada"]), v["con_strada"], n, _manca(v["strada_senza_tariffa"])),
+        rapporto("KPI-ECO-08", "mean", "euro_visita", float(v["costo"]), v["con_costo"], n, _manca(senza, n - v["con_costo"])),
+        rapporto("KPI-LOG-10", "mean", "euro_visita", float(v["strada"]), v["con_strada"], n, _manca(v["strada_senza_tariffa"], n - v["con_strada"])),
         somma("KPI-ECO-10", "total", "euro", v["ricavo"], ricavi),
         somma("KPI-ECO-11", "total", "euro", margine, margini),
         _quota("KPI-ECO-12", "rate", margine, ricavo, margini),

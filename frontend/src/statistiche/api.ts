@@ -106,7 +106,7 @@ function suCheCosaCosti(m: Misura): string {
   const q = m.quality;
   const validi = q.valid_count ?? 0, attesi = q.expected_count ?? 0;
   const giri = DEL_PERIODO.includes(m.metric_key);
-  if (q.reason === "zero_denominator") return m.metric_key === "KPI-ECO-12" ? "Il ricavo è zero: la percentuale non si può calcolare" : "Nessuna visita completata nel periodo";
+  if (q.reason === "zero_denominator") return m.metric_key === "KPI-ECO-12" && q.expected_count !== 0 ? "Il ricavo è zero: la percentuale non si può calcolare" : "Nessuna visita completata nel periodo";
   const fatti = giri ? (attesi === 1 ? "1 giro" : `${n(attesi)} giri`) : attesi === 1 ? "1 visita completata" : `${n(attesi)} visite completate`;
   if (q.status === "complete") return attesi === 0 ? (giri ? "Nessun giro nel periodo" : "Nessuna visita completata nel periodo") : `Su ${fatti}`;
   const perche = q.reason === "missing_rate" ? "mancano delle tariffe" : "di alcuni giri non si conoscono tempi o chilometri";

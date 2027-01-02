@@ -131,6 +131,7 @@ def test_periodo_vuoto_costa_zero(amb: Amb, m: SimpleNamespace) -> None:
     assert n["ECO-07 total"] == n["ECO-10 total"] == 0 and n["q"]["ECO-07 total"]["status"] == "complete"
     assert n["ECO-08 mean"] is n["ECO-12 rate"] is None and n["per"] == {} and n["mancano"] == []
     assert n["q"]["ECO-08 mean"]["reason"] == n["q"]["ECO-12 rate"]["reason"] == "zero_denominator"
+    assert n["q"]["ECO-12 rate"]["expected_count"] == 0, "nessuna visita, non un ricavo a zero"
 
 
 def test_st_t22_tariffa_nuova_dopo_e_a_mezzanotte(amb: Amb, m: SimpleNamespace) -> None:
@@ -200,6 +201,44 @@ def test_st_t20_visite_non_riuscite_e_residui_non_spariscono(amb: Amb, m: Simple
 def n_svc(amb: Amb, m: Any) -> str:
     with psycopg.connect(_superutente(amb.owner)) as c:
         return str(c.execute("SELECT name FROM service_catalog WHERE id = %s", (m.svc,)).fetchone()[0])  # type: ignore[index]
+
+
+def test_la_pausa_non_e_un_costo_di_attesa(amb: Amb, m: SimpleNamespace) -> None:
+    """Arrivo alle 9:15, visita alle 9:30, pausa dalle 9:18 alle 9:27: l'attesa pagata e di sei minuti."""
+    turno = [("lavoro", 8.0, 9.3), ("pausa", 9.3, 9.45), ("lavoro", 9.45, 16.0)]
+    ids = semina_risorse(amb.owner, m, Risorse(turni=[("a", G, turno)], giri=[e04()]))
+    prezzi(amb, m, ids, *BASE)
+    n = leggi(amb, m)
+    assert n["ECO-04 total"] == circa(2) and n["ECO-01 total"] == circa(42)
+    assert n["ECO-08 mean"] == circa((49.8 - 3) / 2), "la pausa esce anche dal costo delle visite"
+
+
+def test_dopo_un_annullamento_a_mezzo_partito_il_costo_non_si_sa(amb: Amb, m: SimpleNamespace) -> None:
+    """DEC-200: il giro riscritto per strada, anche rimasto senza visite, si conta fra i dati mancanti e non vale zero."""
+    vuoto = Giro(G, 14, [], [], mezzo="m2", squadra=("b",), durata=40)
+    ids = semina_risorse(amb.owner, m, Risorse(giri=[e04(), e04(ora=17), vuoto]))
+    prezzi(amb, m, ids, *BASE)
+    with psycopg.connect(_superutente(amb.owner)) as c:
+        c.execute("SET LOCAL session_replication_role = replica")
+        q = "UPDATE route_block SET rewritten_en_route = true WHERE tenant_id = %s AND planned_departure >= %s"
+        assert c.execute(q, (m.az.id, istante(G, 14))).rowcount == 2
+    n = leggi(amb, m)
+    meta = {"status": "partial", "reason": "missing_data", "valid_count": 1, "expected_count": 3}
+    for k in ("ECO-07 total", "ECO-05 total", "ECO-03 total", "ECO-13 completed"):
+        assert n["q"][k] == meta, k
+    assert n["ECO-07 total"] == circa(49.8) and n["ECO-08 mean"] == circa(24.9)
+
+
+def test_manca_una_tariffa_e_manca_anche_un_dato(amb: Amb, m: SimpleNamespace) -> None:
+    """Il motivo e la tariffa solo se basta a spiegare tutto; quella che manca esce comunque per nome."""
+    senza_km = e04(tratte=[(10, 5, 4000), (10, 5, None), (10, 5, 4000)], ora=14)
+    altro = e04(giorno=DOPO)
+    ids = semina_risorse(amb.owner, m, Risorse(giri=[e04(), senza_km, altro]))
+    prezzi(amb, m, ids, *BASE, (KM, None, None, DOPO))
+    n = leggi(amb, m)
+    assert (n["q"]["ECO-07 total"]["reason"], n["q"]["ECO-07 total"]["valid_count"]) == ("missing_data", 1)
+    assert (KM, None) in n["mancano"]
+    assert leggi(amb, m, period_start=DOPO.isoformat())["q"]["ECO-07 total"]["reason"] == "missing_rate"
 
 
 def test_giro_senza_tempi_o_senza_chilometri(amb: Amb, m: SimpleNamespace) -> None:

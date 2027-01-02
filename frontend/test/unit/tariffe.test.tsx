@@ -113,6 +113,16 @@ test("cambiata da un'altra persona: niente di salvato, elenco riletto", async ()
   expect((screen.getByLabelText("Euro al chilometro") as HTMLInputElement).value).toBe("0,5");
 });
 
+test("risposta persa: non dice che non è salvata, e le statistiche si segnano da ricalcolare", async () => {
+  const st = await monta({ salva: () => { throw new TypeError("rete"); } });
+  await pronta();
+  campo("Che cosa", "chilometro");
+  campo("Euro al chilometro", "0,5");
+  salva();
+  await screen.findByText(/non si sa se la tariffa è stata salvata/);
+  expect(st.suCambiate).toHaveBeenCalledOnce();
+});
+
 test("senza permesso, e ritorno alle statistiche", async () => {
   const st = await monta({ tariffe: () => problema(403, "permesso_negato") });
   await screen.findByText(/solo la Direzione di tutte le sedi/);

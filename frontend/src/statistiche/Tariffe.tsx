@@ -4,7 +4,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Client } from "../api/client";
 import { Campo, Messaggio, Selezione } from "../componenti/moduli";
-import { TESTO_RETE } from "../richieste/testi";
 import { data } from "./api";
 import { inVigore, leggiEuro, leggiTariffe, MOTIVI, prossima, salvaTariffa, scriviEuro, testoErroreTariffe, testoMotivo, TIPI, valeIl, type Elenco, type Motivo, type Tipo, type Voce } from "./tariffeApi";
 
@@ -71,7 +70,8 @@ export default function Tariffe({ client, tenantId, sessioneScaduta, suCambiate,
     if (r.tipo !== "ok") {
       // dopo un'interruzione di rete non si sa se è salvata: si rilegge, e si vede
       if (r.tipo === "rete" || r.problema.stato === 409) setGiro((n) => n + 1);
-      return setErrore(r.tipo === "rete" ? TESTO_RETE("Il salvataggio") : testoErroreTariffe(r.problema));
+      if (r.tipo === "rete") suCambiate();
+      return setErrore(r.tipo === "rete" ? "Attenzione: la connessione si è interrotta e non si sa se la tariffa è stata salvata. Controlla l'elenco prima di riprovare." : testoErroreTariffe(r.problema));
     }
     setElenco({ ...elenco, items: elenco.items.map((v) => (v.kind === r.dati.kind && v.target_id === r.dati.target_id ? r.dati : v)) });
     setFatto(`Fatto: ${voce.name ?? "costo al chilometro"}, ${euro === null ? "nessuna tariffa" : `${scriviEuro(euro)} ${quale.per}`} dal ${data(dal)}.`);
