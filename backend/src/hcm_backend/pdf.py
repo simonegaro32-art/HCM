@@ -52,6 +52,11 @@ def pulito(testo: str) -> str:
     return "".join(_ammesso(c) for c in unicodedata.normalize("NFC", testo).translate(_SENZA_SEGNI))
 
 
+def perde(testo: str) -> bool:
+    """Ha caratteri che il foglio scriverebbe «?»."""
+    return pulito(testo).count("?") > testo.count("?")
+
+
 def larghezza(testo: str, corpo: float, grassetto: bool = False) -> float:
     tabella = _LARGHEZZE[grassetto]
     return (

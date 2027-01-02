@@ -12,9 +12,10 @@ import { PRIORITA } from "../richieste/testi";
 import { data } from "../statistiche/api";
 import { FORMATI, type Formato } from "../statistiche/reportApi";
 import { oggiSede } from "../veicoli/calendario";
+import { useSede } from "../contesto/sede";
 import { useHub, type Fallito } from "./contesto";
 import {
-  sposta, metti, nonViste, cambiaModello, chiediFile, corpoModello, creaModello, giorniScelti, leggiElenchi, leggiModelli, manca, nomeFile, partenza, PERIODI, riassunto, richiesta, scelteDa, testoErroreFile, togliModello,
+  cambiaModello, chiediFile, corpoModello, creaModello, giorniScelti, leggiElenchi, leggiModelli, manca, metti, nomeFile, nonViste, partenza, PERIODI, riassunto, richiesta, scelteDa, sposta, testoErroreFile, togliModello,
   type Elenchi, type Filtro, type Modello, type ModelloInutile, type Periodo, type Scelte,
 } from "./esportaApi";
 import { ESECUZIONE, EVENTI } from "./testi";
@@ -31,6 +32,7 @@ const NOMI_FILTRI: Record<Filtro, { etichetta: string; vuota: string }> = {
 export default function Esporta({ client }: { client: Client }) {
   const ctx = useHub(client);
   const { tenantId, siteId, fuso } = ctx;
+  const { sede } = useSede();
   const uid = useId();
   const [elenchi, setElenchi] = useState<Elenchi | null>(null);
   const [s, setS] = useState<Scelte | null>(null);
@@ -87,7 +89,7 @@ export default function Esporta({ client }: { client: Client }) {
   const elenco = elenchi?.items.find((e) => e.dataset === s?.elenco);
   const oggi = () => oggiSede(Date.now(), fuso);
   const pulisci = () => { setErrore(undefined); setErrModello(undefined); setNota(undefined); setFatto(undefined); setFattoModello(undefined); setElimino(null); };
-  const cambia = (parte: Partial<Scelte>) => { setErrore(undefined); setFatto(undefined); setS((x) => x && { ...x, ...parte }); };
+  const cambia = (parte: Partial<Scelte>) => { if (preparo) return; setErrore(undefined); setFatto(undefined); setS((x) => x && { ...x, ...parte }); };
   const filtra = (f: Filtro, v: string) => { setErrore(undefined); setFatto(undefined); setS((x) => x && { ...x, filtri: { ...x.filtri, [f]: v } }); };
   const opzioni = (f: Filtro): Voci => {
     const voci: Voci = f === "visit_state" ? STATI_VISITA : f === "priority" ? PRIORITA : f === "status" ? [{ valore: "attivo", testo: "Attivo" }, { valore: "non_attivo", testo: "Non attivo" }]
@@ -110,8 +112,8 @@ export default function Esporta({ client }: { client: Client }) {
     if (!viva.current) return; // cambiata sede o pagina: quel file non serve piu
     setPreparo(false);
     if (r.tipo !== "ok") return setErrore(ctxRef.current.fallimento(r, "La preparazione del file", (p) => testoErroreFile(p, elenco)));
-    salvaFile(r.dati, nomeFile(s, elenco, g));
-    setFatto(`Fatto: il file è nei download. Cancellalo quando non ti serve più.`);
+    salvaFile(r.dati, nomeFile(s, elenco, g, sede.code));
+    setFatto("Fatto: il file è pronto e il browser lo sta scaricando. Cancellalo quando non ti serve più.");
   }
 
   function usa(m: Modello) {
@@ -155,7 +157,7 @@ export default function Esporta({ client }: { client: Client }) {
     if (r.tipo !== "ok") return cambiato(r) ? void ricarica() : setErrModello(nonRiuscito(r, "Il salvataggio"));
     setNome(null);
     setUsato(r.dati);
-    setFattoModello(`Fatto: modello «${label}» salvato.`);
+    setFattoModello(`Fatto: modello «${label}» salvato${[s.filtri.operator_id, s.filtri.vehicle_id, elenco.needs_period && s.periodo === "date"].some(Boolean) ? ", senza operatore, veicolo e date precise: si scelgono ogni volta" : ""}.`);
     void rileggiModelli();
   }
   async function elimina(m: { id: string; version: number; label: string }) {
@@ -216,7 +218,7 @@ export default function Esporta({ client }: { client: Client }) {
           <h3 ref={scelteRef} tabIndex={-1}>{usato ? `Che cosa esportare, dal modello «${usato.label}»` : "Che cosa esportare"}</h3>
           <Messaggio testo={nota} />
           <form className="esporta" aria-label="Esportazione" noValidate onSubmit={(e) => void scarica(e)}>
-            <fieldset className="filtri dall-alto">
+            <fieldset className="filtri dall-alto" disabled={preparo}>
               <legend>Elenco{elenco.needs_period ? " e periodo" : ""}</legend>
               <Selezione id={`${uid}-el`} etichetta="Elenco" valore={s.elenco} suCambio={(v) => { pulisci(); setUsato(null); setS(partenza(elenchi.items.find((x) => x.dataset === v)!, s.formato)); }} opzioni={elenchi.items.map((x) => ({ valore: x.dataset, testo: x.label }))} />
               {elenco.needs_period && <Selezione id={`${uid}-pe`} etichetta="Periodo" valore={s.periodo} suCambio={(v) => cambia({ periodo: v as Periodo, ...(v === "date" && s.periodo !== "date" ? { da: g.da, a: g.a } : {}) })} opzioni={PERIODI} {...(s.periodo === "date" ? {} : { aiuto: g.da === g.a ? `Il ${data(g.da)}.` : `Dal ${data(g.da)} al ${data(g.a)}.` })} />}
@@ -229,13 +231,13 @@ export default function Esporta({ client }: { client: Client }) {
             </fieldset>
             {elenco.note && <p>{elenco.note}</p>}
             {elenco.filters.length > 0 && (
-              <fieldset className="filtri dall-alto">
+              <fieldset className="filtri dall-alto" disabled={preparo}>
                 <legend>Filtri</legend>
                 {elenco.filters.map((f) => <Selezione key={f} id={`${uid}-${f}`} etichetta={NOMI_FILTRI[f].etichetta} vuota={NOMI_FILTRI[f].vuota} valore={s.filtri[f] ?? ""} suCambio={(v) => filtra(f, v)} opzioni={opzioni(f)} />)}
               </fieldset>
             )}
             {errNomi && elenco.filters.some((f) => f === "service_id" || f === "qualification_id") && <Messaggio testo="Attenzione: prestazioni e qualifiche non si sono caricate e qui non si possono scegliere. Ricarica la pagina per riprovare." />}
-            <fieldset className="colonne">
+            <fieldset className="colonne" disabled={preparo}>
               <legend>Colonne</legend>
               {elenco.columns.map((c) => (
                 <label key={c.key} className="opzione"><input type="checkbox" checked={s.colonne.includes(c.key)} onChange={(e) => cambia({ colonne: metti(s.colonne, c.key, e.target.checked, elenco) })} /> {c.label}</label>
@@ -258,7 +260,7 @@ export default function Esporta({ client }: { client: Client }) {
                 </ol>
               </details>
             )}
-            <Selezione id={`${uid}-fo`} etichetta="Formato" valore={s.formato} suCambio={(v) => cambia({ formato: v as Formato })} opzioni={FORMATI} aiuto={`PDF per leggere e stampare, fino a ${elenchi.max_pdf_columns} colonne. Excel o CSV per lavorarci.`} />
+            <Selezione id={`${uid}-fo`} etichetta="Formato" valore={s.formato} suCambio={(v) => cambia({ formato: v as Formato })} opzioni={FORMATI} aiuto={`PDF per leggere e stampare, fino a ${elenchi.max_pdf_columns} colonne. Excel per lavorarci. CSV per altri programmi: ha solo le righe, senza filtri né avvisi, e se lo apri con Excel CAP e telefoni possono perdere gli zeri davanti.`} />
             <Messaggio testo={errore} />
             <Messaggio testo={fatto} tipo="ok" />
             <div className="azioni">

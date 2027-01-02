@@ -220,6 +220,10 @@ def scrivi_elenco(e: Elenco, formato: Formato) -> bytes:
         f.testo(f"{k}: {v}")
     for a in e.avvisi:
         f.testo(a)
+    if any(isinstance(c, str) and not c.isascii() and pdf.perde(c) for r in e.righe for c in r):
+        f.testo(
+            "Attenzione: un PDF non sa scrivere alcuni caratteri e al loro posto c'è «?». In Excel e in CSV i testi sono interi."
+        )
     f.tabella(
         "Righe",
         e.colonne,

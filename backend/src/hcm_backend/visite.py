@@ -440,7 +440,7 @@ _RECUPERA = text(
     "SELECT o.recovers_visit_id, o.intended_date, (CAST(:ora AS timestamptz) AT TIME ZONE s.timezone)::date FROM occurrence o "
     "JOIN site s ON s.tenant_id = o.tenant_id AND s.id = o.site_id WHERE o.tenant_id = :t AND o.id = :o"
 )
-SEDE = text("SELECT name, timezone FROM site WHERE tenant_id = :t AND id = :s")
+_SEDE = text("SELECT name, timezone FROM site WHERE tenant_id = :t AND id = :s")
 _FUSO = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
 _OPERATORE = text(
     "SELECT o.id FROM account a JOIN operator o ON o.tenant_id = a.tenant_id AND o.id = a.operator_id "
@@ -781,7 +781,7 @@ class ServizioVisite:
         indirizzo = _indirizzo((await conn.execute(_INDIRIZZO, {"t": t, "i": d[7]})).one())
         if not vede:  # il contatto puo essere il paziente stesso
             indirizzo = indirizzo.model_copy(update={"contact_name": None, "contact_phone": None})
-        nome, fuso = (await conn.execute(SEDE, {"t": t, "s": sede_v})).one()
+        nome, fuso = (await conn.execute(_SEDE, {"t": t, "s": sede_v})).one()
         dotazioni = (await conn.execute(_DOTAZIONI, {"t": t, "o": r[1]})).scalars().all()
         stato = _stato_esecuzione(r)
         visto = (await conn.execute(_IMPRONTE, {"t": t, "op": op, "ids": [visita]})).one()

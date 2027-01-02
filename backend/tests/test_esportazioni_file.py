@@ -64,6 +64,26 @@ def test_gli_eventi_hanno_gli_stessi_nomi_dell_hub() -> None:
     assert dict(re.findall(r'^\s*"?([a-z_.]+)"?: "(.*)",$', blocco, re.M)) == esportazioni_testi.EVENTI
 
 
+def test_motivi_e_stati_hanno_le_stesse_parole_dell_hub() -> None:
+    radice = Path(__file__).parents[2] / "frontend/src"
+    hub = "".join(f.read_text(encoding="utf-8") for f in sorted(radice.rglob("*.ts")))
+    coppie = set(re.findall(r'(?:valore: )?"?([a-z_]+)"?(?:, testo)?: "([^"]+)"', hub))
+    for voci in (esportazioni_testi.MOTIVI, esportazioni_testi.PRIORITA):
+        # di questo motivo l'hub non ha parole sue: scrive «Motivo registrato»
+        assert set(voci.items()) - coppie <= {("ricorrenza_modificata", "Sostituita da una modifica della ricorrenza")}  # fmt: skip
+    for k, x in esportazioni_testi.STATI_VISITA.items():
+        assert k == "annullata" or {(k, x), (k, f"{x} (!)")} & coppie
+    assert '`Altro evento su ${OGGETTO[e.aggregate_type] ?? "un elemento"}`' in hub
+    assert esportazioni_testi.evento("visita.nuova", "visita") == "Altro evento su visita"
+
+
+def test_un_pdf_che_perde_dei_caratteri_lo_dice() -> None:
+    nota = "non sa scrivere alcuni caratteri"
+    russo = documento.scrivi_elenco(elenco([["Ковальчук", None, None, "Perché?"]]), "pdf")
+    assert nota in "".join(leggi_pdf(russo)).replace("\n", " ")
+    assert nota not in "".join(leggi_pdf(documento.scrivi_elenco(elenco([["Niccolò", None, None, "Perché?"]]), "pdf")))  # fmt: skip
+
+
 def test_niente_statistiche_costi_citofoni_o_messaggi_individuali() -> None:
     tutto = " ".join(
         " ".join([*d.rami, *(x for c in d.colonne.values() for x in c.sql)])

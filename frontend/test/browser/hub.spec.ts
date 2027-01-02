@@ -1148,8 +1148,8 @@ test("esporta: si scelgono elenco, colonne e formato e si scarica solo con la ta
   await page.keyboard.type("CSV");
   const attesa = page.waitForEvent("download");
   await premi("Scarica il file");
-  expect((await attesa).suggestedFilename()).toMatch(/^visite_\d{4}-\d\d-\d\d_\d{4}-\d\d-\d\d\.csv$/);
-  await expect(page.getByText(/^Fatto: il file è nei download/)).toBeVisible();
+  expect((await attesa).suggestedFilename()).toMatch(/^visite_SA_\d{4}-\d\d-\d\d_\d{4}-\d\d-\d\d_filtrato\.csv$/);
+  await expect(page.getByText(/^Fatto: il file è pronto/)).toBeVisible();
   expect(corpi).toMatchObject([{ dataset: "visite", columns: ["inizio", "paziente", "indirizzo", "operatori"], format: "csv", filters: { priority: "urgente" } }]);
   const scatto = async (nome: string) => { if (process.env["HCM_SCATTI"]) await page.screenshot({ path: `${process.env["HCM_SCATTI"]}/${nome}.png`, fullPage: true }); };
   await scatto("esporta");

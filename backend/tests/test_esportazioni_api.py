@@ -6,11 +6,13 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import psycopg
 import pytest
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from hcm_backend import (
@@ -29,6 +31,7 @@ from tests.operatori_ambiente import inserisci_operatore
 from tests.parametri_ambiente import A, Amb, D, O
 from tests.pazienti_ambiente import COGNOME, NOME, VIA, inserisci_paziente
 from tests.pian_ambiente import GIORNO, mondo, richiesta_pianificabile, se
+from tests.statistiche_ambiente import Fatto, Tentativo, _superutente, semina
 from tests.test_agenda_api import ok
 from tests.test_annunci_api import apre, pubblica
 from tests.test_messaggi_api import base, chat, rientro, scrive, ufficio  # noqa: F401
@@ -88,8 +91,12 @@ def test_ca_hub_013_visite_filtrate_colonne_scelte_tre_formati_e_registro(
     r = esporta(amb, v, "visite", VISITE, filters=filtri, **PERIODO)
     [una] = righe(r)
     assert una[1] == PAZIENTE and una[5] == "Da eseguire" and una[0].startswith("03/06/2030 ")
+    codice_sede = amb.righe(v.az, "SELECT code FROM site WHERE id = %s", v.sede)[0][0]
     assert list(leggi_csv(r.content)[0]) == ["Inizio concordato", "Paziente", "Prestazione", "Operatori", "Veicolo", "Stato"]  # fmt: skip
-    assert r.headers["content-disposition"] == f'attachment; filename="visite_{GIORNO}_{GIORNO}.csv"'
+    assert (
+        r.headers["content-disposition"]
+        == f'attachment; filename="visite_{codice_sede}_{GIORNO}_{GIORNO}_filtrato.csv"'
+    )
     assert r.headers["cache-control"].startswith("no-store") and r.headers["x-content-type-options"] == "nosniff"  # fmt: skip
     # l'ordine delle colonne e quello scelto, e i formati dicono la stessa cosa
     assert righe(esporta(amb, v, "visite", ["stato", "paziente"], filters=filtri, **PERIODO)) == [["Da eseguire", PAZIENTE]]  # fmt: skip
@@ -206,6 +213,71 @@ def test_modelli_limite_scelte_sbagliate_e_colonne_che_non_ci_sono_piu(amb: Amb,
     assert ok(amb.client.get(amb.t(az, "reporting", "templates"), headers=m.h))["items"] == []
 
 
+# --- valori, uno per uno -----------------------------------------------------------------------------------------------
+
+
+def test_visita_completata_ogni_colonna_nell_ora_della_sede_e_nel_giorno_giusto(
+    amb: Amb, v: SimpleNamespace
+) -> None:
+    def fatta(giorno: date, ora: float, **x: Any) -> Fatto:
+        return Fatto(giorno, [Tentativo("completata", ora=ora, ritardo=5, durata=40, concordata=45, squadra=("a", "b"), squadra_prima=("c",), **x)])  # fmt: skip
+
+    semina(amb.owner, v, [fatta(date(2030, 7, 1), 0.25), fatta(date(2030, 10, 26), 9), fatta(date(2030, 10, 28), 9),
+                          Fatto(date(2030, 7, 2), [Tentativo("interrotta", squadra=("a",))])])  # fmt: skip
+    # la squadra seminata non ha un'anagrafica: la si da a due persone, e una terza era nella revisione di prima
+    chi = [inserisci_operatore(amb.owner, v.az.id, v.sede, f"SQ{i}") for i in range(3)]
+    with psycopg.connect(_superutente(amb.owner)) as c:
+        c.execute("SET LOCAL session_replication_role = replica")
+        for i, o in enumerate(chi):
+            c.execute(
+                "UPDATE operator SET last_name = %s, first_name = 'X' WHERE id = %s", (f"Squadra{i}", o)
+            )
+        c.execute("UPDATE visit_execution SET arrived_at = started_at - interval '3 minutes' WHERE tenant_id = %s", (v.az.id,))  # fmt: skip
+        vecchia = ("SELECT a.operator_id FROM visit_role_assignment a JOIN visit w ON w.id = a.visit_id WHERE a.tenant_id = %s "
+                   "AND a.visit_schedule_revision_id <> w.current_schedule_revision_id AND a.operator_id NOT IN (SELECT id FROM operator) LIMIT 1")  # fmt: skip
+        [prima] = c.execute(vecchia, (v.az.id,)).fetchone() or [None]
+        nuove = c.execute("SELECT DISTINCT operator_id FROM visit_role_assignment WHERE tenant_id = %s AND operator_id NOT IN (SELECT id FROM operator) "
+                          "AND operator_id <> %s", (v.az.id, prima)).fetchall()  # fmt: skip
+        for vero, finto in zip(chi, [*(x[0] for x in nuove), prima], strict=True):
+            c.execute(
+                "UPDATE visit_role_assignment SET operator_id = %s WHERE operator_id = %s", (vero, finto)
+            )
+    colonne = ["inizio", "durata", "prestazione", "priorita", "operatori", "stato", "motivo", "arrivo", "iniziata", "finita"]  # fmt: skip
+    prestazione = amb.righe(v.az, "SELECT name FROM service_catalog WHERE id = %s", v.svc)[0][0]
+    estate = {"period_start": "2030-07-01", "period_end": "2030-07-01"}
+    [una] = righe(esporta(amb, v, "visite", colonne, **estate))
+    assert una == ["01/07/2030 00:15", "45", prestazione, "Ordinaria", "Squadra0 X, Squadra1 X", "Completata", "",
+                   "01/07/2030 00:17", "01/07/2030 00:20", "01/07/2030 01:00"]  # fmt: skip
+    r = esporta(amb, v, "visite", colonne, formato="xlsx", **estate)
+    assert leggi_xlsx(r.content)["Dati"][1][0] == pytest.approx(47665 + 0.25 / 24)
+    assert righe(esporta(amb, v, "visite", colonne, period_start="2030-06-30", period_end="2030-06-30")) == []
+    autunno = righe(esporta(amb, v, "visite", ["inizio"], period_start="2030-10-26", period_end="2030-10-28"))
+    assert autunno == [["26/10/2030 09:00"], ["28/10/2030 09:00"]], "prima e dopo il ritorno all'ora solare"
+    luglio = {"period_start": "2030-07-01", "period_end": "2030-07-31"}
+    [rotta] = righe(esporta(amb, v, "visite", ["stato", "motivo"], filters={"visit_state": "interrotta"}, **luglio))  # fmt: skip
+    assert rotta == ["Interrotta", "Causa legata al paziente"]
+    # una registrazione tolta da una riapertura non conta e non raddoppia la riga
+    with psycopg.connect(_superutente(amb.owner)) as c:
+        c.execute("SET LOCAL session_replication_role = replica")
+        c.execute("UPDATE visit_execution SET active = false WHERE tenant_id = %s", (v.az.id,))
+    assert righe(esporta(amb, v, "visite", ["stato", "finita"], **estate)) == [["Da eseguire", ""]]
+
+
+def test_pazienti_e_fermi_ogni_colonna_al_suo_posto(amb: Amb, v: SimpleNamespace) -> None:
+    with psycopg.connect(_superutente(amb.owner)) as c:
+        c.execute("SET LOCAL session_replication_role = replica")
+        c.execute("UPDATE patient_address SET contact_name = 'Zia Inventata', contact_phone = '055 0100999', postal_code = '50100', city = 'Firenze' "
+                  "WHERE patient_id = %s", (v.paz,))  # fmt: skip
+    dati = ["cognome", "nome", "telefono", "indirizzo", "cap", "citta", "referente", "telefono_referente"]
+    assert righe(esporta(amb, v, "pazienti", dati)) == [
+        [COGNOME, NOME, "055 0100123", f"{VIA} 7", "50100", "Firenze", "Zia Inventata", "055 0100999"]
+    ]
+    amb.righe(v.az, "INSERT INTO vehicle_unavailability (tenant_id, vehicle_id, period, reason_code, source, created_by) "
+              "VALUES (%s, %s, tstzrange('2030-01-06 08:00+01', '2030-01-09 18:30+01'), 'manutenzione', 'manuale', %s) RETURNING 1", v.az.id, v.veicolo, v.d)  # fmt: skip
+    [mezzo] = righe(esporta(amb, v, "veicoli", ["fermo", "motivo", "fermo_da", "fermo_fino"]))
+    assert mezzo == ["Sì", "Manutenzione", "06/01/2030 08:00", "09/01/2030 18:30"]
+
+
 # --- permessi ----------------------------------------------------------------------------------------------------------
 
 
@@ -297,11 +369,16 @@ def test_storico_con_parole_e_nomi_secondo_i_permessi(amb: Amb, v: SimpleNamespa
     solo = righe(esporta(amb, v, "storico", colonne, filters={"event_type": "visita.annullata"}, **periodo))
     assert [r[1] for r in solo] == ["Visita annullata"]
     assert righe(esporta(amb, v, "storico", colonne, filters={"vehicle_id": str(uuid.uuid4())}, **periodo)) == []  # fmt: skip
+    for f in ({"operator_id": v.visita.ops[0]}, {"vehicle_id": v.visita.veicolo}):
+        suoi = [r[1] for r in righe(esporta(amb, v, "storico", colonne, filters=f, **periodo))]
+        assert "Visita confermata" in suoi and "Richiesta creata" not in suoi
     a, h = amb.utente(v.az, A, [v.sede])
     amb.sede(h, v.sede)
     amb.nega(v.az, a, v.d, storico.CH_PAZIENTE, v.sede)
     amb.nega(v.az, a, v.d, storico.CH_RICHIESTE, v.sede)
     r = esporta(amb, v, "storico", colonne, h, **periodo)
+    assert "richieste non ci sono" in elenchi(amb, v, h)["storico"]["note"]
+    assert "richieste non ci sono" not in elenchi(amb, v)["storico"]["note"]
     assert COGNOME not in r.text and not [x for x in righe(r) if x[1].startswith("Richiesta")]
 
 
@@ -331,11 +408,35 @@ def test_comunicazioni_canale_e_annunci_mai_i_messaggi_individuali(amb: Amb, bas
     op = {"operator_id": str(m.ops[0])}
     assert len(righe(esporta(amb, m, "comunicazioni", ["testo"], b.anna.h, filters=op, **giorno))) == 2
     assert righe(esporta(amb, m, "comunicazioni", ["titolo"], b.anna.h, filters={"channel": "annuncio"}, **giorno)) == [["Riunione"]]  # fmt: skip
+    # ogni valore nella sua colonna
+    amb.righe(b.az, "UPDATE account SET display_name = 'Anna Ufficio' WHERE id = %s RETURNING 1", b.anna.id)
+    nome = {
+        x: amb.righe(b.az, "SELECT last_name || ' ' || first_name FROM operator WHERE id = %s", x)[0][0]
+        for x in map(str, m.ops)
+    }
+    scrive_ = {
+        u: amb.righe(b.az, "SELECT display_name FROM account WHERE id = %s", u)[0][0] for u in (b.anna.id,)
+    }
+    intere = {x[2]: x for x in righe(esporta(amb, m, "comunicazioni", ["operatore", "autore", "testo"], b.anna.h, **giorno))}  # fmt: skip
+    assert intere["Va bene"][:2] == [nome[str(m.ops[0])], scrive_[b.anna.id]]
+    assert intere["Arrivo tardi\ndomani"][0] == nome[str(m.ops[0])] and intere["Arrivo tardi\ndomani"][1] != scrive_[b.anna.id]  # fmt: skip
+    assert intere["Giovedi alle 15"][:2] == ["", scrive_[b.anna.id]]
+    # l'altra sede, lo stesso giorno, non ha niente
+    _, altrove = amb.utente(b.az, A, [b.az.s2])
+    amb.sede(altrove, b.az.s2)
+    assert righe(esporta(amb, m, "comunicazioni", ["testo"], altrove, sede=b.az.s2, **giorno)) == []
     # un permesso in meno, un ramo in meno
     for chiave, resta in ((messaggi.CH_CANALE, {"Annuncio"}), (annunci.CH_LEGGI, {"Canale di sede"})):
         u = ufficio(amb, m)
         amb.nega(b.az, u.id, m.d, chiave, m.sede)
         assert {x[0] for x in righe(esporta(amb, m, "comunicazioni", ["dove"], u.h, **giorno))} == resta
+        vietato = {"channel": "sede" if chiave == messaggi.CH_CANALE else "annuncio"}
+        assert esporta(amb, m, "comunicazioni", ["dove"], u.h, filters=vietato, **giorno).status_code == 403
+        assert "il tuo accesso non comprende" in elenchi(amb, m, u.h)["comunicazioni"]["note"]
+        info = leggi_xlsx(esporta(amb, m, "comunicazioni", ["dove"], u.h, "xlsx", **giorno).content)[
+            "Informazioni"
+        ]
+        assert any("il tuo accesso non comprende" in str(x[0]) for x in info)
     amb.nega(b.az, u.id, m.d, annunci.CH_APERTURE, m.sede)
     assert esporta(amb, m, "comunicazioni", ["aperto_da"], u.h, **giorno).status_code == 403
     amb.nega(b.az, u.id, m.d, messaggi.CH_CANALE, m.sede)
@@ -346,6 +447,10 @@ def test_comunicazioni_canale_e_annunci_mai_i_messaggi_individuali(amb: Amb, bas
     assert r.status_code == 200, r.text
     assert {x["kind"]: x["count"] for x in r.json()["communications"]} == {"messaggi_canale_sede": 1, "messaggi_individuali": 1, "annunci_aperti": 1}  # fmt: skip
     assert "SEGRETO" not in r.text and "Arrivo tardi" not in r.text and "Riunione" not in r.text
+    r = amb.client.post(amb.t(b.az, "privacy", "exports"), headers=m.h, json={"account_id": str(b.anna.id), "purpose_code": "richiesta_interessato"})  # fmt: skip
+    suoi = {x["kind"]: x for x in r.json()["communications"]}
+    assert {k: x["count"] for k, x in suoi.items()} == {"messaggi_canale_sede": 1, "annunci_pubblicati": 1}
+    assert all(x["first_at"] <= x["last_at"] for x in suoi.values())
 
 
 # --- limiti e guasti ---------------------------------------------------------------------------------------------------
@@ -392,6 +497,17 @@ def test_tutte_le_colonne_di_ogni_elenco(amb: Amb, v: SimpleNamespace) -> None:
             valore = {"visit_state": "annullata", "priority": "urgente", "status": "attivo", "event_type": "visita.annullata", "channel": "sede"}.get(f, str(uuid.uuid4()))  # fmt: skip
             r = esporta(amb, v, quale, [next(iter(d.colonne))], filters={f: valore}, **(PERIODO if d.periodo else {}))  # fmt: skip
             assert r.status_code == 200, (quale, f, r.text)
+
+
+def test_la_lettura_ha_davvero_un_limite_di_tempo(
+    amb: Amb, v: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def dorme(conn: Any, *_: Any) -> Any:
+        await conn.execute(text("SELECT pg_sleep(5)"))
+
+    monkeypatch.setattr(esportazioni, "_TEMPO", text("SET LOCAL statement_timeout = 100"))
+    monkeypatch.setattr(esportazioni_dati, "leggi", dorme)
+    assert esporta(amb, v, "visite", VISITE, **PERIODO).json()["code"] == "esportazione_troppo_lenta"
 
 
 def test_occupate_lente_e_posto_sempre_liberato(

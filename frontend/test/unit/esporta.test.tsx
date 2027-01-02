@@ -96,11 +96,11 @@ test("CA-HUB-013-01: filtri, colonne scelte e formato arrivano al server e il fi
   fireEvent.click(screen.getByLabelText("Telefono"));
   scegli("Formato", "xlsx");
   premi("Scarica il file");
-  expect((await screen.findByText(/^Fatto: il file è nei download/)).textContent).toContain("Cancellalo");
+  expect((await screen.findByText(/^Fatto: il file è pronto/)).textContent).toContain("Cancellalo");
   expect(x.corpi("POST exports").map((c) => c.corpo)).toEqual([{
     dataset: "visite", columns: ["inizio", "paziente", "telefono"], format: "xlsx", filters: { visit_state: "da_eseguire", service_id: SVC, operator_id: OPA }, period_start: "2026-12-14", period_end: "2026-12-20",
   }]);
-  expect(x.nomi).toEqual(["visite_2026-12-14_2026-12-20.xlsx"]);
+  expect(x.nomi).toEqual(["visite_SA_2026-12-14_2026-12-20_filtrato.xlsx"]);
   scegli("Priorità", "urgente"); // il «Fatto» era del file di prima
   expect(screen.queryByText(/^Fatto/)).toBeNull();
 });
@@ -116,7 +116,7 @@ test("un elenco senza periodo: niente date nella richiesta, filtri e colonne del
   premi("Scarica il file");
   await screen.findByText(/^Fatto/);
   expect(x.corpi("POST exports")[0]?.corpo).toEqual({ dataset: "pazienti", columns: ["cognome", "nome"], format: "pdf", filters: {} });
-  expect(x.nomi).toEqual(["pazienti_2026-12-14.pdf"]);
+  expect(x.nomi).toEqual(["pazienti_SA_2026-12-14.pdf"]);
 });
 
 test("date a mano sbagliate o nessuna colonna: si spiega e non parte niente", async () => {
@@ -154,6 +154,7 @@ test("durante la preparazione non si chiede due volte; cambiando sede il file di
   fireEvent.click(await pronta());
   const attesa = await screen.findByRole("button", { name: "Preparazione del file…" });
   expect((attesa as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByLabelText("Priorità").matches(":disabled")).toBe(true); // le scelte restano quelle del file
   await waitFor(() => expect(x.corpi("POST exports")).toHaveLength(1));
   x.unmount();
   await act(async () => { consegna(new Response("byte", { status: 200 })); await new Promise((si) => setTimeout(si, 20)); });
@@ -173,7 +174,7 @@ test("GX-HUB-013: si salva un modello senza operatore né veicolo, si riusa, si 
   expect((await screen.findByRole("alert")).textContent).toContain("scrivi un nome");
   scegli("Nome del modello", "  Urgenti   del mese ");
   premi("Salva modello");
-  await screen.findByText("Fatto: modello «Urgenti del mese» salvato.");
+  await screen.findByText("Fatto: modello «Urgenti del mese» salvato, senza operatore, veicolo e date precise: si scelgono ogni volta.");
   expect(x.corpi("POST export-templates")[0]?.corpo).toEqual({ label: "Urgenti del mese", dataset: "visite", columns: ["inizio", "paziente", "stato"], format: "pdf", filters: { priority: "urgente" }, period: "mese_scorso" });
   expect(x.corpi("POST exports")).toEqual([]); // salvare non prepara niente
 

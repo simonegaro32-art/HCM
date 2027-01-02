@@ -15,6 +15,7 @@ HCM-08 `S/exports`, `S/export-templates`; HCM-09 UI-VIS-13; DEC-209…211; DoR M
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -216,6 +217,7 @@ class TroppiModelli(account.ConflittoRisorsa):
 
 
 _LOCK = text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))")
+_SEDE = text("SELECT name, timezone, code FROM site WHERE tenant_id = :t AND id = :s")
 _TEMPO = text(f"SET LOCAL statement_timeout = {LETTURA_MS}")
 _NOMI = text(
     "SELECT 'service_id', c.name FROM service_catalog c WHERE c.tenant_id = :t AND c.id = CAST(:service_id AS uuid) "  # noqa: S608
@@ -301,7 +303,7 @@ class ServizioEsportazioni:
                     filters=list(d.filtri),
                     needs_period=d.periodo,
                     max_rows=self._massimo(d),
-                    note=d.avviso,
+                    note=" ".join(dati_.avvisi(k, puo)),
                 )
                 for k, d in REGISTRO.items()
                 if dati_.puo_leggere(k, puo)
@@ -318,7 +320,7 @@ class ServizioEsportazioni:
         except TimeoutError as exc:
             raise EsportazioniOccupate(M_OCCUPATE) from exc
         try:
-            elenco = await self._leggi(sede, r)
+            elenco, codice = await self._leggi(sede, r)
             contenuto = await asyncio.to_thread(documento.scrivi_elenco, elenco, r.format)
         except AttesaConnessione as exc:  # nessuna connessione libera: prima viene il lavoro di tutti
             raise EsportazioniOccupate(M_OCCUPATE) from exc
@@ -329,12 +331,18 @@ class ServizioEsportazioni:
         finally:
             self._posti.release()
         quando = f"{r.period_start}_{r.period_end}" if r.period_start else f"{elenco.creato:%Y-%m-%d}"
-        return contenuto, documento.TIPI[r.format], f"{r.dataset}_{quando}.{r.format}"
+        # un CSV non ha posto per dirlo: sede e filtri si vedono almeno dal nome
+        filtrato = "_filtrato" if any(v is not None for _, v in r.filters) else ""
+        nome = f"{r.dataset}_{re.sub('[^A-Za-z0-9-]', '-', codice)}_{quando}{filtrato}.{r.format}"
+        return contenuto, documento.TIPI[r.format], nome
 
-    async def _leggi(self, sede: sedi.SedeAttiva, r: EspRichiesta) -> documento.Elenco:
+    async def _leggi(self, sede: sedi.SedeAttiva, r: EspRichiesta) -> tuple[documento.Elenco, str]:
+        """Le righe e il codice della sede, per il nome del file."""
         t, s, d = sede.sessione.tenant_id, sede.site_id, REGISTRO[r.dataset]
         async with self._transazione(sede, A_ESPORTA) as (conn, attore, puo):
             self._serve(dati_.puo_leggere(r.dataset, puo), sede, d.permessi[0])
+            ramo = dati_.CH_RAMO.get(r.filters.channel or "")
+            self._serve(ramo is None or puo(ramo), sede, ramo or "")
             for k in r.columns:
                 serve = d.colonne[k].permesso
                 self._serve(serve is None or puo(serve), sede, serve or "")
@@ -343,7 +351,7 @@ class ServizioEsportazioni:
                 return account.RichiestaNonValida(codice, None, {s}, CH_ESPORTA, campo)
 
             await conn.execute(_TEMPO)
-            nome, fuso_ = (await conn.execute(visite.SEDE, {"t": t, "s": s})).one()
+            nome, fuso_, codice_ = (await conn.execute(_SEDE, {"t": t, "s": s})).one()
             fuso, adesso = ZoneInfo(fuso_), self.orologio()
             qui = adesso.astimezone(fuso)
             valori: dict[str, Any] = {
@@ -366,7 +374,7 @@ class ServizioEsportazioni:
                 raise sbagliata("troppe_righe", "period_end" if d.periodo else "dataset")
             filtri = await self._filtri(conn, attore, s, r.filters, adesso)
             await self._registra(conn, attore, s, r)
-        return documento.Elenco(
+        elenco = documento.Elenco(
             titolo=f"{d.titolo}: {nome}",
             dati=[
                 ("Sede", nome),
@@ -376,7 +384,7 @@ class ServizioEsportazioni:
                 ("Preparato il", f"{qui:%d/%m/%Y} alle {qui:%H:%M}"),
             ],
             avvisi=[
-                *([d.avviso] if d.avviso else []),
+                *dati_.avvisi(r.dataset, puo, r.filters.operator_id is not None),
                 *(["Contiene dati di persone: conserva il file solo finché serve e non darlo a chi non deve vederlo."] if d.personale else []),
             ],
             colonne=[d.colonne[k].titolo for k in r.columns],
@@ -384,6 +392,7 @@ class ServizioEsportazioni:
             righe=righe,
             creato=qui,
         )  # fmt: skip
+        return elenco, codice_
 
     async def _registra(
         self, conn: AsyncConnection, attore: identita.Attore, s: uuid.UUID, r: EspRichiesta

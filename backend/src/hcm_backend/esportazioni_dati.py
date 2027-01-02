@@ -279,7 +279,7 @@ _COMUNICAZIONI = Definizione(
     ),
     "quando, chiave",
     periodo=True,
-    avviso="Ci sono i messaggi del canale di sede e gli annunci. I messaggi individuali non si esportano.",
+    avviso="I messaggi individuali non si esportano.",
 )  # fmt: skip
 
 REGISTRO: dict[Insieme, Definizione] = {
@@ -297,6 +297,30 @@ def puo_leggere(quale: Insieme, puo: Callable[[str], bool]) -> bool:
     if quale == "comunicazioni" and not (puo(messaggi.CH_CANALE) or puo(annunci.CH_LEGGI)):
         return False
     return all(puo(k) for k in d.permessi)
+
+
+# il permesso di ogni ramo delle comunicazioni
+CH_RAMO = {"sede": messaggi.CH_CANALE, "annuncio": annunci.CH_LEGGI}
+
+
+def avvisi(quale: Insieme, puo: Callable[[str], bool], di_un_operatore: bool = False) -> list[str]:
+    """Che cosa c'e nell'elenco per chi lo chiede: cio che manca per un permesso o per un filtro si dice, o sembrerebbe intero."""
+    d = REGISTRO[quale]
+    if quale == "comunicazioni":
+        if not puo(messaggi.CH_CANALE):
+            testo = "Ci sono solo gli annunci: il tuo accesso non comprende i messaggi del canale di sede."
+        elif not puo(annunci.CH_LEGGI):
+            testo = "Ci sono solo i messaggi del canale di sede: il tuo accesso non comprende gli annunci."
+        elif di_un_operatore:
+            testo = "Ci sono solo i messaggi del canale di sede con questo operatore: gli annunci sono per tutti e non si filtrano per operatore."
+        else:
+            testo = "Ci sono i messaggi del canale di sede e gli annunci."
+        return [f"{testo} {d.avviso}"]
+    mancano = quale == "storico" and not puo(storico.CH_RICHIESTE)
+    return [
+        *([d.avviso] if d.avviso else []),
+        *(["Gli eventi delle richieste non ci sono: il tuo accesso non li comprende."] if mancano else []),
+    ]
 
 
 def _cella(c: Colonna, v: Any, fuso: ZoneInfo) -> Cella:

@@ -87,7 +87,11 @@ export function corpoModello(s: Scelte, e: Elenco, label: string, sopra?: Modell
   const { operator_id: _o, vehicle_id: _v, ...filtri } = s.filtri;
   return { label, dataset: s.elenco, columns: [...s.colonne, ...(sopra ? nonViste(sopra, e) : [])], format: s.formato, filters: pieni(filtri) as S["EspFiltriModello"], period: e.needs_period && s.periodo !== "date" ? s.periodo : null };
 }
-export const nomeFile = (s: Scelte, e: Elenco, oggi: string) => { const g = giorniScelti(s, oggi); return `${s.elenco}_${e.needs_period ? `${g.da}_${g.a}` : oggi}.${s.formato}`; };
+/** Come il server: in un CSV sede e filtri si vedono solo da qui. */
+export function nomeFile(s: Scelte, e: Elenco, oggi: string, sede: string): string {
+  const g = giorniScelti(s, oggi);
+  return `${s.elenco}_${sede.replace(/[^A-Za-z0-9-]/g, "-")}_${e.needs_period ? `${g.da}_${g.a}` : oggi}${Object.values(s.filtri).some(Boolean) ? "_filtrato" : ""}.${s.formato}`;
+}
 export function riassunto(m: Modello, e: Elenco): string {
   const periodo = !e.needs_period ? "com'è adesso" : m.period ? PERIODI.find((p) => p.valore === m.period)!.testo.toLowerCase() : "date da scegliere";
   const filtri = Object.values(m.filters ?? {}).filter((v) => v != null).length;

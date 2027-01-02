@@ -70,10 +70,10 @@ MOTIVI: dict[str, str] = {
     "attrezzatura": "Problema con l'attrezzatura",
     "operatore": "Problema di un operatore",
     "ambiente": "Problema nell'ambiente",
-    "altro": "Altro",
+    "altro": "Altro motivo",
 }
 MOTIVO_IGNOTO = "Motivo registrato"
-OGGETTI = {"visita": "una visita", "richiesta": "una richiesta", "paziente": "un paziente", "account_permessi": "un account"}  # fmt: skip
+OGGETTI = {"visita": "visita", "richiesta": "richiesta", "paziente": "paziente", "account_permessi": "account"}  # fmt: skip
 STATI_VISITA = {
     "da_eseguire": "Da eseguire",
     "arrivata": "Squadra arrivata",
