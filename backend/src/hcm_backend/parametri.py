@@ -48,7 +48,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -368,7 +368,15 @@ async def _correnti(conn: AsyncConnection, tenant: uuid.UUID) -> Correnti:
 async def valore_di_sede(conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID, chiave: str) -> Valore:
     """Valore EFFICACE di un parametro per una sede (override di sede, altrimenti aziendale, altrimenti
     iniziale DEC-63), letto nella transazione del chiamante (W-VEH-007: preparazione del mezzo)."""
-    return valore_efficace(await _correnti(conn, tenant), DEFINIZIONI[chiave], sede)[0]
+    return (await valori_di_sede(conn, tenant, sede, (chiave,)))[chiave]
+
+
+async def valori_di_sede(
+    conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID, chiavi: Iterable[str]
+) -> dict[str, Valore]:
+    """Come `valore_di_sede`, per piu parametri con una lettura sola."""
+    correnti = await _correnti(conn, tenant)
+    return {k: valore_efficace(correnti, DEFINIZIONI[k], sede)[0] for k in chiavi}
 
 
 async def _storico(

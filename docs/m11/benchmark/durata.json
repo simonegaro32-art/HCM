@@ -1,0 +1,3173 @@
+{
+ "che": "durata",
+ "misura": "grande",
+ "versione_dati": 1,
+ "ambiente": {
+  "commit": "ace38096ce906cb10a0c72553bc5ff26e784dd68",
+  "modifiche_locali": true,
+  "quando": "2027-01-02T11:30:05+00:00",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "architettura": "x86_64",
+  "cpu_disponibili": 4,
+  "ram_mb": 16087,
+  "sistema": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "ortools": "9.15.6755",
+  "thread_del_solver": 1,
+  "processi_insieme": 1,
+  "viaggi": "matrice finta",
+  "parametri": {
+   "TETTO_SECONDI": 5.0,
+   "QUOTA_CONTROLLO": 0.1,
+   "VISITE_PER_SOLVER": 10,
+   "FORME_MASSIME": 6000,
+   "QUOTA_ELENCHI": 0.5,
+   "SECONDI_A_LETTERALE": 4e-05,
+   "GIRI_A_VUOTO": 40,
+   "TOLLERANZA": 10,
+   "SEME": 7,
+   "LETTERALI_MASSIMI": 150000,
+   "QUOTA_TERRITORIO": 0.6,
+   "CONSERVATI_TERRITORIO": 40,
+   "C_VIAGGIO": 1,
+   "C_ATTESA": 1,
+   "ATTESA_LUNGA_MIN": 30
+  },
+  "config_hash": "dba07c5ecb11dfe4b8b7b3c5ee978d7c404ef63c5aa594261b45eee534ad4ff9"
+ },
+ "processi_del_server": 3,
+ "minuti_previsti": 120,
+ "minuti": 104,
+ "interrotta": "dal limite di tempo dell'ambiente di prova, non da un guasto",
+ "campioni": [
+  {
+   "minuto": 1,
+   "memoria_server_mb": 746,
+   "file_aperti_server": 81,
+   "memoria_lavori_mb": {
+    "urgente": 70,
+    "ordinario": 70,
+    "statistiche": 70
+   },
+   "connessioni": 10,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4254,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 449,
+    "p50_s": 0.063,
+    "p95_s": 0.346,
+    "max_s": 0.548,
+    "esiti": {
+     "ok": 449
+    }
+   }
+  },
+  {
+   "minuto": 2,
+   "memoria_server_mb": 761,
+   "file_aperti_server": 80,
+   "memoria_lavori_mb": {
+    "urgente": 82,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 18,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4257,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 481,
+    "p50_s": 0.05,
+    "p95_s": 0.196,
+    "max_s": 0.508,
+    "esiti": {
+     "ok": 481
+    }
+   }
+  },
+  {
+   "minuto": 3,
+   "memoria_server_mb": 761,
+   "file_aperti_server": 81,
+   "memoria_lavori_mb": {
+    "urgente": 82,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 20,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4259,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 411,
+    "p50_s": 0.051,
+    "p95_s": 0.18,
+    "max_s": 0.536,
+    "esiti": {
+     "ok": 411
+    }
+   }
+  },
+  {
+   "minuto": 4,
+   "memoria_server_mb": 784,
+   "file_aperti_server": 80,
+   "memoria_lavori_mb": {
+    "urgente": 82,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 19,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4264,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 444,
+    "p50_s": 0.056,
+    "p95_s": 0.245,
+    "max_s": 1.04,
+    "esiti": {
+     "ok": 444
+    }
+   }
+  },
+  {
+   "minuto": 5,
+   "memoria_server_mb": 801,
+   "file_aperti_server": 82,
+   "memoria_lavori_mb": {
+    "urgente": 82,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 19,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4268,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 492,
+    "p50_s": 0.047,
+    "p95_s": 0.22,
+    "max_s": 0.518,
+    "esiti": {
+     "ok": 492
+    }
+   }
+  },
+  {
+   "minuto": 6,
+   "memoria_server_mb": 818,
+   "file_aperti_server": 79,
+   "memoria_lavori_mb": {
+    "urgente": 82,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 19,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4272,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 450,
+    "p50_s": 0.046,
+    "p95_s": 0.194,
+    "max_s": 0.498,
+    "esiti": {
+     "ok": 450
+    }
+   }
+  },
+  {
+   "minuto": 7,
+   "memoria_server_mb": 818,
+   "file_aperti_server": 82,
+   "memoria_lavori_mb": {
+    "urgente": 82,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 19,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4274,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 418,
+    "p50_s": 0.044,
+    "p95_s": 0.226,
+    "max_s": 0.523,
+    "esiti": {
+     "ok": 418
+    }
+   }
+  },
+  {
+   "minuto": 8,
+   "memoria_server_mb": 833,
+   "file_aperti_server": 87,
+   "memoria_lavori_mb": {
+    "urgente": 82,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 20,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4278,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 451,
+    "p50_s": 0.058,
+    "p95_s": 0.295,
+    "max_s": 1.189,
+    "esiti": {
+     "ok": 451
+    }
+   }
+  },
+  {
+   "minuto": 9,
+   "memoria_server_mb": 830,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 82,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 20,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4282,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 477,
+    "p50_s": 0.048,
+    "p95_s": 0.212,
+    "max_s": 0.598,
+    "esiti": {
+     "ok": 477
+    }
+   }
+  },
+  {
+   "minuto": 10,
+   "memoria_server_mb": 830,
+   "file_aperti_server": 82,
+   "memoria_lavori_mb": {
+    "urgente": 82,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 20,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4286,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 479,
+    "p50_s": 0.05,
+    "p95_s": 0.229,
+    "max_s": 0.412,
+    "esiti": {
+     "ok": 479
+    }
+   }
+  },
+  {
+   "minuto": 11,
+   "memoria_server_mb": 833,
+   "file_aperti_server": 82,
+   "memoria_lavori_mb": {
+    "urgente": 82,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 20,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4289,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 438,
+    "p50_s": 0.058,
+    "p95_s": 0.228,
+    "max_s": 0.395,
+    "esiti": {
+     "ok": 438
+    }
+   }
+  },
+  {
+   "minuto": 12,
+   "memoria_server_mb": 833,
+   "file_aperti_server": 82,
+   "memoria_lavori_mb": {
+    "urgente": 82,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 20,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4290,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 443,
+    "p50_s": 0.052,
+    "p95_s": 0.139,
+    "max_s": 0.573,
+    "esiti": {
+     "ok": 443
+    }
+   }
+  },
+  {
+   "minuto": 13,
+   "memoria_server_mb": 830,
+   "file_aperti_server": 82,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 20,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4292,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 483,
+    "p50_s": 0.05,
+    "p95_s": 0.138,
+    "max_s": 1.036,
+    "esiti": {
+     "ok": 483
+    }
+   }
+  },
+  {
+   "minuto": 14,
+   "memoria_server_mb": 843,
+   "file_aperti_server": 83,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 20,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4296,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 432,
+    "p50_s": 0.061,
+    "p95_s": 0.301,
+    "max_s": 0.562,
+    "esiti": {
+     "ok": 432
+    }
+   }
+  },
+  {
+   "minuto": 15,
+   "memoria_server_mb": 847,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 20,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4299,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 451,
+    "p50_s": 0.049,
+    "p95_s": 0.236,
+    "max_s": 0.452,
+    "esiti": {
+     "ok": 451
+    }
+   }
+  },
+  {
+   "minuto": 16,
+   "memoria_server_mb": 841,
+   "file_aperti_server": 80,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 20,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4304,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 467,
+    "p50_s": 0.06,
+    "p95_s": 0.316,
+    "max_s": 1.262,
+    "esiti": {
+     "ok": 467
+    }
+   }
+  },
+  {
+   "minuto": 17,
+   "memoria_server_mb": 838,
+   "file_aperti_server": 81,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 20,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4306,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 438,
+    "p50_s": 0.048,
+    "p95_s": 0.125,
+    "max_s": 0.628,
+    "esiti": {
+     "ok": 438
+    }
+   }
+  },
+  {
+   "minuto": 18,
+   "memoria_server_mb": 848,
+   "file_aperti_server": 81,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 20,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4308,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 433,
+    "p50_s": 0.046,
+    "p95_s": 0.157,
+    "max_s": 0.912,
+    "esiti": {
+     "ok": 433
+    }
+   }
+  },
+  {
+   "minuto": 19,
+   "memoria_server_mb": 848,
+   "file_aperti_server": 83,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4313,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 471,
+    "p50_s": 0.053,
+    "p95_s": 0.276,
+    "max_s": 1.047,
+    "esiti": {
+     "ok": 471
+    }
+   }
+  },
+  {
+   "minuto": 20,
+   "memoria_server_mb": 855,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 20,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4316,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 444,
+    "p50_s": 0.049,
+    "p95_s": 0.236,
+    "max_s": 0.563,
+    "esiti": {
+     "ok": 444
+    }
+   }
+  },
+  {
+   "minuto": 21,
+   "memoria_server_mb": 849,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 20,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4319,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 450,
+    "p50_s": 0.05,
+    "p95_s": 0.167,
+    "max_s": 0.34,
+    "esiti": {
+     "ok": 450
+    }
+   }
+  },
+  {
+   "minuto": 22,
+   "memoria_server_mb": 853,
+   "file_aperti_server": 82,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4320,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 441,
+    "p50_s": 0.054,
+    "p95_s": 0.171,
+    "max_s": 0.36,
+    "esiti": {
+     "ok": 441
+    }
+   }
+  },
+  {
+   "minuto": 23,
+   "memoria_server_mb": 853,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 21,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4324,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 458,
+    "p50_s": 0.063,
+    "p95_s": 0.397,
+    "max_s": 1.171,
+    "esiti": {
+     "ok": 458
+    }
+   }
+  },
+  {
+   "minuto": 24,
+   "memoria_server_mb": 857,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 21,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4326,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 453,
+    "p50_s": 0.048,
+    "p95_s": 0.139,
+    "max_s": 0.395,
+    "esiti": {
+     "ok": 453
+    }
+   }
+  },
+  {
+   "minuto": 25,
+   "memoria_server_mb": 857,
+   "file_aperti_server": 83,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 21,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4330,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 445,
+    "p50_s": 0.06,
+    "p95_s": 0.305,
+    "max_s": 0.927,
+    "esiti": {
+     "ok": 445
+    }
+   }
+  },
+  {
+   "minuto": 26,
+   "memoria_server_mb": 857,
+   "file_aperti_server": 86,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 21,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4334,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 455,
+    "p50_s": 0.057,
+    "p95_s": 0.195,
+    "max_s": 0.499,
+    "esiti": {
+     "ok": 455
+    }
+   }
+  },
+  {
+   "minuto": 27,
+   "memoria_server_mb": 859,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 21,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4338,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 456,
+    "p50_s": 0.06,
+    "p95_s": 0.312,
+    "max_s": 1.167,
+    "esiti": {
+     "ok": 456
+    }
+   }
+  },
+  {
+   "minuto": 28,
+   "memoria_server_mb": 859,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 21,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4342,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 453,
+    "p50_s": 0.06,
+    "p95_s": 0.328,
+    "max_s": 0.651,
+    "esiti": {
+     "ok": 453
+    }
+   }
+  },
+  {
+   "minuto": 29,
+   "memoria_server_mb": 855,
+   "file_aperti_server": 82,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 21,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4345,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 476,
+    "p50_s": 0.064,
+    "p95_s": 0.279,
+    "max_s": 0.545,
+    "esiti": {
+     "ok": 476
+    }
+   }
+  },
+  {
+   "minuto": 30,
+   "memoria_server_mb": 863,
+   "file_aperti_server": 83,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 21,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4348,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 426,
+    "p50_s": 0.079,
+    "p95_s": 0.352,
+    "max_s": 1.032,
+    "esiti": {
+     "ok": 425,
+     "409": 1
+    }
+   }
+  },
+  {
+   "minuto": 31,
+   "memoria_server_mb": 862,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 21,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4351,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 483,
+    "p50_s": 0.085,
+    "p95_s": 0.352,
+    "max_s": 0.965,
+    "esiti": {
+     "ok": 483
+    }
+   }
+  },
+  {
+   "minuto": 32,
+   "memoria_server_mb": 857,
+   "file_aperti_server": 82,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 21,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4356,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 453,
+    "p50_s": 0.084,
+    "p95_s": 0.422,
+    "max_s": 2.243,
+    "esiti": {
+     "ok": 453
+    }
+   }
+  },
+  {
+   "minuto": 33,
+   "memoria_server_mb": 858,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 21,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4358,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 426,
+    "p50_s": 0.062,
+    "p95_s": 0.235,
+    "max_s": 0.521,
+    "esiti": {
+     "ok": 426
+    }
+   }
+  },
+  {
+   "minuto": 34,
+   "memoria_server_mb": 862,
+   "file_aperti_server": 82,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 21,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4361,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 479,
+    "p50_s": 0.056,
+    "p95_s": 0.215,
+    "max_s": 1.216,
+    "esiti": {
+     "ok": 479
+    }
+   }
+  },
+  {
+   "minuto": 35,
+   "memoria_server_mb": 863,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4364,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 440,
+    "p50_s": 0.055,
+    "p95_s": 0.199,
+    "max_s": 0.627,
+    "esiti": {
+     "ok": 440
+    }
+   }
+  },
+  {
+   "minuto": 36,
+   "memoria_server_mb": 890,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4369,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 464,
+    "p50_s": 0.064,
+    "p95_s": 0.394,
+    "max_s": 1.361,
+    "esiti": {
+     "ok": 464
+    }
+   }
+  },
+  {
+   "minuto": 37,
+   "memoria_server_mb": 887,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4371,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 453,
+    "p50_s": 0.064,
+    "p95_s": 0.329,
+    "max_s": 0.945,
+    "esiti": {
+     "ok": 453
+    }
+   }
+  },
+  {
+   "minuto": 38,
+   "memoria_server_mb": 886,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4375,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 455,
+    "p50_s": 0.064,
+    "p95_s": 0.325,
+    "max_s": 0.921,
+    "esiti": {
+     "ok": 455
+    }
+   }
+  },
+  {
+   "minuto": 39,
+   "memoria_server_mb": 895,
+   "file_aperti_server": 89,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 82
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4378,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 410,
+    "p50_s": 0.061,
+    "p95_s": 0.421,
+    "max_s": 1.111,
+    "esiti": {
+     "ok": 410
+    }
+   }
+  },
+  {
+   "minuto": 40,
+   "memoria_server_mb": 887,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4381,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 426,
+    "p50_s": 0.09,
+    "p95_s": 0.503,
+    "max_s": 1.572,
+    "esiti": {
+     "ok": 426
+    }
+   }
+  },
+  {
+   "minuto": 41,
+   "memoria_server_mb": 887,
+   "file_aperti_server": 83,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4383,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 448,
+    "p50_s": 0.059,
+    "p95_s": 0.296,
+    "max_s": 0.634,
+    "esiti": {
+     "ok": 448
+    }
+   }
+  },
+  {
+   "minuto": 42,
+   "memoria_server_mb": 893,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4386,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 451,
+    "p50_s": 0.066,
+    "p95_s": 0.313,
+    "max_s": 0.724,
+    "esiti": {
+     "ok": 451
+    }
+   }
+  },
+  {
+   "minuto": 43,
+   "memoria_server_mb": 892,
+   "file_aperti_server": 82,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4389,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 431,
+    "p50_s": 0.058,
+    "p95_s": 0.39,
+    "max_s": 1.611,
+    "esiti": {
+     "ok": 431
+    }
+   }
+  },
+  {
+   "minuto": 44,
+   "memoria_server_mb": 914,
+   "file_aperti_server": 86,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4392,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 422,
+    "p50_s": 0.057,
+    "p95_s": 0.228,
+    "max_s": 0.401,
+    "esiti": {
+     "ok": 422
+    }
+   }
+  },
+  {
+   "minuto": 45,
+   "memoria_server_mb": 914,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4395,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 440,
+    "p50_s": 0.057,
+    "p95_s": 0.169,
+    "max_s": 0.408,
+    "esiti": {
+     "ok": 440
+    }
+   }
+  },
+  {
+   "minuto": 46,
+   "memoria_server_mb": 918,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4398,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 432,
+    "p50_s": 0.053,
+    "p95_s": 0.227,
+    "max_s": 1.44,
+    "esiti": {
+     "ok": 432
+    }
+   }
+  },
+  {
+   "minuto": 47,
+   "memoria_server_mb": 919,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4401,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 481,
+    "p50_s": 0.056,
+    "p95_s": 0.225,
+    "max_s": 0.58,
+    "esiti": {
+     "ok": 481
+    }
+   }
+  },
+  {
+   "minuto": 48,
+   "memoria_server_mb": 902,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 23,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4406,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 435,
+    "p50_s": 0.073,
+    "p95_s": 0.402,
+    "max_s": 2.104,
+    "esiti": {
+     "ok": 435
+    }
+   }
+  },
+  {
+   "minuto": 49,
+   "memoria_server_mb": 906,
+   "file_aperti_server": 88,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4410,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 460,
+    "p50_s": 0.063,
+    "p95_s": 0.352,
+    "max_s": 0.639,
+    "esiti": {
+     "ok": 460
+    }
+   }
+  },
+  {
+   "minuto": 50,
+   "memoria_server_mb": 908,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4413,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 436,
+    "p50_s": 0.065,
+    "p95_s": 0.358,
+    "max_s": 0.676,
+    "esiti": {
+     "ok": 436
+    }
+   }
+  },
+  {
+   "minuto": 51,
+   "memoria_server_mb": 917,
+   "file_aperti_server": 87,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4418,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 442,
+    "p50_s": 0.069,
+    "p95_s": 0.335,
+    "max_s": 0.655,
+    "esiti": {
+     "ok": 442
+    }
+   }
+  },
+  {
+   "minuto": 52,
+   "memoria_server_mb": 916,
+   "file_aperti_server": 83,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4422,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 467,
+    "p50_s": 0.063,
+    "p95_s": 0.376,
+    "max_s": 0.838,
+    "esiti": {
+     "ok": 467
+    }
+   }
+  },
+  {
+   "minuto": 53,
+   "memoria_server_mb": 936,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 24,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4426,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 461,
+    "p50_s": 0.059,
+    "p95_s": 0.321,
+    "max_s": 0.57,
+    "esiti": {
+     "ok": 461
+    }
+   }
+  },
+  {
+   "minuto": 54,
+   "memoria_server_mb": 913,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4429,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 478,
+    "p50_s": 0.055,
+    "p95_s": 0.24,
+    "max_s": 0.618,
+    "esiti": {
+     "ok": 478
+    }
+   }
+  },
+  {
+   "minuto": 55,
+   "memoria_server_mb": 923,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4433,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 446,
+    "p50_s": 0.056,
+    "p95_s": 0.251,
+    "max_s": 0.476,
+    "esiti": {
+     "ok": 445,
+     "409": 1
+    }
+   }
+  },
+  {
+   "minuto": 56,
+   "memoria_server_mb": 926,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4434,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 432,
+    "p50_s": 0.06,
+    "p95_s": 0.252,
+    "max_s": 0.649,
+    "esiti": {
+     "ok": 432
+    }
+   }
+  },
+  {
+   "minuto": 57,
+   "memoria_server_mb": 919,
+   "file_aperti_server": 83,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4436,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 454,
+    "p50_s": 0.056,
+    "p95_s": 0.149,
+    "max_s": 0.431,
+    "esiti": {
+     "ok": 454
+    }
+   }
+  },
+  {
+   "minuto": 58,
+   "memoria_server_mb": 935,
+   "file_aperti_server": 83,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4440,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 432,
+    "p50_s": 0.073,
+    "p95_s": 0.324,
+    "max_s": 0.884,
+    "esiti": {
+     "ok": 432
+    }
+   }
+  },
+  {
+   "minuto": 59,
+   "memoria_server_mb": 925,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4445,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 470,
+    "p50_s": 0.068,
+    "p95_s": 0.308,
+    "max_s": 0.704,
+    "esiti": {
+     "ok": 470
+    }
+   }
+  },
+  {
+   "minuto": 60,
+   "memoria_server_mb": 934,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4448,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 480,
+    "p50_s": 0.074,
+    "p95_s": 0.433,
+    "max_s": 1.376,
+    "esiti": {
+     "ok": 480
+    }
+   }
+  },
+  {
+   "minuto": 61,
+   "memoria_server_mb": 934,
+   "file_aperti_server": 88,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4452,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 449,
+    "p50_s": 0.066,
+    "p95_s": 0.339,
+    "max_s": 1.651,
+    "esiti": {
+     "ok": 449
+    }
+   }
+  },
+  {
+   "minuto": 62,
+   "memoria_server_mb": 936,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4455,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 401,
+    "p50_s": 0.058,
+    "p95_s": 0.308,
+    "max_s": 0.502,
+    "esiti": {
+     "ok": 401
+    }
+   }
+  },
+  {
+   "minuto": 63,
+   "memoria_server_mb": 934,
+   "file_aperti_server": 87,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4457,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 441,
+    "p50_s": 0.061,
+    "p95_s": 0.305,
+    "max_s": 0.968,
+    "esiti": {
+     "ok": 441
+    }
+   }
+  },
+  {
+   "minuto": 64,
+   "memoria_server_mb": 934,
+   "file_aperti_server": 83,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4460,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 412,
+    "p50_s": 0.065,
+    "p95_s": 0.392,
+    "max_s": 0.929,
+    "esiti": {
+     "ok": 412
+    }
+   }
+  },
+  {
+   "minuto": 65,
+   "memoria_server_mb": 932,
+   "file_aperti_server": 86,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4463,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 428,
+    "p50_s": 0.058,
+    "p95_s": 0.239,
+    "max_s": 0.595,
+    "esiti": {
+     "ok": 428
+    }
+   }
+  },
+  {
+   "minuto": 66,
+   "memoria_server_mb": 929,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 24,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4467,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 467,
+    "p50_s": 0.067,
+    "p95_s": 0.371,
+    "max_s": 1.683,
+    "esiti": {
+     "ok": 467
+    }
+   }
+  },
+  {
+   "minuto": 67,
+   "memoria_server_mb": 933,
+   "file_aperti_server": 89,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4469,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 466,
+    "p50_s": 0.054,
+    "p95_s": 0.251,
+    "max_s": 0.72,
+    "esiti": {
+     "ok": 466
+    }
+   }
+  },
+  {
+   "minuto": 68,
+   "memoria_server_mb": 932,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4472,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 484,
+    "p50_s": 0.056,
+    "p95_s": 0.188,
+    "max_s": 0.604,
+    "esiti": {
+     "ok": 484
+    }
+   }
+  },
+  {
+   "minuto": 69,
+   "memoria_server_mb": 931,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4474,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 406,
+    "p50_s": 0.06,
+    "p95_s": 0.272,
+    "max_s": 0.4,
+    "esiti": {
+     "ok": 405,
+     "409": 1
+    }
+   }
+  },
+  {
+   "minuto": 70,
+   "memoria_server_mb": 929,
+   "file_aperti_server": 86,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4478,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 444,
+    "p50_s": 0.068,
+    "p95_s": 0.326,
+    "max_s": 0.637,
+    "esiti": {
+     "ok": 444
+    }
+   }
+  },
+  {
+   "minuto": 71,
+   "memoria_server_mb": 951,
+   "file_aperti_server": 86,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4482,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 443,
+    "p50_s": 0.077,
+    "p95_s": 0.455,
+    "max_s": 0.765,
+    "esiti": {
+     "ok": 443
+    }
+   }
+  },
+  {
+   "minuto": 72,
+   "memoria_server_mb": 944,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4486,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 481,
+    "p50_s": 0.063,
+    "p95_s": 0.256,
+    "max_s": 0.792,
+    "esiti": {
+     "ok": 481
+    }
+   }
+  },
+  {
+   "minuto": 73,
+   "memoria_server_mb": 945,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4489,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 434,
+    "p50_s": 0.058,
+    "p95_s": 0.242,
+    "max_s": 0.488,
+    "esiti": {
+     "ok": 433,
+     "409": 1
+    }
+   }
+  },
+  {
+   "minuto": 74,
+   "memoria_server_mb": 945,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4491,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 441,
+    "p50_s": 0.061,
+    "p95_s": 0.187,
+    "max_s": 0.667,
+    "esiti": {
+     "ok": 441
+    }
+   }
+  },
+  {
+   "minuto": 75,
+   "memoria_server_mb": 954,
+   "file_aperti_server": 88,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4496,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 468,
+    "p50_s": 0.071,
+    "p95_s": 0.42,
+    "max_s": 2.024,
+    "esiti": {
+     "ok": 468
+    }
+   }
+  },
+  {
+   "minuto": 76,
+   "memoria_server_mb": 941,
+   "file_aperti_server": 87,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4498,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 453,
+    "p50_s": 0.059,
+    "p95_s": 0.235,
+    "max_s": 0.468,
+    "esiti": {
+     "ok": 452,
+     "409": 1
+    }
+   }
+  },
+  {
+   "minuto": 77,
+   "memoria_server_mb": 946,
+   "file_aperti_server": 86,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 24,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4501,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 431,
+    "p50_s": 0.058,
+    "p95_s": 0.259,
+    "max_s": 0.517,
+    "esiti": {
+     "ok": 431
+    }
+   }
+  },
+  {
+   "minuto": 78,
+   "memoria_server_mb": 942,
+   "file_aperti_server": 82,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4504,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 443,
+    "p50_s": 0.056,
+    "p95_s": 0.24,
+    "max_s": 0.488,
+    "esiti": {
+     "ok": 443
+    }
+   }
+  },
+  {
+   "minuto": 79,
+   "memoria_server_mb": 946,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4507,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 447,
+    "p50_s": 0.07,
+    "p95_s": 0.301,
+    "max_s": 0.443,
+    "esiti": {
+     "ok": 447
+    }
+   }
+  },
+  {
+   "minuto": 80,
+   "memoria_server_mb": 946,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4510,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 454,
+    "p50_s": 0.067,
+    "p95_s": 0.389,
+    "max_s": 1.204,
+    "esiti": {
+     "ok": 454
+    }
+   }
+  },
+  {
+   "minuto": 81,
+   "memoria_server_mb": 938,
+   "file_aperti_server": 87,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4513,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 473,
+    "p50_s": 0.061,
+    "p95_s": 0.245,
+    "max_s": 0.697,
+    "esiti": {
+     "ok": 473
+    }
+   }
+  },
+  {
+   "minuto": 82,
+   "memoria_server_mb": 945,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4516,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 451,
+    "p50_s": 0.056,
+    "p95_s": 0.179,
+    "max_s": 0.54,
+    "esiti": {
+     "ok": 451
+    }
+   }
+  },
+  {
+   "minuto": 83,
+   "memoria_server_mb": 944,
+   "file_aperti_server": 87,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4519,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 436,
+    "p50_s": 0.063,
+    "p95_s": 0.371,
+    "max_s": 1.312,
+    "esiti": {
+     "ok": 436
+    }
+   }
+  },
+  {
+   "minuto": 84,
+   "memoria_server_mb": 966,
+   "file_aperti_server": 87,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4521,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 426,
+    "p50_s": 0.061,
+    "p95_s": 0.394,
+    "max_s": 1.599,
+    "esiti": {
+     "ok": 426
+    }
+   }
+  },
+  {
+   "minuto": 85,
+   "memoria_server_mb": 961,
+   "file_aperti_server": 86,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4524,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 448,
+    "p50_s": 0.063,
+    "p95_s": 0.394,
+    "max_s": 1.256,
+    "esiti": {
+     "ok": 448
+    }
+   }
+  },
+  {
+   "minuto": 86,
+   "memoria_server_mb": 956,
+   "file_aperti_server": 86,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4527,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 459,
+    "p50_s": 0.058,
+    "p95_s": 0.315,
+    "max_s": 0.772,
+    "esiti": {
+     "ok": 459
+    }
+   }
+  },
+  {
+   "minuto": 87,
+   "memoria_server_mb": 947,
+   "file_aperti_server": 82,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4530,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 444,
+    "p50_s": 0.061,
+    "p95_s": 0.348,
+    "max_s": 1.728,
+    "esiti": {
+     "ok": 444
+    }
+   }
+  },
+  {
+   "minuto": 88,
+   "memoria_server_mb": 964,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4533,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 437,
+    "p50_s": 0.072,
+    "p95_s": 0.412,
+    "max_s": 1.144,
+    "esiti": {
+     "ok": 437
+    }
+   }
+  },
+  {
+   "minuto": 89,
+   "memoria_server_mb": 950,
+   "file_aperti_server": 83,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4535,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 456,
+    "p50_s": 0.069,
+    "p95_s": 0.339,
+    "max_s": 0.703,
+    "esiti": {
+     "ok": 456
+    }
+   }
+  },
+  {
+   "minuto": 90,
+   "memoria_server_mb": 957,
+   "file_aperti_server": 88,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 24,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4538,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 446,
+    "p50_s": 0.075,
+    "p95_s": 0.576,
+    "max_s": 1.696,
+    "esiti": {
+     "ok": 445,
+     "409": 1
+    }
+   }
+  },
+  {
+   "minuto": 91,
+   "memoria_server_mb": 959,
+   "file_aperti_server": 86,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 24,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4541,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 431,
+    "p50_s": 0.068,
+    "p95_s": 0.368,
+    "max_s": 1.419,
+    "esiti": {
+     "ok": 431
+    }
+   }
+  },
+  {
+   "minuto": 92,
+   "memoria_server_mb": 962,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4543,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 436,
+    "p50_s": 0.053,
+    "p95_s": 0.147,
+    "max_s": 0.42,
+    "esiti": {
+     "ok": 436
+    }
+   }
+  },
+  {
+   "minuto": 93,
+   "memoria_server_mb": 960,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4546,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 513,
+    "p50_s": 0.065,
+    "p95_s": 0.2,
+    "max_s": 0.594,
+    "esiti": {
+     "ok": 513
+    }
+   }
+  },
+  {
+   "minuto": 94,
+   "memoria_server_mb": 967,
+   "file_aperti_server": 86,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4550,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 466,
+    "p50_s": 0.071,
+    "p95_s": 0.396,
+    "max_s": 1.476,
+    "esiti": {
+     "ok": 465,
+     "409": 1
+    }
+   }
+  },
+  {
+   "minuto": 95,
+   "memoria_server_mb": 974,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4554,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 429,
+    "p50_s": 0.063,
+    "p95_s": 0.334,
+    "max_s": 1.928,
+    "esiti": {
+     "ok": 428,
+     "409": 1
+    }
+   }
+  },
+  {
+   "minuto": 96,
+   "memoria_server_mb": 973,
+   "file_aperti_server": 86,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4557,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 415,
+    "p50_s": 0.062,
+    "p95_s": 0.34,
+    "max_s": 0.866,
+    "esiti": {
+     "ok": 415
+    }
+   }
+  },
+  {
+   "minuto": 97,
+   "memoria_server_mb": 969,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4559,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 435,
+    "p50_s": 0.053,
+    "p95_s": 0.167,
+    "max_s": 0.672,
+    "esiti": {
+     "ok": 435
+    }
+   }
+  },
+  {
+   "minuto": 98,
+   "memoria_server_mb": 975,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4562,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 449,
+    "p50_s": 0.067,
+    "p95_s": 0.367,
+    "max_s": 0.758,
+    "esiti": {
+     "ok": 449
+    }
+   }
+  },
+  {
+   "minuto": 99,
+   "memoria_server_mb": 960,
+   "file_aperti_server": 83,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4565,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 435,
+    "p50_s": 0.081,
+    "p95_s": 0.368,
+    "max_s": 1.147,
+    "esiti": {
+     "ok": 435
+    }
+   }
+  },
+  {
+   "minuto": 100,
+   "memoria_server_mb": 970,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4566,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 448,
+    "p50_s": 0.054,
+    "p95_s": 0.3,
+    "max_s": 0.668,
+    "esiti": {
+     "ok": 448
+    }
+   }
+  },
+  {
+   "minuto": 101,
+   "memoria_server_mb": 960,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4568,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 427,
+    "p50_s": 0.061,
+    "p95_s": 0.243,
+    "max_s": 0.631,
+    "esiti": {
+     "ok": 427
+    }
+   }
+  },
+  {
+   "minuto": 102,
+   "memoria_server_mb": 960,
+   "file_aperti_server": 84,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4573,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 429,
+    "p50_s": 0.07,
+    "p95_s": 0.392,
+    "max_s": 0.732,
+    "esiti": {
+     "ok": 428,
+     "409": 1
+    }
+   }
+  },
+  {
+   "minuto": 103,
+   "memoria_server_mb": 976,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4575,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 423,
+    "p50_s": 0.071,
+    "p95_s": 0.356,
+    "max_s": 0.661,
+    "esiti": {
+     "ok": 423
+    }
+   }
+  },
+  {
+   "minuto": 104,
+   "memoria_server_mb": 971,
+   "file_aperti_server": 85,
+   "memoria_lavori_mb": {
+    "urgente": 83,
+    "ordinario": 83,
+    "statistiche": 83
+   },
+   "connessioni": 22,
+   "transazioni_dimenticate": 0,
+   "database_mb": 4578,
+   "eventi_fermi": 0,
+   "lavori_fermi": 62,
+   "code": {
+    "p1": 0,
+    "p2": 0,
+    "p3": 0,
+    "p4": 0
+   },
+   "pagine": {
+    "misure": 472,
+    "p50_s": 0.069,
+    "p95_s": 0.344,
+    "max_s": 0.685,
+    "esiti": {
+     "ok": 472
+    }
+   }
+  }
+ ]
+}

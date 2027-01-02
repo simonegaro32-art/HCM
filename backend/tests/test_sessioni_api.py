@@ -482,6 +482,34 @@ def test_ws_ricontrollo_periodico_chiude_senza_altra_notifica(
         assert ws.receive_json() == {"kind": "session_revoked"}
 
 
+def test_ws_ricontrollo_periodico_toglie_gli_ambiti_persi_senza_altra_notifica(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DEC-217: a code ferme una sede tolta si vede al ricontrollo; la connessione resta aperta."""
+    monkeypatch.setattr(realtime, "INTERVALLO_RICONTROLLO", 0.2)
+    aid, nome = utente(amb.banco.owner, az, ruolo=identita.DIREZIONE, sedi=[az.s1, az.s2])
+    _, altra = utente(amb.banco.owner, az, ruolo=identita.DIREZIONE, sedi=[az.s1, az.s2])
+    with (
+        amb.client.websocket_connect("/api/v1/ws", headers=amb.bearer(amb.login(az, nome))) as ws,
+        amb.client.websocket_connect("/api/v1/ws", headers=amb.bearer(amb.login(az, altra))) as intera,
+    ):
+        for x in (ws, intera):
+            x.send_json({"tipo": "subscribe", "ambito": "tenant"})
+            assert x.receive_json()["kind"] == "subscribed"
+        with psycopg.connect(amb.banco.owner) as c:
+            c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+            c.execute(
+                "UPDATE account_site_scope SET revoked_at = now(), revoked_by = account_id "
+                "WHERE account_id = %s AND site_id = %s",
+                (aid, az.s2),
+            )
+        assert ws.receive_json() == {"kind": "scope_changed", "ambito": "tenant"}
+        # aperte tutte e due; chi ha ancora le sedi non ha perso nulla
+        for x, atteso in ((ws, "error"), (intera, "subscribed")):
+            x.send_json({"tipo": "subscribe", "ambito": "tenant"})
+            assert x.receive_json()["kind"] == atteso
+
+
 @pytest.mark.broker
 def test_revoca_fra_repliche_con_lo_scambio_hcm_revoche(owner_dsn: str, app_dsn: str) -> None:
     migrate.run(owner_dsn, "upgrade", "head")

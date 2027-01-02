@@ -159,7 +159,9 @@ class Allegati:
         """
         if any(len(s) < 32 for s in (segreto, *precedenti)):
             raise ValueError("segreto di firma troppo corto (minimo 32 byte)")
-        self.engine: Engine = create_engine(sync_url(dsn), pool_pre_ping=True, hide_parameters=True)
+        self.engine: Engine = create_engine(
+            sync_url(dsn), pool_pre_ping=True, pool_size=2, max_overflow=3, hide_parameters=True
+        )
         self.archivio, self.scanner, self._segreto = archivio, scanner, segreto
         self._verifica = (segreto, *precedenti)
 

@@ -175,6 +175,9 @@ prova() {
 
   # M08 ondata 2: il server non si raggiunge più. Spunta e inizio visita si salvano sul telefono.
   "$ADB" reverse --remove tcp:18000 || return 1
+  # Il server tiene aperte 75 s le connessioni ferme (DEC-217): togliere l'inoltro non basta, si chiudono anche quelle.
+  sudo ss -K dport = :18000 >/dev/null || return 1
+  [ -z "$(ss -Htn state established dport = :18000)" ] || { echo "ERRORE: connessioni col server ancora aperte"; return 1; }
   # Una connessione già aperta sopravvive qualche secondo: si continua solo quando è l'app a dire che la rete non c'è.
   ui attendi "Senza rete: dati delle" 75 || return 1
   ui tocca "Manca" || return 1

@@ -1,0 +1,55 @@
+{
+ "che": "registri",
+ "misura": "grande",
+ "versione_dati": 1,
+ "ambiente": {
+  "commit": "ace38096ce906cb10a0c72553bc5ff26e784dd68",
+  "modifiche_locali": true,
+  "quando": "2027-01-02T11:28:02+00:00",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "architettura": "x86_64",
+  "cpu_disponibili": 4,
+  "ram_mb": 16087,
+  "sistema": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "ortools": "9.15.6755",
+  "thread_del_solver": 1,
+  "processi_insieme": 1,
+  "viaggi": "matrice finta",
+  "parametri": {
+   "TETTO_SECONDI": 5.0,
+   "QUOTA_CONTROLLO": 0.1,
+   "VISITE_PER_SOLVER": 10,
+   "FORME_MASSIME": 6000,
+   "QUOTA_ELENCHI": 0.5,
+   "SECONDI_A_LETTERALE": 4e-05,
+   "GIRI_A_VUOTO": 40,
+   "TOLLERANZA": 10,
+   "SEME": 7,
+   "LETTERALI_MASSIMI": 150000,
+   "QUOTA_TERRITORIO": 0.6,
+   "CONSERVATI_TERRITORIO": 40,
+   "C_VIAGGIO": 1,
+   "C_ATTESA": 1,
+   "ATTESA_LUNGA_MIN": 30
+  },
+  "config_hash": "dba07c5ecb11dfe4b8b7b3c5ee978d7c404ef63c5aa594261b45eee534ad4ff9"
+ },
+ "processi_del_server": 3,
+ "lettura_ms": {
+  "accesi": 9.93,
+  "spenti": 9.72
+ },
+ "richieste": 661,
+ "righe_di_registro": 865,
+ "byte_per_riga": 258,
+ "trovati_nei_registri": {
+  "nomi": 0,
+  "password_o_ticket": 0,
+  "parole_cercate": 0,
+  "indirizzi_o_telefoni": 0
+ },
+ "serie": 319,
+ "serie_con_un_codice": 0,
+ "raccolta_delle_misure_s": 0.021
+}

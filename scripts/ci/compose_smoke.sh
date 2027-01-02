@@ -45,7 +45,8 @@ wait_ready() {
     if curl -fsS "http://127.0.0.1:${port}/health/ready" >/dev/null 2>&1; then return 0; fi
     sleep 2
   done
-  echo "FAIL: /health/ready non pronta sulla porta ${port}"; return 1
+  echo "FAIL: /health/ready non pronta sulla porta ${port}"
+  dc logs --tail 40 api; return 1
 }
 
 echo "== 1. avvio"
@@ -131,6 +132,25 @@ for svc in metriche prometheus alertmanager; do
     *"->"*) echo "FAIL: porta di $svc esposta"; exit 1 ;;
   esac
 done
+# Piu processi dell'API (DEC-217): lavorano tutti e le loro misure escono sommate da una porta sola.
+processi="$(dc exec -T api python -c 'import os, pathlib; print(sum(b"spawn_main" in p.read_bytes() for p in pathlib.Path("/proc").glob("[0-9]*/cmdline") if p.parent.name != str(os.getpid())))')"
+[ "$processi" -eq 3 ] || { echo "FAIL: processi dell'API: $processi, attesi 3"; exit 1; }
+somma="$(dc exec -T api python - <<'PY'
+import urllib.request
+
+def conta():
+    testo = urllib.request.urlopen("http://127.0.0.1:9101/metrics").read().decode()
+    righe = [x for x in testo.splitlines() if x.startswith("hcm_api_durata_secondi_count{") and '"/health/live"' in x]
+    return sum(float(x.rsplit(" ", 1)[1]) for x in righe)
+
+prima = conta()
+for _ in range(60):
+    urllib.request.urlopen("http://127.0.0.1:8000/health/live").read()
+print(int(conta() - prima))
+PY
+)"
+[ "$somma" -ge 60 ] || { echo "FAIL: le misure dei processi non si sommano ($somma richieste contate su 60)"; exit 1; }
+echo "PASS: $processi processi dell'API, misure sommate"
 # Coda bloccata: si ferma il pool urgente e si mette un messaggio su p1 (id casuali, nessun dato).
 dc stop worker-urgente
 dc exec -T api python -c "import uuid; from hcm_backend import jobs; jobs.pubblica(uuid.uuid4(), uuid.uuid4(), jobs.Priorita.P1)"

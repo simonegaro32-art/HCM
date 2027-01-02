@@ -14,7 +14,7 @@ HCM-04 PER-057; HCM-08 API-015 `T/reporting/metrics`, `T/reporting/queries`; HCM
   concordato. Il recupero di una visita non eseguita resta la stessa prestazione (§4).
 - Nessun nome, nessun id di persona o di visita nella risposta; nessuna dimensione per operatore.
 - Priorita: quella che la richiesta aveva alla fine del giorno che conta (ingresso o data richiesta). Cambiarla dopo non riscrive il passato.
-- Freno (STAT-023): una lettura alla volta per azienda e poche per processo, prese prima della connessione; attesa e lettura hanno
+- Freno (STAT-023): una lettura alla volta per azienda e due in tutto, anche con piu processi dell'API (`_sola`); attesa e lettura hanno
   un tempo massimo, anche in tutto per i confronti, poi un 503 che lo dice.
 """
 
@@ -61,11 +61,19 @@ SEDI_MASSIME = 200
 INSIEME = 2
 TEMPO_MASSIMO_MS = 15_000
 ATTESA_MASSIMA_S = 5.0
+RIPROVA_S = 0.1
 # quanto puo durare una domanda con tutte le sue letture: quanto le tre letture di prima
 TEMPO_TOTALE_MS = 3 * TEMPO_MASSIMO_MS
 # parti di un confronto: sedi, oppure giorni, settimane o mesi
 PARTI_MASSIME = 31
 _ANNULLATA_PER_TEMPO = "57014"
+# il posto dell'azienda e, solo se c'e, uno dei posti di tutti: li lascia la fine della transazione
+_LIBERO = "pg_try_advisory_xact_lock(hashtextextended('{}', 0))"
+_PRENDI_POSTO = text(
+    "SELECT CASE WHEN pg_try_advisory_xact_lock(hashtextextended('statistiche:' || CAST(:t AS text), 0)) THEN "
+    + " OR ".join(_LIBERO.format(f"statistiche_posto_{n}") for n in range(INSIEME))
+    + " ELSE false END"
+)
 
 Giorno = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2200, 1, 1))]
 
@@ -430,7 +438,7 @@ class ServizioStatistiche:
 
     @asynccontextmanager
     async def _posto(self, tenant: uuid.UUID) -> AsyncIterator[None]:
-        """Un posto per leggere. Prima quello dell'azienda: chi ne chiede tante non toglie il posto alle altre."""
+        """Un posto per leggere, in questo processo. Prima quello dell'azienda: chi ne chiede tante non toglie il posto alle altre."""
         azienda = self._per_azienda.setdefault(tenant, asyncio.Lock())
         presi: list[asyncio.Lock | asyncio.Semaphore] = []
         try:
@@ -445,6 +453,19 @@ class ServizioStatistiche:
         finally:
             for freno in presi:
                 freno.release()
+
+    @asynccontextmanager
+    async def _sola(self, sessione: Sessione, scadenza: float) -> AsyncIterator[AsyncConnection]:
+        """Lo stesso posto fra tutti i processi dell'API (DEC-217): lo tiene il database finche dura la transazione.
+        Chi non lo trova lascia la connessione e riprova: aspettando non ne occupa una, e quando entra vede i fatti di adesso."""
+        while True:
+            async with contesto.transazione_async(fotografia(self.engine), sessione) as conn:
+                if (await conn.execute(_PRENDI_POSTO, {"t": sessione.tenant_id})).scalar_one():
+                    yield conn
+                    return
+            if asyncio.get_running_loop().time() >= scadenza:
+                raise LettureInCoda(M_OCCUPATE)
+            await asyncio.sleep(RIPROVA_S)
 
     async def direzione(
         self, conn: AsyncConnection, sessione: Sessione
@@ -481,12 +502,13 @@ class ServizioStatistiche:
     @asynccontextmanager
     async def lettura(self, sessione: Sessione) -> AsyncIterator[AsyncConnection]:
         """Un posto e una transazione per leggere: tutte le istruzioni vedono la stessa fotografia dei fatti (STAT-021)."""
+        scadenza = asyncio.get_running_loop().time() + self.attesa_massima_s
         try:
             async with (
                 attesa(),
                 self._posto(sessione.tenant_id),
                 account.registra_negazioni(self.registro, sessione, A_CONSULTA, "azienda"),
-                contesto.transazione_async(fotografia(self.engine), sessione) as conn,
+                self._sola(sessione, scadenza) as conn,
             ):
                 yield conn
         except DBAPIError as exc:

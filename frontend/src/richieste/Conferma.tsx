@@ -59,6 +59,8 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
   const [aggiorno, setAggiorno] = useState(false);
   const [esito, setEsito] = useState<EsitoConferma | null>(null);
   const [rivalutata, setRivalutata] = useState(false);
+  const [incerto, setIncerto] = useState(false); // un invio precedente può essere arrivato
+  const inviato = useRef<Extract<ReturnType<typeof costruisciConferma>, { ok: true }> | null>(null);
   const chiavi = useRef(creaGestoreChiave());
   const viva = useRef(true);
   const titolo = useRef<HTMLHeadingElement>(null);
@@ -86,6 +88,7 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
   const cambi = p.changes.slice().sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : 1));
   const impatti = p.urgent_impacts ?? [];
   const confermabile = p.state === "disponibile" && !esito;
+  const fermo = invio || incerto || !confermabile;
   const nomeOp = (id: string) => nomiOperatori[id] ?? "operatore non in elenco";
 
   function spunta(id: string, v: boolean) {
@@ -115,6 +118,7 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
     if (e.tipo !== "ok") { setErrore(e.tipo === "rete" ? TESTO_RETE("L'aggiornamento della proposta") : fallimentoRef.current(e, "L'aggiornamento della proposta")); return; }
     const nuova = e.dati;
     chiavi.current.azzera();
+    setIncerto(false);
     setViolazioni([]);
     setErrOcc({});
     setAggiornare(false);
@@ -129,7 +133,8 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
 
   async function conferma() {
     if (invio || !confermabile) return;
-    const c = costruisciConferma(p.changes, selezione, bozze, fuso, Date.now(), impatti);
+    // dopo un invio incerto i campi sono fermi e si rimanda lo stesso corpo, senza ricontrollarlo: potrebbe essere già arrivato
+    const c = incerto && inviato.current ? inviato.current : costruisciConferma(p.changes, selezione, bozze, fuso, Date.now(), impatti);
     if (!c.ok) {
       setErrOcc(c.errori);
       setErrore(c.generale ?? "Errore: controlla la verifica col paziente delle visite segnate: nessuna conferma è stata inviata.");
@@ -147,6 +152,7 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
     setInfo(undefined);
     // una chiave per invio: la stessa se il corpo (e la proposta) non cambiano, nuova altrimenti
     const chiave = chiavi.current.per({ proposta: p.id, digest: p.digest, corpo: canonico(c.corpo) });
+    inviato.current = c;
     setInvio(true);
     suInvio?.(true);
     const e = await confermaProposta(client, tenantId, siteId, p.id, p.digest, c.corpo, chiave);
@@ -161,10 +167,16 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
       setRivalutata(e.dati.revalidated);
       return;
     }
-    if (e.tipo === "rete") {
-      setErrore("Attenzione: server non raggiungibile. Non sappiamo se la conferma è arrivata. Premi di nuovo «Conferma le visite»: non crea visite doppie. Se vuoi essere sicuro, controlla le visite della richiesta.");
+    // Rete persa o errore del server: la visita può esserci già. Dopo un invio così, un rifiuto che arriva prima della
+    // ricevuta (sessione, permesso, risorse occupate) non dice nulla del primo: mai «nessuna visita è stata creata».
+    const nonProva = e.tipo === "scaduta" || (e.tipo === "problema" && (e.problema.stato === 403 || e.problema.code === "conflitto_concorrente"));
+    if (e.tipo === "rete" || (e.tipo === "problema" && e.problema.stato >= 500) || (incerto && nonProva)) {
+      if (e.tipo === "scaduta") fallimentoRef.current(e, "La conferma");
+      setIncerto(true);
+      setErrore("Attenzione: il server non ha risposto come doveva. Non sappiamo se la conferma è arrivata. Premi di nuovo «Conferma le visite» tra poco: non crea visite doppie. Oppure chiudi: la pagina rilegge le visite dal server.");
       return;
     }
+    setIncerto(false);
     if (e.tipo === "scaduta") { setErrore(fallimentoRef.current(e, "La conferma")); return; }
     setErrore(testoErrorePian(e.problema, "La conferma"));
     setViolazioni(e.problema.violazioni ?? []);
@@ -174,7 +186,7 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
   return (
     <section className="anteprima" aria-labelledby={`${uid}-t`}>
       <h5 id={`${uid}-t`} tabIndex={-1} ref={titolo}>Anteprima e conferma della proposta {p.rank}</h5>
-      <div className="azioni sezione"><button type="button" onClick={suChiudi} disabled={invio}>Chiudi l'anteprima</button></div>
+      <div className="azioni sezione"><button type="button" onClick={() => { suChiudi(); if (incerto) suGiaConfermata?.(); }} disabled={invio}>{incerto ? "Chiudi e rileggi" : "Chiudi l'anteprima"}</button></div>
 
       <h6>Proposta</h6>
       <p className="messaggio attenzione">Attenzione: {AVVISO_PROPOSTA}</p>
@@ -204,7 +216,7 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
             const nome = etichetta(id, c);
             const err = errOcc[id];
             return (
-              <fieldset key={id} disabled={invio || !confermabile}>
+              <fieldset key={id} disabled={fermo}>
                 <legend>Occorrenza del {nome}</legend>
                 <p>{intervallo(c, fuso)} · durata {minutiDurata(c)} min · partenza dalla sede {new Intl.DateTimeFormat("it-IT", { timeStyle: "short", timeZone: fuso }).format(new Date(c.planned_departure))}, rientro {new Intl.DateTimeFormat("it-IT", { timeStyle: "short", timeZone: fuso }).format(new Date(c.planned_return))}</p>
                 <p>Veicolo {nomiVeicoli[c.vehicle_id] ?? "non leggibile"}. Equipaggio: {c.assignments.map((a) => `${nomeOp(a.operator_id)} (${RUOLO[a.member_role]})`).join(", ") || "nessuno"}.</p>
@@ -227,7 +239,7 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
             const v = ritardate[x.visit_id];
             const nome = `visita delle ${oraSede(x.agreed_start, fuso)}`;
             return (
-              <fieldset key={x.visit_id} disabled={invio || !confermabile}>
+              <fieldset key={x.visit_id} disabled={fermo}>
                 <legend>{nome[0]!.toUpperCase() + nome.slice(1)}{v ? `, ${v}` : ""}</legend>
                 <p>{testoImpatto(x, fuso)}.</p>
                 {v === null && <p className="aiuto">Il nome del paziente non è disponibile: aprila dal calendario delle visite per sapere chi chiamare.</p>}
@@ -236,7 +248,7 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
             );
           })}
           <div className="azioni sezione">
-            {cambi.length > 1 && <button type="button" disabled={invio} onClick={copiaPrima}>Copia la prima verifica sulle altre spuntate</button>}
+            {cambi.length > 1 && <button type="button" disabled={fermo} onClick={copiaPrima}>Copia la prima verifica sulle altre spuntate</button>}
             <button type="submit" className="primaria" disabled={invio || !confermabile}>{invio ? "Conferma in corso…" : "Conferma le visite"}</button>
           </div>
           {invio && <p role="status">{TESTO_ATTESA}</p>}

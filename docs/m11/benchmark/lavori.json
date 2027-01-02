@@ -1,0 +1,95 @@
+{
+ "che": "lavori",
+ "misura": "grande",
+ "versione_dati": 1,
+ "ambiente": {
+  "commit": "ace38096ce906cb10a0c72553bc5ff26e784dd68",
+  "modifiche_locali": true,
+  "quando": "2027-01-02T11:25:45+00:00",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "architettura": "x86_64",
+  "cpu_disponibili": 4,
+  "ram_mb": 16087,
+  "sistema": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "ortools": "9.15.6755",
+  "thread_del_solver": 1,
+  "processi_insieme": 1,
+  "viaggi": "matrice finta",
+  "parametri": {
+   "TETTO_SECONDI": 5.0,
+   "QUOTA_CONTROLLO": 0.1,
+   "VISITE_PER_SOLVER": 10,
+   "FORME_MASSIME": 6000,
+   "QUOTA_ELENCHI": 0.5,
+   "SECONDI_A_LETTERALE": 4e-05,
+   "GIRI_A_VUOTO": 40,
+   "TOLLERANZA": 10,
+   "SEME": 7,
+   "LETTERALI_MASSIMI": 150000,
+   "QUOTA_TERRITORIO": 0.6,
+   "CONSERVATI_TERRITORIO": 40,
+   "C_VIAGGIO": 1,
+   "C_ATTESA": 1,
+   "ATTESA_LUNGA_MIN": 30
+  },
+  "config_hash": "dba07c5ecb11dfe4b8b7b3c5ee978d7c404ef63c5aa594261b45eee534ad4ff9"
+ },
+ "processi_del_server": 3,
+ "separati": {
+  "memoria_mb": 248,
+  "p4_finiti_durante_le_urgenze": 29,
+  "P1": {
+   "lavori": 120,
+   "p50_s": 0.06,
+   "p95_s": 0.06,
+   "max_s": 0.16
+  },
+  "P2": {
+   "lavori": 60,
+   "p50_s": 0.51,
+   "p95_s": 0.51,
+   "max_s": 0.61
+  },
+  "P3": {
+   "lavori": 30,
+   "p50_s": 0.51,
+   "p95_s": 0.51,
+   "max_s": 0.6
+  },
+  "P4": {
+   "lavori": 30,
+   "p50_s": 30.16,
+   "p95_s": 58.22,
+   "max_s": 60.23
+  }
+ },
+ "insieme": {
+  "memoria_mb": 83,
+  "p4_finiti_durante_le_urgenze": 30,
+  "P1": {
+   "lavori": 120,
+   "p50_s": 0.06,
+   "p95_s": 17.77,
+   "max_s": 19.65
+  },
+  "P2": {
+   "lavori": 60,
+   "p50_s": 0.51,
+   "p95_s": 5.79,
+   "max_s": 7.22
+  },
+  "P3": {
+   "lavori": 30,
+   "p50_s": 0.51,
+   "p95_s": 6.92,
+   "max_s": 7.42
+  },
+  "P4": {
+   "lavori": 30,
+   "p50_s": 10.63,
+   "p95_s": 23.45,
+   "max_s": 24.45
+  }
+ }
+}
