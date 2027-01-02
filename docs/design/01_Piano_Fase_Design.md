@@ -23,37 +23,33 @@ Guardato il 2027-01-02: l'hub in Chromium con dati finti (Direzione, una sede), 
 
 ## 3. Proposte mostrate al titolare
 
-Pagina privata del titolare con le schermate finte: «Tre proposte per la nuova interfaccia» (2027-01-02); copia nei file del progetto, `design/index.html`.
+1. 2027-01-02, prima versione: A «Giornata» (elenco, verde petrolio, Atkinson Hyperlegible Next), B «Lavagna» (persone e orari, blu, IBM Plex Sans), C «Passo passo» (una cosa per volta, viola, Figtree). Copia nei file del progetto, `design/proposte_v1.html`.
+2. Risposta del titolare, stesso giorno: «Voglio sia lavagna che giornata, comunque riduci il numero di sezioni. Per quelle in cui è possibile mettere in un punto impostazioni metti l'icona e raggruppale lì, cerca di semplificare il più possibile così è troppo confusionaria»; poi «Fai una interfaccia ibrida dalle due».
+3. Seconda versione, **ibrida**: una pagina «Agenda» senza cambio di vista. A sinistra la lavagna, una riga per persona e le ore in alto; a destra «Da sistemare» e le prossime visite. Toccando una visita, la scheda prende il posto della colonna di destra. Colori e carattere della A. Copia in `design/index.html`.
 
-| Proposta | Idea | Carattere, colore | Limite |
-|---|---|---|---|
-| **A. Giornata** (consigliata) | menu a sinistra, elenco della giornata con «Da sistemare» in cima, visita aperta accanto | Atkinson Hyperlegible Next, verde petrolio | chi è libero si vede meno che in B |
-| B. Lavagna | menu in alto, una riga per persona e gli orari in colonna | IBM Plex Sans, blu | più ricca da leggere, si scorre con molte persone |
-| C. Passo passo | una cosa per volta, pulsanti grandi | Figtree, viola | più passaggi per chi la usa tutto il giorno |
+**Approvazione della versione ibrida: in attesa del titolare.** Quando arriva si registra con una DEC, insieme al menu e alla deroga del §4.
 
-**Scelta: in attesa del titolare.** Quando arriva si registra con una DEC, insieme al menu e alla deroga del §4.
+Da provare nella D2, perché il disegno mostra quattro persone e sette visite: molte persone, visite brevi o sovrapposte, orari fuori dalla fascia mostrata, alternativa alla lavagna per tastiera e lettore di schermo (UI-PR-04).
 
-## 4. Menu proposto, uguale nelle tre
+## 4. Menu della versione ibrida
 
 | Voce | Pagine di oggi |
 |---|---|
-| Oggi | Inizio, Conflitti operativi, Avvisi, Indirizzi da controllare, controllo delle visite |
-| Visite | Visite, Richieste, Bozze, Mappa dei mezzi, Storico, Esporta |
+| Agenda | Inizio, Visite, Richieste, Bozze, Conflitti operativi, Avvisi, Indirizzi da controllare, controllo delle visite |
 | Pazienti | Pazienti |
-| Squadra | Operatori, Turni, Veicoli, Checklist |
+| Squadra | Operatori, Turni, Veicoli, Mappa dei mezzi, Checklist |
 | Messaggi | Messaggi, urgenze, Annunci |
-| Statistiche | Statistiche (solo Direzione) |
-| Impostazioni | Sedi, Cataloghi, Parametri, Logo e nome, Formati Excel, Account, Permessi e deleghe, Eventi, configurazione iniziale finché non è completata |
-| Sempre in alto | azienda e sede, Cerca, il proprio nome (Il mio account, disponibilità per le urgenze, Esci) |
+| Ingranaggio, Impostazioni | Sedi, Logo e nome, Cataloghi, Parametri, Formati Excel, Account, Permessi e deleghe, Eventi, Il mio account, disponibilità per le urgenze, Esci; Statistiche (solo Direzione), Storico, Esporta; configurazione iniziale finché non è completata |
+| Sempre in alto | azienda e sede, con il cambio di sede; Cerca |
 
-App: in basso Oggi, Mappa, Messaggi, Profilo; la checklist si apre dalla cima di Oggi. **È una deroga** a REQ-APP-001, CA-APP-001-01 e HCM-09 §3.3 (dock con cinque sezioni): vale solo se il titolare la accetta scegliendo la proposta.
+App: in basso Oggi e Messaggi; da Oggi si aprono mappa, materiale da controllare, altri giorni e turni; profilo e telefono stanno sotto l'ingranaggio. **È una deroga** a REQ-APP-001, CA-APP-001-01 e HCM-09 §3.3 (dock con cinque sezioni): vale solo se il titolare approva la versione ibrida.
 
 ## 5. Ondate (un thread nuovo ciascuna): 6
 
 | Ondata | Contenuto |
 |---|---|
 | D1 | Colori, carattere e misure nei file di token di hub e app; carattere incluso nel pacchetto (DEC-16); componenti comuni; menu nuovo dell'hub con le pagine di oggi dentro; elenco unico delle parole |
-| D2 | Hub: Oggi, Visite e visita aperta accanto |
+| D2 | Hub: Agenda ibrida e visita aperta accanto |
 | D3 | Hub: richieste, programmazione, problemi da sistemare, bozze, pazienti |
 | D4 | Hub: Squadra, Messaggi, Statistiche, Impostazioni, accesso (con l'avviso se la password copiata ha uno spazio) |
 | D5 | App: barra in basso, Oggi, visita e sue azioni, accesso |
