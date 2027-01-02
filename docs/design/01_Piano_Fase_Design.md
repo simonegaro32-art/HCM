@@ -29,6 +29,8 @@ Guardato il 2027-01-02: l'hub in Chromium con dati finti (Direzione, una sede), 
 
 **Approvazione della versione ibrida: in attesa del titolare.** Quando arriva si registra con una DEC, insieme al menu e alla deroga del §4.
 
+Controllo del disegno con le regole di `ui-ux-pro-max` (`references/quick-reference.md`, 2027-01-02, solo sul disegno): corretti parola accanto a ogni icona (`nav-label-icon`), un solo pulsante principale per schermata (`primary-action`), «Esci» separato (`destructive-nav-separation`), pulsanti alti almeno 44 px (`touch-target-size`), numeri allineati (`number-tabular`). Contrasti calcolati sulle coppie principali di testo: da 7,3 a 16,5. Le stesse regole si ripassano a ogni ondata sulle pagine vere.
+
 Da provare nella D2, perché il disegno mostra quattro persone e sette visite: molte persone, visite brevi o sovrapposte, orari fuori dalla fascia mostrata, alternativa alla lavagna per tastiera e lettore di schermo (UI-PR-04).
 
 ## 4. Menu della versione ibrida
