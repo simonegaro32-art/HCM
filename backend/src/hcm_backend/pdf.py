@@ -12,6 +12,7 @@ import unicodedata
 import zlib
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from functools import lru_cache
 
 LARGA, ALTA, MARGINE = 842.0, 595.0, 40.0
 CORPO, INTERLINEA, BORDO = 8.5, 11.0, 4.0
@@ -51,6 +52,11 @@ def pulito(testo: str) -> str:
     return "".join(_ammesso(c) for c in unicodedata.normalize("NFC", testo).translate(_SENZA_SEGNI))
 
 
+def perde(testo: str) -> bool:
+    """Ha caratteri che il foglio scriverebbe «?»."""
+    return pulito(testo).count("?") > testo.count("?")
+
+
 def larghezza(testo: str, corpo: float, grassetto: bool = False) -> float:
     tabella = _LARGHEZZE[grassetto]
     return (
@@ -60,24 +66,31 @@ def larghezza(testo: str, corpo: float, grassetto: bool = False) -> float:
     )
 
 
-def a_capo(testo: str, spazio: float, corpo: float, grassetto: bool = False) -> list[str]:
-    """Sulle parole; una parola piu lunga dello spazio si spezza."""
-    righe, corrente = [], ""
+@lru_cache(maxsize=64)  # la stessa riga si misura, si spezza e si scrive
+def a_capo(testo: str, spazio: float, corpo: float, grassetto: bool = False) -> tuple[str, ...]:
+    """Sulle parole; una parola piu lunga dello spazio si spezza. Somma le larghezze: un testo lungo costa quanto e lungo."""
+    righe: list[str] = []
+    corrente: list[str] = []
+    piena, vuoto = 0.0, larghezza(" ", corpo, grassetto)
     for parola in pulito(testo).split():
-        insieme = f"{corrente} {parola}" if corrente else parola
-        if larghezza(insieme, corpo, grassetto) <= spazio:
-            corrente = insieme
+        larga = larghezza(parola, corpo, grassetto)
+        if corrente and piena + vuoto + larga <= spazio:
+            corrente.append(parola)
+            piena += vuoto + larga
             continue
         if corrente:
-            righe.append(corrente)
-        while len(parola) > 1 and larghezza(parola, corpo, grassetto) > spazio:
-            n = len(parola) - 1
-            while n > 1 and larghezza(parola[:n], corpo, grassetto) > spazio:
-                n -= 1
+            righe.append(" ".join(corrente))
+        while len(parola) > 1 and larga > spazio:
+            n, presa = 1, larghezza(parola[0], corpo, grassetto)
+            while (
+                n < len(parola) - 1 and (di_piu := presa + larghezza(parola[n], corpo, grassetto)) <= spazio
+            ):
+                n, presa = n + 1, di_piu
             righe.append(parola[:n])
             parola = parola[n:]
-        corrente = parola
-    return [*righe, corrente] if corrente or not righe else righe
+            larga = larghezza(parola, corpo, grassetto)
+        corrente, piena = [parola], larga
+    return (*righe, " ".join(corrente)) if corrente or not righe else tuple(righe)
 
 
 def _stringa(testo: str) -> bytes:
@@ -142,11 +155,25 @@ class Foglio:
         self.y -= 10
         self.titolo(titolo, 11)
         self._riga(testa, larghe, True)
-        for r in righe:
-            if not self._spazio(self._altezza(r, larghe, False)):
-                self._riga(testa, larghe, True)
-            self._riga(r, larghe, False)
+        pezzi = int((ALTA - 2 * MARGINE - alta - 5) // INTERLINEA)  # quante linee stanno in una pagina
+        for intera in righe:
+            for r in self._a_pezzi(intera, larghe, pezzi):
+                if not self._spazio(self._altezza(r, larghe, False)):
+                    self._riga(testa, larghe, True)
+                self._riga(r, larghe, False)
         self.y -= 4
+
+    @staticmethod
+    def _a_pezzi(riga: Riga, larghe: Sequence[float], linee: int) -> list[Riga]:
+        """Una riga piu alta della pagina (un messaggio lungo) continua in quella dopo: niente si perde oltre il bordo."""
+        celle = [a_capo(t, w - 2 * BORDO, CORPO) for (t, _), w in zip(riga, larghe, strict=True)]
+        alte = max(map(len, celle))
+        if alte <= linee:
+            return [riga]
+        return [
+            [(" ".join(c[i : i + linee]), d) for c, (_, d) in zip(celle, riga, strict=True)]
+            for i in range(0, alte, linee)
+        ]
 
     @staticmethod
     def _altezza(riga: Riga, larghe: Sequence[float], grassetto: bool) -> float:

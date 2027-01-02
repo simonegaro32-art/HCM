@@ -46,7 +46,7 @@ td.numeri { font-variant-numeric: var(--font-numeri); }
 .valori code { font-size: 1.25rem; user-select: all; }
 .voci { list-style: none; margin: 0; padding: 0; max-width: 60rem; }
 .voce { background: var(--colore-superficie); border: var(--bordo); border-radius: var(--raggio); padding: var(--spazio-4) var(--spazio-6); margin-bottom: var(--spazio-4); }
-.voce h3 { font-size: 1.05rem; font-weight: var(--peso-forte); margin: 0 0 var(--spazio-2); }
+.voce :is(h3, h4) { font-size: 1.05rem; font-weight: var(--peso-forte); margin: 0 0 var(--spazio-2); }
 .voce .conferma, .voce .modifica { border-top: var(--bordo); padding-top: var(--spazio-3); margin-bottom: var(--spazio-3); }
 .voce small { display: block; color: var(--colore-testo-secondario); }
 .voce .storico { margin-top: var(--spazio-3); }
@@ -60,6 +60,10 @@ input[type="search"] { width: 100%; min-height: 2.5rem; padding: var(--spazio-2)
 .filtri { display: flex; flex-wrap: wrap; gap: var(--spazio-4); align-items: end; margin-bottom: var(--spazio-4); max-width: 60rem; }
 .filtri .campo { margin-bottom: 0; min-width: 14rem; flex: 1; }
 .filtri.dall-alto { align-items: start; }
+.esporta, .colonne { max-width: 60rem; }
+.colonne { display: flex; flex-wrap: wrap; column-gap: var(--spazio-6); }
+.ordine { margin-bottom: var(--spazio-4); }
+.colonne .opzione { width: 14rem; max-width: 100%; }
 .modulo-tariffe { margin-top: var(--spazio-6); }
 .gestione { display: grid; gap: var(--spazio-6); }
 .gestione .modulo, .gestione .conferma { max-width: 40rem; }

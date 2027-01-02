@@ -1,4 +1,4 @@
-// Scenari di accettazione del titolare (UA-01, UA-02, UA-05, UA-12) e pagine dell'hub, contro API e PostgreSQL veri.
+// Scenari di accettazione del titolare (UA-01, UA-02, UA-04, UA-05, UA-10, UA-12) e pagine dell'hub, contro API e PostgreSQL veri.
 // Automatizzano i passi della guida L13: non sostituiscono la prova guidata, che resta del titolare.
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
@@ -116,7 +116,7 @@ test("viste salvate e storico: la vista resta dopo un nuovo accesso, lo storico 
   await expect(ancora.getByRole("table").getByText("Laura Conti").first()).toBeVisible();
 });
 
-test("statistiche: la Direzione calcola sulle due sedi, le sedi una per volta fanno il totale, l'ufficio non ha la voce", async ({ browser }) => {
+test("UA-10, statistiche: la Direzione calcola sulle due sedi, le sedi una per volta fanno il totale, l'ufficio non ha la voce", async ({ browser }) => {
   const page = await entra(browser, "direzione");
   await page.getByRole("button", { name: "Statistiche", exact: true }).click();
   const oggi = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
@@ -138,6 +138,7 @@ test("statistiche: la Direzione calcola sulle due sedi, le sedi una per volta fa
   await expect(page.getByText(/^Non misurati: chilometri effettivi/)).toBeVisible();
   await expect(page.getByRole("table", { name: "Operatori per qualifica" })).toBeVisible();
   await expect(page.getByText(/il periodo non è ancora finito/)).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText(/Neri|Gialli|[Cc]lassifica|[Gg]raduatoria/); // le persone non si confrontano
   // le tariffe si scrivono una volta e da quel momento i costi ci sono, sugli stessi giri
   await page.getByRole("button", { name: "Tariffe per costi e ricavi" }).click();
   const scrivi = async (voce: string, campo: string, euro: string) => {
@@ -169,7 +170,7 @@ test("statistiche: la Direzione calcola sulle due sedi, le sedi una per volta fa
   await expect((await entra(browser, "laura.conti")).getByRole("button", { name: "Statistiche", exact: true })).toHaveCount(0);
 });
 
-test("statistiche: le sedi a confronto e i giorni uno per uno tornano con il totale, la vista salvata si ritrova al nuovo accesso", async ({ browser }) => {
+test("UA-10, statistiche: le sedi a confronto e i giorni uno per uno tornano con il totale, la vista salvata si ritrova al nuovo accesso", async ({ browser }) => {
   const page = await entra(browser, "direzione");
   await page.getByRole("button", { name: "Statistiche", exact: true }).click();
   const oggi = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
@@ -315,7 +316,7 @@ test("serie: la proposta dice chi ci va e quante volte", async ({ browser }) => 
   await expect(page.getByRole("button", { name: "Anteprima e conferma della serie" })).toBeVisible();
 });
 
-test("statistiche: un numero si approfondisce fino a una sede, un modello prepara in coda il report e il file ha gli stessi numeri", async ({ browser }) => {
+test("UA-10, statistiche: un numero si approfondisce fino a una sede, un modello prepara in coda il report e il file ha gli stessi numeri", async ({ browser }) => {
   const page = await entra(browser, "direzione");
   await page.getByRole("button", { name: "Statistiche", exact: true }).click();
   const oggi = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
@@ -364,4 +365,36 @@ test("statistiche: un numero si approfondisce fino a una sede, un modello prepar
   const righe = csv.filter((r) => r[colonna("Codice")] === "KPI-VIS-03");
   expect(righe).toHaveLength(1);
   expect(Number(righe[0]![colonna("Valore")])).toBe(tutte);
+});
+
+test("esporta: l'elenco dei pazienti esce solo per la sede aperta, e il modello salvato vale anche nell'altra", async ({ browser }) => {
+  const page = await entra(browser, "direzione");
+  await pagina(page, "Esporta");
+  const scarica = async () => {
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Scarica il file" }).click()]);
+    const dati = await readFile(await file.path());
+    return { nome: file.suggestedFilename(), dati, righe: dati.toString("utf-8").replace(/^\uFEFF/, "").trim().split("\r\n").map((r) => r.split(";")) };
+  };
+  await page.getByLabel("Periodo").selectOption({ label: "Prossimi 7 giorni, oggi compreso" });
+  const visite = await scarica(); // in PDF, con le colonne proposte
+  expect(visite.nome).toMatch(/^visite_.*\.pdf$/);
+  expect(visite.dati.subarray(0, 8).toString()).toBe("%PDF-1.4");
+
+  await page.getByLabel("Elenco", { exact: true }).selectOption({ label: "Pazienti" });
+  await page.getByLabel("Formato").selectOption("csv");
+  for (const c of ["Telefono", "Indirizzo", "CAP", "Città"]) await page.getByRole("checkbox", { name: c, exact: true }).uncheck();
+  await page.getByRole("button", { name: "Salva come nuovo modello" }).click();
+  await page.getByLabel("Nome del modello").fill("Chi seguiamo");
+  await page.getByRole("button", { name: "Salva modello" }).click();
+  await expect(page.getByText("Fatto: modello «Chi seguiamo» salvato.")).toBeVisible();
+  const roma = (await scarica()).righe;
+  expect(roma[0]).toEqual(["Cognome", "Nome"]);
+  expect(roma.some(([cognome]) => cognome === "Greco")).toBe(true);
+
+  await page.getByRole("button", { name: "Cambia sede" }).click();
+  await page.getByLabel(/^Ostia/).check();
+  await page.getByRole("button", { name: /Conferma sede/ }).click();
+  await pagina(page, "Esporta");
+  await page.getByRole("button", { name: "Usa: Chi seguiamo" }).click();
+  expect((await scarica()).righe).toEqual([["Cognome", "Nome"]]); // la demo non ha pazienti a Ostia: quelli di Roma non escono
 });

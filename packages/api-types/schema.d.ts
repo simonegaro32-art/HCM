@@ -2921,6 +2921,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/export-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Esportazioni Modelli
+         * @description I propri modelli di esportazione, uguali in ogni propria sede, in ordine di nome.
+         */
+        get: operations["esportazioni_modelli"];
+        put?: never;
+        /**
+         * Esportazioni Modello Crea
+         * @description Salva un modello personale: solo le scelte. Non prepara nessun file.
+         */
+        post: operations["esportazioni_modello_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/export-templates/{template_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Esportazioni Modello Elimina
+         * @description Elimina un proprio modello (`If-Match` = versione).
+         */
+        delete: operations["esportazioni_modello_elimina"];
+        options?: never;
+        head?: never;
+        /**
+         * Esportazioni Modello Cambia
+         * @description Sostituisce un proprio modello (`If-Match` = versione).
+         */
+        patch: operations["esportazioni_modello_cambia"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Esportazioni Elenchi
+         * @description Che cosa si puo esportare da questa sede, con quali colonne e filtri.
+         */
+        get: operations["esportazioni_elenchi"];
+        put?: never;
+        /**
+         * Esportazioni File
+         * @description Prepara e consegna subito un elenco della sede attiva: PDF, Excel o CSV. Sul server non resta
+         *     copia; il registro di sicurezza dice chi, che elenco e in che formato. Nessun invio.
+         */
+        post: operations["esportazioni_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/files": {
         parameters: {
             query?: never;
@@ -6061,6 +6134,29 @@ export interface components {
             new_account?: components["schemas"]["NuovoAccountOperatore"] | null;
         };
         /**
+         * ComunicazioniEsportate
+         * @description Quante e in che periodo: nessun testo, perche dentro puo esserci chiunque (DEC-211).
+         */
+        ComunicazioniEsportate: {
+            /** Count */
+            count: number;
+            /**
+             * First At
+             * Format: date-time
+             */
+            first_at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "messaggi_canale_sede" | "messaggi_individuali" | "annunci_pubblicati" | "annunci_aperti" | "file_mandati";
+            /**
+             * Last At
+             * Format: date-time
+             */
+            last_at: string;
+        };
+        /**
          * ConControllo
          * @description `scenario_search_id`: la ricerca che propone come sistemare le visite (`GET S/planning/scenario-searches/{id}`).
          */
@@ -7559,12 +7655,194 @@ export interface components {
             /** Impatti */
             impatti: components["schemas"]["Impatto"][];
         };
+        /** EspColonna */
+        EspColonna: {
+            /** Default */
+            default: boolean;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+        };
+        /** EspElenchi */
+        EspElenchi: {
+            /** Items */
+            items: components["schemas"]["EspElenco"][];
+            /** Max Days */
+            max_days: number;
+            /** Max Pdf Columns */
+            max_pdf_columns: number;
+        };
+        /**
+         * EspElenco
+         * @description Un elenco che chi chiama puo esportare in questa sede, con le sole colonne che puo leggere.
+         */
+        EspElenco: {
+            /** Columns */
+            columns: components["schemas"]["EspColonna"][];
+            /**
+             * Dataset
+             * @enum {string}
+             */
+            dataset: "visite" | "operatori" | "veicoli" | "storico" | "pazienti" | "comunicazioni";
+            /** Filters */
+            filters: ("visit_state" | "priority" | "service_id" | "operator_id" | "vehicle_id" | "status" | "qualification_id" | "event_type" | "channel")[];
+            /** Label */
+            label: string;
+            /** Max Rows */
+            max_rows: number;
+            /** Needs Period */
+            needs_period: boolean;
+            /** Note */
+            note: string;
+        };
+        /** EspFiltri */
+        EspFiltri: {
+            /** Channel */
+            channel?: ("sede" | "annuncio") | null;
+            /** Event Type */
+            event_type?: string | null;
+            /** Operator Id */
+            operator_id?: string | null;
+            /** Priority */
+            priority?: ("ordinaria" | "urgente") | null;
+            /** Qualification Id */
+            qualification_id?: string | null;
+            /** Service Id */
+            service_id?: string | null;
+            /** Status */
+            status?: ("attivo" | "non_attivo") | null;
+            /** Vehicle Id */
+            vehicle_id?: string | null;
+            /** Visit State */
+            visit_state?: ("da_eseguire" | "arrivata" | "in_corso" | "completata" | "interrotta" | "non_eseguita" | "annullata") | null;
+        };
+        /**
+         * EspFiltriModello
+         * @description Ogni elenco ammette solo i suoi (`filters` nell'elenco degli elenchi).
+         */
+        EspFiltriModello: {
+            /** Channel */
+            channel?: ("sede" | "annuncio") | null;
+            /** Event Type */
+            event_type?: string | null;
+            /** Priority */
+            priority?: ("ordinaria" | "urgente") | null;
+            /** Qualification Id */
+            qualification_id?: string | null;
+            /** Service Id */
+            service_id?: string | null;
+            /** Status */
+            status?: ("attivo" | "non_attivo") | null;
+            /** Visit State */
+            visit_state?: ("da_eseguire" | "arrivata" | "in_corso" | "completata" | "interrotta" | "non_eseguita" | "annullata") | null;
+        };
+        /** EspModelli */
+        EspModelli: {
+            /** Items */
+            items: components["schemas"]["EspModello"][];
+            /** Unusable */
+            unusable: components["schemas"]["EspModelloInutile"][];
+        };
+        /** EspModello */
+        EspModello: {
+            /** Columns */
+            columns: string[];
+            /**
+             * Dataset
+             * @enum {string}
+             */
+            dataset: "visite" | "operatori" | "veicoli" | "storico" | "pazienti" | "comunicazioni";
+            /** @default {} */
+            filters: components["schemas"]["EspFiltriModello"];
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "pdf" | "xlsx" | "csv";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Period */
+            period?: ("oggi" | "ultimi_7" | "prossimi_7" | "questo_mese" | "mese_scorso") | null;
+            /** Version */
+            version: number;
+        };
+        /**
+         * EspModelloInutile
+         * @description Ricorda qualcosa che il programma non ha piu: si puo solo eliminare.
+         */
+        EspModelloInutile: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * EspModelloScelte
+         * @description Un modello: solo le scelte. `period`: quello proposto, ricalcolato su oggi; null = si scelgono le date ogni volta.
+         */
+        EspModelloScelte: {
+            /** Columns */
+            columns: string[];
+            /**
+             * Dataset
+             * @enum {string}
+             */
+            dataset: "visite" | "operatori" | "veicoli" | "storico" | "pazienti" | "comunicazioni";
+            /** @default {} */
+            filters: components["schemas"]["EspFiltriModello"];
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "pdf" | "xlsx" | "csv";
+            /** Label */
+            label: string;
+            /** Period */
+            period?: ("oggi" | "ultimi_7" | "prossimi_7" | "questo_mese" | "mese_scorso") | null;
+        };
+        /**
+         * EspRichiesta
+         * @description `period_start` e `period_end`: giorni della sede, compresi; solo per gli elenchi con un periodo (`needs_period`).
+         */
+        EspRichiesta: {
+            /** Columns */
+            columns: string[];
+            /**
+             * Dataset
+             * @enum {string}
+             */
+            dataset: "visite" | "operatori" | "veicoli" | "storico" | "pazienti" | "comunicazioni";
+            /** @default {} */
+            filters: components["schemas"]["EspFiltri"];
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "pdf" | "xlsx" | "csv";
+            /** Period End */
+            period_end?: string | null;
+            /** Period Start */
+            period_start?: string | null;
+        };
         /**
          * EsportazioneAccount
          * @description L'export: restituito direttamente, mai salvato. Solo i dati dell'interessato (nessun terzo).
          */
         EsportazioneAccount: {
             account: components["schemas"]["DatiAccountEsportati"];
+            /** Communications */
+            communications: components["schemas"]["ComunicazioniEsportate"][];
             /** Format Version */
             format_version: string;
             /**
@@ -27742,6 +28020,532 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreEsito"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    esportazioni_modelli: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EspModelli"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    esportazioni_modello_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EspModelloScelte"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EspModello"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    esportazioni_modello_elimina: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                template_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    esportazioni_modello_cambia: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                template_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EspModelloScelte"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EspModello"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    esportazioni_elenchi: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EspElenchi"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    esportazioni_file: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EspRichiesta"];
+            };
+        };
+        responses: {
+            /** @description Il file nel formato chiesto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                    "text/csv; charset=utf-8": string;
                 };
             };
             /** @description Non autenticato */

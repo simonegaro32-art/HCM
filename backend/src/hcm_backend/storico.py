@@ -104,6 +104,9 @@ _COLONNE = (
 )
 
 
+COLONNE_EVENTO = _COLONNE  # anche per le esportazioni (W-HUB-013)
+
+
 class BeforeAfterMinimo(BaseModel):
     """Stato prima e dopo, minimo: solo codici e id, mai dati personali."""
 

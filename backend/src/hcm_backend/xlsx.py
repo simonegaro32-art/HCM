@@ -332,13 +332,15 @@ def scrivi(nome_foglio: str, righe: Sequence[Sequence[str]]) -> bytes:
 
 @dataclass(frozen=True)
 class Cella:
-    """Testo o numero vero. `cifre`: quante se ne mostrano (il valore resta intero); `unita`: scritta accanto dal formato."""
+    """Testo o numero vero. `cifre`: quante se ne mostrano (il valore resta intero); `unita`: scritta accanto dal formato.
+    `formato`: come mostrarlo, se non e un numero comune (una data)."""
 
     valore: str | float | None
     grassetto: bool = False
     a_capo: bool = False
     cifre: int = 0
     unita: str = ""
+    formato: str = ""
 
 
 @dataclass(frozen=True)
@@ -360,6 +362,8 @@ def _xml_valido(s: str) -> str:
 
 
 def _formato(c: Cella) -> str:
+    if c.formato:
+        return c.formato
     cifre = "#,##0" + ("." + "0" * c.cifre if c.cifre else "")
     if not c.unita:
         return cifre

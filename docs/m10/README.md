@@ -10,8 +10,8 @@ Questo file è l'**indice** di M10: evidenze, revisioni e residui stanno in `pac
 | Prerequisiti | G-M06, G-M07, G-M08 e G-M09 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2027-01-01 |
 | Ondate | 6 |
-| Decisioni | Ondate = DEC-191; ondata 1 = DEC-192…194; ondata 2 = DEC-195…197; ondata 3 = DEC-198…201; ondata 4 = DEC-202…204; ondata 5 = DEC-205…208 |
-| Gate | G-M10: NOT_RUN, nell'ondata 6 |
+| Decisioni | Ondate = DEC-191; ondata 1 = DEC-192…194; ondata 2 = DEC-195…197; ondata 3 = DEC-198…201; ondata 4 = DEC-202…204; ondata 5 = DEC-205…208; ondata 6 = DEC-209…211 |
+| Gate | G-M10: **in attesa di firma** del titolare ([report](G-M10_Report_Gate.md), [guida L13](L13_Guida_Prova_M10.md)) |
 | Revisione baseline | 1.1 |
 
 ## Pacchetti
@@ -28,4 +28,4 @@ Questo file è l'**indice** di M10: evidenze, revisioni e residui stanno in `pac
 | 3 | W-REP-005 Costi, ricavi e margini stimati (record dell'ondata: [W-REP-005.md](pacchetti/W-REP-005.md)) | IMPLEMENTED; confronti aggiunti nell'ondata 4 | PASS solo con `ci-ok` verde della PR dell'ondata |
 | 4 | W-REP-001, W-REP-006 Pagina personale, confronti e andamento (record dell'ondata: [W-REP-001.md](pacchetti/W-REP-001.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata |
 | 5 | W-REP-007 Report e file, W-REP-009 (resto), approfondimento di W-REP-006 (record dell'ondata: [W-REP-007.md](pacchetti/W-REP-007.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata |
-| 6 | W-HUB-013, UA-10, demo e guida | NOT_STARTED | NOT_RUN |
+| 6 | W-HUB-013 Esportazioni operative, UA-10, guida e report (record dell'ondata: [W-HUB-013.md](pacchetti/W-HUB-013.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata; L13 col titolare NOT_RUN |

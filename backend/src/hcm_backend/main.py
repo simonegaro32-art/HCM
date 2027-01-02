@@ -65,6 +65,7 @@ from hcm_backend import (
     dispositivi_altrui,
     documento,
     errori,
+    esportazioni,
     formati_file,
     hub_personale,
     identita,
@@ -302,6 +303,12 @@ AZIONI_AUDIT = {
     "statistiche_report_prepara": statistiche_report.A_ESPORTA,
     "statistiche_report_elenco": statistiche_report.A_ESPORTA,
     "statistiche_report_file": statistiche_report.A_ESPORTA,
+    "esportazioni_elenchi": esportazioni.A_ELENCHI,
+    "esportazioni_file": esportazioni.A_ESPORTA,
+    "esportazioni_modelli": esportazioni.A_MODELLI,
+    "esportazioni_modello_crea": esportazioni.A_MODELLI,
+    "esportazioni_modello_cambia": esportazioni.A_MODELLI,
+    "esportazioni_modello_elimina": esportazioni.A_MODELLI,
     "statistiche_modelli": statistiche_report.A_MODELLI,
     "statistiche_modello_crea": statistiche_report.A_MODELLI,
     "statistiche_modello_cambia": statistiche_report.A_MODELLI,
@@ -512,6 +519,9 @@ def create_app(
         else None
     )
     servizio_tariffe = tariffe.ServizioTariffe(engine, registro, orologio) if engine is not None else None
+    servizio_esportazioni = (
+        esportazioni.ServizioEsportazioni(engine, registro, orologio) if engine is not None else None
+    )
     servizio_cruscotto = (
         cruscotto.ServizioCruscotto(engine, registro, orologio) if engine is not None else None
     )
@@ -780,6 +790,11 @@ def create_app(
                                     }
                                 }
                             )
+            elif "/export-templates" in percorso:  # W-HUB-013: If-Match obbligatorio; la versione e nel corpo
+                for op in operazioni.values():
+                    for p in op.get("parameters", []):
+                        if p["in"] == "header" and p["name"] == "if-match":
+                            p["required"] = True
             elif any(x in percorso for x in ("/drafts", "/saved-views", "/dashboard-preference")):
                 # W-HUB-001/010/015: If-Match obbligatorio in modifica, ETag = versione
                 for metodo, op in operazioni.items():
@@ -3911,6 +3926,119 @@ def create_app(
         """Ricerca testuale semplice nella sede corrente: pazienti, visite, operatori e veicoli, ciascuno solo
         se l'account puo consultarlo (`null` altrimenti). Nessun suggerimento automatico."""
         return await cruscotto_o_503().cerca(sede, q, limit)
+
+    # --- Esportazioni operative (W-HUB-013; PER-039; DEC-209..211): nessuna copia sul server ---
+
+    def esportazioni_o_503() -> esportazioni.ServizioEsportazioni:
+        if servizio_esportazioni is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_esportazioni
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/exports",
+        response_model=esportazioni.EspElenchi,
+        tags=["esportazioni"],
+        operation_id="esportazioni_elenchi",
+        responses=erroriconf(401, 403, 404, 409, 503),
+    )
+    async def esportazioni_elenchi(sede: sedi.SedeAttiva = guardia_sede) -> esportazioni.EspElenchi:
+        """Che cosa si puo esportare da questa sede, con quali colonne e filtri."""
+        return await esportazioni_o_503().elenchi(sede, lambda conn: sedi.verifica_in(conn, sede, orologio()))
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/exports",
+        response_class=Response,
+        tags=["esportazioni"],
+        operation_id="esportazioni_file",
+        responses={
+            **erroriconf(401, 403, 404, 409, 422, 503),
+            200: {
+                "description": "Il file nel formato chiesto",
+                "content": {t: {"schema": BINARIO} for t in documento.TIPI.values()},
+            },
+        },
+    )
+    async def esportazioni_file(
+        dati: esportazioni.EspRichiesta, sede: sedi.SedeAttiva = guardia_sede
+    ) -> Response:
+        """Prepara e consegna subito un elenco della sede attiva: PDF, Excel o CSV. Sul server non resta
+        copia; il registro di sicurezza dice chi, che elenco e in che formato. Nessun invio."""
+        contenuto, tipo, nome = await esportazioni_o_503().file(
+            sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+        return Response(
+            contenuto,
+            media_type=tipo,
+            headers={
+                "Content-Disposition": f'attachment; filename="{nome}"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/export-templates",
+        response_model=esportazioni.EspModelli,
+        tags=["esportazioni"],
+        operation_id="esportazioni_modelli",
+        responses=erroriconf(401, 403, 404, 409, 503),
+    )
+    async def esportazioni_modelli(sede: sedi.SedeAttiva = guardia_sede) -> esportazioni.EspModelli:
+        """I propri modelli di esportazione, uguali in ogni propria sede, in ordine di nome."""
+        return await esportazioni_o_503().modelli(sede, lambda conn: sedi.verifica_in(conn, sede, orologio()))
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/export-templates",
+        response_model=esportazioni.EspModello,
+        status_code=status.HTTP_201_CREATED,
+        tags=["esportazioni"],
+        operation_id="esportazioni_modello_crea",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def esportazioni_modello_crea(
+        dati: esportazioni.EspModelloScelte, sede: sedi.SedeAttiva = guardia_sede
+    ) -> esportazioni.EspModello:
+        """Salva un modello personale: solo le scelte. Non prepara nessun file."""
+        return await esportazioni_o_503().crea_modello(
+            sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/export-templates/{template_id}",
+        response_model=esportazioni.EspModello,
+        tags=["esportazioni"],
+        operation_id="esportazioni_modello_cambia",
+        responses=erroriconf(401, 403, 404, 409, 412, 422, 428, 503),
+    )
+    async def esportazioni_modello_cambia(
+        template_id: uuid.UUID,
+        dati: esportazioni.EspModelloScelte,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> esportazioni.EspModello:
+        """Sostituisce un proprio modello (`If-Match` = versione)."""
+        versione = account.versione_da_if_match(if_match)
+        return await esportazioni_o_503().cambia_modello(
+            sede, template_id, versione, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.delete(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/export-templates/{template_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["esportazioni"],
+        operation_id="esportazioni_modello_elimina",
+        responses=erroriconf(401, 403, 404, 409, 412, 428, 503),
+    )
+    async def esportazioni_modello_elimina(
+        template_id: uuid.UUID,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> None:
+        """Elimina un proprio modello (`If-Match` = versione)."""
+        versione = account.versione_da_if_match(if_match)
+        await esportazioni_o_503().togli_modello(
+            sede, template_id, versione, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/dashboard-preference",

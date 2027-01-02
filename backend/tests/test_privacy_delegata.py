@@ -155,7 +155,7 @@ def test_la_direzione_esporta_i_dati_dell_account_senza_salvarli_e_con_audit(env
     assert r.status_code == 200, r.text
     assert r.headers["Cache-Control"] == "no-store" and r.headers["Pragma"] == "no-cache"
     corpo = r.json()
-    assert corpo["format_version"] == "1" and corpo["purpose_code"] == MOTIVO
+    assert corpo["format_version"] == "2" and corpo["purpose_code"] == MOTIVO
     assert corpo["account"]["id"] == str(o)
     assert (corpo["account"]["username"], corpo["account"]["display_name"], corpo["account"]["email"]) == (
         dati.username,

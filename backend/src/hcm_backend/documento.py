@@ -12,7 +12,7 @@ import csv
 import io
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from hcm_backend import pdf, xlsx
@@ -38,7 +38,24 @@ class Numero:
         return f"{testo}{'' if self.unita == '%' else ' '}{self.unita}" if self.unita else testo
 
 
-Cella = str | Numero | None
+@dataclass(frozen=True)
+class Momento:
+    """Data, con o senza l'ora, gia nel fuso della sede: in Excel e una data vera, che si ordina e si filtra."""
+
+    quando: datetime
+    ora: bool = True
+
+    def __str__(self) -> str:
+        return self.quando.strftime("%d/%m/%Y %H:%M" if self.ora else "%d/%m/%Y")
+
+    @property
+    def seriale(self) -> float:
+        """Giorni dal 30/12/1899, come li conta un foglio di calcolo."""
+        passati = self.quando.replace(tzinfo=None) - datetime(1899, 12, 30)
+        return round(passati / timedelta(days=1), 8) if self.ora else float(passati.days)
+
+
+Cella = str | Numero | Momento | None
 
 
 @dataclass
@@ -58,6 +75,19 @@ class Documento:
     tabelle: list[Tabella]
     dettaglio: Tabella  # una riga per numero, con tutti i metadati: e tutto il CSV
     definizioni: Tabella
+    creato: datetime
+
+
+@dataclass
+class Elenco:
+    """Righe di lavoro scelte da chi scarica (W-HUB-013): una tabella sola, senza calcoli. `pesi`: larghezza di ogni colonna."""
+
+    titolo: str
+    dati: list[tuple[str, str]]
+    avvisi: list[str]
+    colonne: Sequence[str]
+    pesi: Sequence[float]
+    righe: list[list[Cella]]
     creato: datetime
 
 
@@ -84,14 +114,32 @@ def _innocuo(testo: str) -> str:
     return f"'{testo}" if testo[:1] in ("=", "+", "-", "@", "\t", "\r") else testo
 
 
+def _testo_csv(c: Cella) -> str:
+    if isinstance(c, Numero):
+        return _semplice(c.valore)
+    return str(c) if isinstance(c, Momento) else _innocuo(c or "")
+
+
 def _csv(d: Documento) -> bytes:
     """Punto e virgola, virgola decimale e BOM: Excel in italiano lo apre senza chiedere niente. Un valore che manca e una cella vuota."""
+    return _righe_csv(d.dettaglio.colonne, d.dettaglio.righe)
+
+
+def _righe_csv(colonne: Sequence[str], righe: list[list[Cella]]) -> bytes:
     uscita = io.StringIO()
     w = csv.writer(uscita, delimiter=";", lineterminator="\r\n")
-    w.writerow(d.dettaglio.colonne)
-    for riga in d.dettaglio.righe:
-        w.writerow([_semplice(c.valore) if isinstance(c, Numero) else _innocuo(c or "") for c in riga])
+    w.writerow(colonne)
+    for riga in righe:
+        w.writerow([_testo_csv(c) for c in riga])
     return uscita.getvalue().encode("utf-8-sig")
+
+
+def _cella_xlsx(c: Cella, unita: bool) -> xlsx.Cella:
+    if isinstance(c, Numero):
+        return xlsx.Cella(c.valore, cifre=c.cifre, unita=c.unita if unita else "")
+    if isinstance(c, Momento):
+        return xlsx.Cella(c.seriale, formato="dd/mm/yyyy hh:mm" if c.ora else "dd/mm/yyyy")
+    return xlsx.Cella(c, a_capo=True)
 
 
 def _xlsx(d: Documento) -> bytes:
@@ -102,14 +150,7 @@ def _xlsx(d: Documento) -> bytes:
     def tabella(t: Tabella, unita: bool) -> list[list[xlsx.Cella]]:
         righe = [[F(c, grassetto=True, a_capo=True) for c in t.colonne]]
         for r in t.righe:
-            righe.append(
-                [
-                    F(c.valore, cifre=c.cifre, unita=c.unita if unita else "")
-                    if isinstance(c, Numero)
-                    else F(c, a_capo=True)
-                    for c in r
-                ]
-            )
+            righe.append([_cella_xlsx(c, unita) for c in r])
         return righe
 
     report = list(testa)
@@ -151,4 +192,42 @@ def _pdf(d: Documento) -> bytes:
             )
         for n in t.note:
             f.testo(n)
+    return f.chiudi()
+
+
+def scrivi_elenco(e: Elenco, formato: Formato) -> bytes:
+    """Le stesse righe nei tre formati. In Excel la tabella comincia dalla prima riga, per filtrarla; periodo e filtri stanno nell'altro foglio."""
+    if formato == "csv":
+        return _righe_csv(e.colonne, e.righe)
+    if formato == "xlsx":
+        F = xlsx.Cella
+        righe = [[F(c, grassetto=True, a_capo=True) for c in e.colonne]]
+        righe += [[_cella_xlsx(c, False) for c in r] for r in e.righe]
+        info = [
+            [F(e.titolo, grassetto=True)],
+            *([F(k, grassetto=True), F(v, a_capo=True)] for k, v in e.dati),
+        ]
+        info += [[F(a)] for a in e.avvisi]
+        return xlsx.scrivi_fogli(
+            [
+                xlsx.FoglioNuovo("Dati", righe, [round(18 * p) for p in e.pesi]),
+                xlsx.FoglioNuovo("Informazioni", info, [24, 90]),
+            ]
+        )
+    f = pdf.Foglio(e.titolo, e.creato)
+    f.titolo(e.titolo)
+    for k, v in e.dati:
+        f.testo(f"{k}: {v}")
+    for a in e.avvisi:
+        f.testo(a)
+    if any(isinstance(c, str) and not c.isascii() and pdf.perde(c) for r in e.righe for c in r):
+        f.testo(
+            "Attenzione: un PDF non sa scrivere alcuni caratteri e al loro posto c'è «?». In Excel e in CSV i testi sono interi."
+        )
+    f.tabella(
+        "Righe",
+        e.colonne,
+        [[("" if c is None else str(c), isinstance(c, Numero)) for c in r] for r in e.righe],
+        e.pesi,
+    )
     return f.chiudi()
