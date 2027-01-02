@@ -18,7 +18,7 @@ prove = [
   "backend/tests/test_idoneita_conferma.py::test_ca_sta_011_sostituto_senza_qualifica_conferma_impedita_anche_manuale",
 ]
 manca = "La qualifica e la dotazione in più si aggiungono alla richiesta; su una visita già confermata la dotazione non si aggiunge (residuo n.3 di G-M06)"
-quando = "M11 ondata 7"
+quando = ["M11 ondata 7"]
 
 [requisiti.REQ-REQ-003]
 copertura = "completa"
@@ -41,6 +41,7 @@ prove = [
   "backend/tests/test_checklist_api.py::test_ca_req_005_sede_ed_extra_destinatari_spunta_in_app_e_mancanza_segnalata",
   "frontend/test/unit/checklist.test.tsx::extra: si sceglie operatore e tipo, va al server col giorno; errore del server spiegato senza codici",
   "mobile/test/checklist.test.ts::legge la checklist del giorno e rifiuta una risposta di forma inattesa",
+  "mobile/test/lavoro.test.ts::la spunta si vede subito, resta segnata in attesa e parte da sola; vale l'ultima",
 ]
 
 [requisiti.REQ-REQ-006]
@@ -130,6 +131,7 @@ prove = [
 copertura = "completa"
 prove = [
   "backend/tests/test_storico_api.py::test_ca_lif_008_01_revoca_permessi_eventi_distinti_e_accessi_conformi_ai_ruoli",
+  "backend/tests/test_modifiche_api.py::test_hub_009_operatore_non_qualificato_negato_e_compatibile_confermato",
 ]
 
 [requisiti.REQ-STA-001]
@@ -208,6 +210,7 @@ prove = [
 copertura = "completa"
 prove = [
   "backend/tests/test_idoneita_conferma.py::test_ca_sta_011_sostituto_senza_qualifica_conferma_impedita_anche_manuale",
+  "backend/tests/test_modifiche_api.py::test_hub_009_operatore_non_qualificato_negato_e_compatibile_confermato",
 ]
 
 [requisiti.REQ-STA-012]
@@ -415,7 +418,7 @@ copertura = "completa"
 prove = [
   "backend/tests/test_sincronizzazione_api.py::test_ca_ops_007_una_mattina_senza_rete_arriva_una_volta_sola_con_gli_orari_veri",
   "mobile/test/lavoro.test.ts::arrivo, inizio e fine senza rete, app riavviata, invio in ordine con l'ora in cui sono avvenuti, niente doppioni",
-  "scripts/ci/android_emulatore.sh::restano sessione, agenda e registrazioni",
+  "scripts/ci/android_emulatore.sh::ui attendi \"5 registrazioni in attesa di invio\"",
 ]
 
 [requisiti.REQ-OPS-008]
@@ -445,7 +448,7 @@ copertura = "completa"
 prove = [
   "mobile/test/mappa.test.ts::vicino suggerisce la visita, lontano no; senza posizione non dice nulla",
   "mobile/test/mappa.test.ts::solo se l'arrivo si può registrare davvero",
-  "scripts/ci/android_emulatore.sh::arrivo suggerito dalla posizione di prova",
+  "scripts/ci/android_emulatore.sh::ui attendi \"Sembra che siate arrivati\"",
 ]
 
 [requisiti.REQ-OPS-012]
@@ -468,7 +471,7 @@ copertura = "completa"
 prove = [
   "mobile/test/sezioni.test.ts::cinque sezioni nel dock, tutte aperte da una voce, e si comincia dall'Agenda",
   "mobile/test/agenda.test.ts::la prossima è quella aperta, poi la prima ancora da fare",
-  "scripts/ci/android_emulatore.sh::restano sessione, agenda",
+  "scripts/ci/android_emulatore.sh::ui attendi \"5 registrazioni in attesa di invio\"",
 ]
 
 [requisiti.REQ-APP-002]
@@ -484,7 +487,8 @@ copertura = "completa"
 prove = [
   "mobile/test/agenda.test.ts::settimana dal lunedì, mesi e testi",
   "mobile/test/agenda.test.ts::la ricerca ignora accenti e maiuscole, il filtro separa da fare e concluse",
-  "mobile/test/lavoro.test.ts::se la copia non si legge si lavora lo stesso con la rete, e l'errore si segnala",
+  "mobile/test/lavoro.test.ts::arrivo, inizio e fine senza rete, app riavviata, invio in ordine con l'ora in cui sono avvenuti, niente doppioni",
+  "backend/tests/test_pianificazione_api.py::test_permessi_operatore_403_deny_e_amministrativo",
 ]
 
 [requisiti.REQ-APP-004]
@@ -500,6 +504,7 @@ copertura = "completa"
 prove = [
   "backend/tests/test_sincronizzazione_api.py::test_ca_app_005_spunte_senza_rete_ed_extra_nuovi_senza_perdere_niente",
   "backend/tests/test_checklist_api.py::test_regola_una_voce_per_tipo_con_tutte_le_origini_e_spunta_preservata",
+  "mobile/test/lavoro.test.ts::la spunta si vede subito, resta segnata in attesa e parte da sola; vale l'ultima",
 ]
 
 [requisiti.REQ-APP-006]
@@ -726,6 +731,7 @@ prove = [
   "mobile/test/porta-offline.test.ts::nega il nuovo con titolo scaduto, revocato, assente, non disponibile",
   "mobile/test/porta-offline.test.ts::la scadenza del titolo non cancella la coda né ferma l'invio dopo un handshake riuscito",
   "backend/tests/test_titolo_offline.py::test_il_titolo_scade_alla_scadenza_esatta_dell_orologio_del_server",
+  "mobile/test/porta-offline.test.ts::sincronizza davvero con titolo scaduto e handshake riuscito: invia e conferma",
 ]
 
 [requisiti.REQ-OFF-002]
@@ -759,7 +765,7 @@ prove = [
   "backend/tests/test_privacy_delegata.py::test_blocco_legale_anteprima_e_conferma",
 ]
 manca = "Il meccanismo c'è per gli account; le regole per pazienti, messaggi e file aspettano le durate (TBD-11, TBD-13)"
-quando = "titolare"
+quando = ["titolare"]
 
 [requisiti.REQ-HIS-003]
 copertura = "parziale"
@@ -768,7 +774,7 @@ prove = [
   "backend/tests/test_conservazione_job.py::test_le_tre_righe_del_ca_con_il_ruolo_di_conservazione",
 ]
 manca = "Le durate di conservazione non sono decise (TBD-11, TBD-13): oggi niente si cancella"
-quando = "titolare"
+quando = ["titolare"]
 
 [requisiti.REQ-HUB-001]
 copertura = "completa"
@@ -838,6 +844,7 @@ prove = [
   "backend/tests/test_hub_personale_api.py::test_bozza_salvata_ripresa_aggiornata_e_scartata",
   "backend/tests/test_hub_personale_api.py::test_bozza_obsoleta_quando_la_visita_cambia",
   "backend/tests/test_hub_personale_api.py::test_nessuno_vede_le_bozze_e_le_viste_di_un_altro",
+  "backend/tests/test_modifiche_api.py::test_hub_003_mezzo_occupato_dopo_l_anteprima_rifiuta_senza_scritture",
 ]
 
 [requisiti.REQ-HUB-011]
@@ -854,6 +861,8 @@ prove = [
   "backend/tests/test_cruscotto_api.py::test_storia_della_visita_in_ordine_con_i_nomi",
   "backend/tests/test_cruscotto_api.py::test_storico_filtrato_per_paziente_operatore_e_veicolo",
   "backend/tests/test_storico_immutabile_api.py::test_ca_his_001_01_modifica_diretta_negata_runtime_proprietario_e_api",
+  "backend/tests/test_modifiche_api.py::test_req_009_durata_piu_lunga_prima_gli_impatti_poi_la_conferma",
+  "backend/tests/test_modifiche_api.py::test_hub_009_operatore_non_qualificato_negato_e_compatibile_confermato",
 ]
 
 [requisiti.REQ-HUB-013]
@@ -898,6 +907,7 @@ prove = [
 copertura = "completa"
 prove = [
   "backend/tests/test_hub_personale_api.py::test_continuita_fra_amministrativi_senza_passaggio_di_consegne",
+  "backend/tests/test_hub_personale_api.py::test_nessuno_vede_le_bozze_e_le_viste_di_un_altro",
 ]
 
 [requisiti.REQ-HUB-019]
@@ -978,7 +988,7 @@ prove = [
   "backend/tests/test_annullamenti_api.py::test_ca_hub_029_paziente_con_visite_la_conservazione_non_lo_tocca",
 ]
 manca = "Le regole di conservazione dei pazienti non si applicano finché non c'è una durata (TBD-13, DEC-118)"
-quando = "titolare"
+quando = ["titolare"]
 
 [requisiti.REQ-HUB-030]
 copertura = "completa"
@@ -1068,6 +1078,7 @@ prove = [
 copertura = "completa"
 prove = [
   "backend/tests/test_migrazione_0065.py::test_ca_cht_008_nessuna_modifica_nessuna_cancellazione",
+  "backend/tests/test_messaggi_api.py::test_ca_cht_001_e_002_il_canale_lo_vede_tutto_l_ufficio_e_chi_risponde_ha_un_nome",
 ]
 
 [requisiti.REQ-CHT-009]
@@ -1104,7 +1115,7 @@ prove = [
   "mobile/test/novita.test.ts::in turno dice quanti; fuori turno niente, nemmeno se c'è molto da leggere",
 ]
 manca = "L'app segnala solo quando è aperta: la notifica ad app chiusa vuole un servizio esterno (TBD-23, DEC-162)"
-quando = "titolare"
+quando = ["titolare"]
 
 [requisiti.REQ-CHT-014]
 copertura = "completa"
@@ -1120,7 +1131,7 @@ prove = [
   "mobile/test/novita.test.ts::senza rete: la seconda parte comincia da sola, finita quella torna il silenzio, e senza turni si tace",
 ]
 manca = "Come REQ-CHT-013: la regola c'è, la notifica ad app chiusa no"
-quando = "titolare"
+quando = ["titolare"]
 
 [requisiti.REQ-CHT-016]
 copertura = "completa"
@@ -1184,6 +1195,7 @@ prove = [
   "backend/tests/test_autenticazione_servizio.py::test_cambio_obbligatorio_rifiuta_password_debole_username_e_temporanea",
   "backend/tests/test_autenticazione_servizio.py::test_cinque_liberi_poi_attesa_che_raddoppia_fino_a_quindici_minuti",
   "backend/tests/test_autenticazione_servizio.py::test_audit_e_log_senza_credenziali_codici_token_username_o_origine",
+  "mobile/test/gestore.test.ts::con TOTP: prima la sfida, nessun ticket né refresh; poi il codice completa",
 ]
 
 [requisiti.REQ-SEC-004]
@@ -1219,7 +1231,8 @@ prove = [
   "mobile/test/wipe.test.ts::completo: nessuna voce, tutto cancellato tranne app_instance_id; credenziali dopo l'ack; schermata finale",
   "mobile/test/chiave.test.ts::produce il PRAGMA a chiave grezza",
   "mobile/test/wipe.test.ts::assente all'avvio: area dati chiusa, nessun rinnovo né handshake; presente dopo il retry: si prosegue",
-  "scripts/ci/android_emulatore.sh::DB cifrato",
+  "scripts/ci/android_emulatore.sh::ui attendi \"Database locale cifrato (SQLCipher\"",
+  "frontend/test/unit/sessioniDispositivi.test.tsx::wipe: avviso sui dati non sincronizzati e sulla revoca offline, motivo e dichiarazione obbligatori, poi lo stato «richiesto»",
 ]
 
 [requisiti.REQ-SEC-008]
@@ -1229,7 +1242,7 @@ prove = [
   "backend/tests/test_conservazione_decidi.py::test_un_record_vincolato_si_conserva",
 ]
 manca = "Il motore è provato con regole inventate; le durate vere le decide il titolare (TBD-11, TBD-13)"
-quando = "titolare"
+quando = ["titolare"]
 
 [requisiti.REQ-SEC-009]
 copertura = "completa"
@@ -1269,10 +1282,11 @@ copertura = "parziale"
 prove = [
   "backend/tests/test_backup_oggetti.py::test_copy_and_restore_after_loss",
   "backend/tests/test_riconciliazione_cancellazioni.py::test_dopo_il_ripristino_il_dato_ricompare_e_la_riconciliazione_lo_anonimizza_di_nuovo",
-  "scripts/ci/compose_smoke.sh::ripristino al punto scelto",
+  "scripts/ci/compose_smoke.sh::PASS: database ripristinato al punto scelto",
+  "scripts/ci/compose_smoke.sh::MISURA: RPO",
 ]
 manca = "Provato su un solo computer e con pochi dati; manca la coda di un telefono rimasto senza rete durante il ripristino (SY-10) e lo staging"
-quando = "M11 ondata 4"
+quando = ["M11 ondata 4"]
 
 [requisiti.REQ-SEC-014]
 copertura = "parziale"
@@ -1283,7 +1297,7 @@ prove = [
   "scripts/ci/compose_smoke.sh::password di hcm_app ruotata",
 ]
 manca = "La custodia delle chiavi in un servizio apposito (KMS) vuole il fornitore (TBD-25)"
-quando = "M12"
+quando = ["M12"]
 
 [requisiti.REQ-SEC-015]
 copertura = "parziale"
@@ -1294,13 +1308,13 @@ prove = [
   "tests/harness/test_merge_pr.py::test_red_ci_refused",
   "tests/harness/test_npm_audit.py::test_avviso_nuovo_senza_eccezione_fallisce",
 ]
-manca = "Manca il controllo di sicurezza fatto da un esterno (pentest) prima della produzione; controlli sull'API accesa nell'ondata 5"
-quando = "M11 ondata 5"
+manca = "Manca il controllo di sicurezza fatto da un esterno (pentest) prima della produzione, che sceglie e paga il titolare; prima, nell'ondata 5 di M11, i controlli sull'API accesa"
+quando = ["M11 ondata 5", "titolare"]
 
 [requisiti.REQ-SEC-016]
 copertura = "assente"
 manca = "Nessun fornitore è scelto (TBD-25): regioni e contratti si verificano allora"
-quando = "M12"
+quando = ["M12"]
 
 [requisiti.REQ-REP-001]
 copertura = "completa"
@@ -1469,18 +1483,18 @@ copertura = "completa"
 prove = [
   "frontend/test/unit/tipi.test.ts::tipi API allineati al contratto backend/openapi.json",
   "frontend/test/unit/app.test.tsx::risposta 403 del backend: accesso negato e nessun dato mostrato",
-  "scripts/ci/compose_smoke.sh::parla con l'API vera",
+  "scripts/ci/compose_smoke.sh::PASS: client generato dal contratto: API pronta",
 ]
 
 [requisiti.REQ-ARC-004]
 copertura = "parziale"
 prove = [
-  "scripts/ci/android_emulatore.sh::installa l'APK standalone",
+  "scripts/ci/android_emulatore.sh::\"$ADB\" install",
   "mobile/test/chiave.test.ts::produce il PRAGMA a chiave grezza",
   "mobile/test/lavoro.test.ts::arrivo, inizio e fine senza rete, app riavviata, invio in ordine con l'ora in cui sono avvenuti, niente doppioni",
 ]
 manca = "Provato solo sull'emulatore: nessun telefono vero (residuo n.4 di G-M05)"
-quando = "titolare"
+quando = ["titolare"]
 
 [requisiti.REQ-ARC-005]
 copertura = "completa"
@@ -1491,6 +1505,7 @@ prove = [
   "backend/tests/test_isolamento_cross_tenant.py::test_cache_chiavi_e_invalidazioni_per_tenant",
   "backend/tests/test_isolamento_cross_tenant.py::test_push_finto_riceve_solo_notifiche_del_proprio_tenant",
   "backend/tests/test_tenant_percorso.py::test_dinamico_ogni_rotta_con_il_tenant_di_un_altro_e_404_uniforme_senza_effetti",
+  "backend/tests/test_isolamento_cross_tenant.py::test_db_scrittura_cross_tenant_negata",
 ]
 
 [requisiti.REQ-ARC-006]
@@ -1514,6 +1529,7 @@ copertura = "completa"
 prove = [
   "backend/tests/test_realtime.py::test_interrupted_websocket_recovers_missed_events_without_duplicates",
   "backend/tests/test_realtime.py::test_scope_revocation_stops_events_and_session_revocation_closes",
+  "backend/tests/test_permessi_api.py::test_revoca_della_sede_chiude_il_websocket_e_il_recupero_e_i_vecchi_ticket",
 ]
 
 [requisiti.REQ-ARC-009]
@@ -1546,6 +1562,7 @@ prove = [
   "backend/tests/test_metriche.py::test_blocked_queue_visible_as_messages_without_consumers",
   "backend/tests/test_osservabilita.py::test_forbidden_keys_removed_and_url_credentials_masked",
   "scripts/ci/compose_smoke.sh::coda bloccata e backup fallito arrivano",
+  "backend/tests/test_osservabilita.py::test_api_echoes_correlation_id_and_logs_route_template",
 ]
 
 [requisiti.REQ-ARC-013]
@@ -1556,7 +1573,7 @@ prove = [
   ".github/workflows/ci.yml::Scansione immagine",
 ]
 manca = "Manca lo staging (DEC-17): provato con i container in CI"
-quando = "M12"
+quando = ["M12"]
 
 [requisiti.REQ-ARC-014]
 copertura = "parziale"
@@ -1566,12 +1583,12 @@ prove = [
   "tests/harness/test_merge_pr.py::test_red_ci_refused",
 ]
 manca = "Non è provata la versione precedente dell'app dopo una migrazione e il suo annullamento"
-quando = "M11 ondata 4"
+quando = ["M11 ondata 4"]
 
 [requisiti.REQ-ARC-015]
 copertura = "assente"
 manca = "Aggiornamento dell'app facoltativo e obbligatorio: attività W-ARC-015 di M12, non ancora realizzata"
-quando = "M12"
+quando = ["M12"]
 
 [requisiti.REQ-ARC-016]
 copertura = "completa"
@@ -1579,6 +1596,7 @@ prove = [
   "backend/tests/test_integrazioni.py::test_routes_outage_degrades_only_eta_not_email",
   "backend/tests/test_integrazioni.py::test_cost_increase_is_measured_but_never_cuts_calls",
   "backend/tests/test_integrazioni.py::test_one_provider_per_service_no_automatic_switch",
+  "scripts/ci/compose_smoke.sh::promtool prometheus test rules",
 ]
 
 [requisiti.REQ-ARC-017]
@@ -1604,7 +1622,7 @@ prove = [
   "tests/harness/test_mappa_prove.py::test_la_mappa_vera_torna_e_la_tabella_e_aggiornata",
 ]
 manca = "È l'attività di M11: mancano dati su misura grande, carico, guasti sotto carico e misure dei tempi"
-quando = "M11 ondata 2"
+quando = ["M11 ondata 2", "M11 ondata 3"]
 
 [requisiti.REQ-ARC-020]
 copertura = "parziale"
@@ -1613,7 +1631,7 @@ prove = [
   "tests/harness/test_cancelli_ci.py::test_ogni_job_decide_l_unione_e_nessuno_fallisce_in_silenzio",
 ]
 manca = "Si chiude con il report di gate G-M11"
-quando = "M11 ondata 7"
+quando = ["M11 ondata 7"]
 
 [scenari.UA-01]
 copertura = "completa"
@@ -1636,7 +1654,7 @@ prove = [
   "frontend/test/browser/hub.spec.ts::urgenza: la visita che ritarda si vede prima di scegliere e vuole la sua verifica col paziente",
 ]
 manca = "Contro il server vero manca il caso con più pazienti in ritardo nello stesso giro"
-quando = "M11 ondata 7"
+quando = ["M11 ondata 7"]
 
 [scenari.UA-04]
 copertura = "completa"
@@ -1657,7 +1675,9 @@ prove = [
 copertura = "completa"
 prove = [
   "frontend/test/reale/operatore.spec.ts::UA-06 e UA-07: il giro registrato dal telefono si vede nell'ufficio, una volta sola",
-  "scripts/ci/android_emulatore.sh::mappa del giorno",
+  "scripts/ci/android_emulatore.sh::ui attendi \"Siete arrivati da Sintetico Paziente\"",
+  "scripts/ci/android_emulatore.sh::Checklist di oggi",
+  "mobile/test/agenda.test.ts::a Google Maps va solo l'indirizzo, mai il nome del paziente o la prestazione",
 ]
 
 [scenari.UA-07]
@@ -1675,10 +1695,12 @@ prove = [
 ]
 
 [scenari.UA-09]
-copertura = "completa"
+copertura = "parziale"
 prove = [
   "frontend/test/reale/comunicazioni.spec.ts::UA-09: un urgente trova sempre chi se ne occupa; annuncio e avvisi solo in turno",
 ]
+manca = "Le notifiche ad app chiusa non ci sono (TBD-23): provato solo chi va avvisato e quando"
+quando = ["titolare"]
 
 [scenari.UA-10]
 copertura = "completa"
@@ -1697,14 +1719,16 @@ prove = [
   "frontend/test/unit/gestione.test.tsx::deleghe: concessione di configurazione sulla sede A con conferma e If-Match, poi revoca",
 ]
 manca = "Manca il percorso intero nel browser contro il server vero"
-quando = "M11 ondata 7"
+quando = ["M11 ondata 7"]
 
 [scenari.UA-12]
-copertura = "completa"
+copertura = "parziale"
 prove = [
   "frontend/test/reale/hub.spec.ts::UA-12: il gestore attiva un'azienda, la sua Direzione entra e non vede i dati delle altre",
   "backend/tests/test_onboarding_api.py::test_tv_cfg_010_interrompere_riprendere_avvio_impedito_completare",
 ]
+manca = "Nel browser si crea l\\'azienda e si entra; la configurazione guidata fino in fondo è provata solo sulle API"
+quando = ["M11 ondata 7"]
 
 [scenari.SY-01]
 copertura = "completa"
@@ -1712,6 +1736,8 @@ prove = [
   "mobile/test/coda.test.ts::i pendenti sopravvivono al riavvio dell'app (stesso archivio, nuova coda)",
   "mobile/test/lavoro.test.ts::una conferma resta nota anche se l'app si chiude prima della rilettura e la rete sparisce",
   "mobile/test/coda.test.ts::se il telefono non riesce ad annotare la conferma la voce resta, e il reinvio è un duplicato",
+  "mobile/test/lavoro.test.ts::se il telefono non riesce a salvare, la registrazione non c'è e non si vede come fatta; poi si riprova",
+  "mobile/test/file.test.ts::se il telefono non salva un file non resta niente a metà; urgente senza testo non si salva",
 ]
 
 [scenari.SY-02]
@@ -1761,7 +1787,7 @@ prove = [
 [scenari.SY-08]
 copertura = "assente"
 manca = "L'aggiornamento obbligatorio dell'app è l'attività W-ARC-015 di M12"
-quando = "M12"
+quando = ["M12"]
 
 [scenari.SY-09]
 copertura = "completa"
@@ -1773,7 +1799,7 @@ prove = [
 [scenari.SY-10]
 copertura = "assente"
 manca = "Ripristino del database mentre un telefono è ancora senza rete: mai provato"
-quando = "M11 ondata 4"
+quando = ["M11 ondata 4"]
 
 [scenari.FT-01]
 copertura = "completa"
@@ -1788,6 +1814,8 @@ copertura = "completa"
 prove = [
   "backend/tests/test_isolamento_cross_tenant.py::test_relay_con_broker_irraggiungibile_non_segna_nulla_e_non_ferma_gli_altri",
   "backend/tests/test_riesame_api.py::test_broker_irraggiungibile_il_job_resta_salvato",
+  "backend/tests/test_isolamento_cross_tenant.py::test_relay_tutti_pubblica_ogni_evento_col_proprio_tenant",
+  "backend/tests/test_isolamento_cross_tenant.py::test_riconcilia_rispetta_il_tenant_e_la_manutenzione_li_itera",
 ]
 
 [scenari.FT-03]
@@ -1798,12 +1826,16 @@ prove = [
 ]
 
 [scenari.FT-04]
-copertura = "completa"
+copertura = "parziale"
 prove = [
   "backend/tests/test_stime_api.py::test_opt_016_int_13_servizio_fermo_senza_stime_valide",
   "backend/tests/test_stime_api.py::test_una_risposta_senza_durata_non_diventa_zero",
   "backend/tests/test_stime_api.py::test_opt_016_dopo_troppi_errori_non_si_insiste",
+  "backend/tests/test_integrazioni.py::test_timeout_is_transient_and_bounded",
+  "scripts/ci/compose_smoke.sh::promtool prometheus test rules",
 ]
+manca = "Provati il silenzio e la risposta senza durata; il rifiuto per troppe richieste (429) e le risposte malformate del fornitore vero si provano quando è scelto (TBD-25)"
+quando = ["titolare"]
 
 [scenari.FT-05]
 copertura = "completa"
@@ -1819,7 +1851,7 @@ prove = [
   "backend/tests/test_posta.py::test_timeout_e_circuito_aperto",
 ]
 manca = "Le notifiche ad app chiusa non ci sono (TBD-23) e l'email è finta: con i fornitori veri si prova allora"
-quando = "titolare"
+quando = ["titolare"]
 
 [scenari.FT-07]
 copertura = "completa"
@@ -1835,7 +1867,7 @@ prove = [
   "frontend/test/unit/pianificazione.test.tsx::rete: il retry riusa la stessa Idempotency-Key e non dichiara nulla; con un corpo diverso la chiave cambia",
 ]
 manca = "Errori simulati: manca il database fermato davvero durante una conferma"
-quando = "M11 ondata 3"
+quando = ["M11 ondata 3"]
 
 [scenari.FT-09]
 copertura = "parziale"
@@ -1844,7 +1876,7 @@ prove = [
   "tests/harness/test_cancelli_ci.py::test_la_release_passa_da_tutta_la_ci_e_non_pubblica_nulla",
 ]
 manca = "Manca la prova di una versione sbagliata e del ritorno alla precedente"
-quando = "M11 ondata 4"
+quando = ["M11 ondata 4"]
 
 [scenari.FT-10]
 copertura = "parziale"
@@ -1853,17 +1885,17 @@ prove = [
   "scripts/ci/compose_smoke.sh::coda bloccata e backup fallito arrivano",
 ]
 manca = "Manca l'allarme quando l'archivio dei registri resta indietro, cioè il rischio di perdere più di 5 minuti"
-quando = "M11 ondata 4"
+quando = ["M11 ondata 4"]
 
 [scenari.FT-11]
 copertura = "parziale"
 prove = [
   "backend/tests/test_backup_oggetti.py::test_copy_and_restore_after_loss",
   "backend/tests/test_backup_oggetti.py::test_consistency_flags_missing_orphan_and_altered",
-  "scripts/ci/compose_smoke.sh::ripristino al punto scelto",
+  "scripts/ci/compose_smoke.sh::PASS: database ripristinato al punto scelto",
 ]
 manca = "Manca il ripristino con le chiavi di cifratura e le ricevute dei telefoni"
-quando = "M11 ondata 4"
+quando = ["M11 ondata 4"]
 
 [scenari.FT-12]
 copertura = "parziale"
@@ -1872,7 +1904,7 @@ prove = [
   "mobile/test/coda.test.ts::conserva le operazioni offline e le invia in ordine quando torna la rete",
 ]
 manca = "Manca un guasto lungo con più telefoni che tornano insieme"
-quando = "M11 ondata 4"
+quando = ["M11 ondata 4"]
 
 [scenari.ST-01]
 copertura = "completa"
@@ -1880,6 +1912,7 @@ prove = [
   "backend/tests/test_isolamento_cross_tenant.py::test_db_ogni_azienda_vede_solo_le_proprie_righe",
   "backend/tests/test_tenant_percorso.py::test_dinamico_ogni_rotta_con_il_tenant_di_un_altro_e_404_uniforme_senza_effetti",
   "tests/rls/test_rls_isolation.py::test_tenant_cannot_read_other_tenant",
+  "backend/tests/test_isolamento_cross_tenant.py::test_db_scrittura_cross_tenant_negata",
 ]
 
 [scenari.ST-02]
@@ -1953,6 +1986,8 @@ prove = [
   "backend/tests/test_statistiche_report_api.py::test_st_t29_sede_o_ruolo_tolti_prima_e_dopo_il_calcolo",
   "backend/tests/test_allegati.py::test_signed_links_expire_and_are_bound_to_tenant",
   "backend/tests/test_realtime.py::test_scope_revocation_stops_events_and_session_revocation_closes",
+  "backend/tests/test_permessi_api.py::test_revoca_della_sede_chiude_il_websocket_e_il_recupero_e_i_vecchi_ticket",
+  "backend/tests/test_allegati_messaggi_api.py::test_ca_cht_003_individuale_e_cambio_di_sede",
 ]
 
 [scenari.ST-11]
@@ -1969,8 +2004,8 @@ prove = [
   "backend/tests/test_privacy_delegata.py::test_blocco_legale_anteprima_e_conferma",
   "backend/tests/test_cancellazione_account.py::test_con_un_blocco_legale_attivo_l_anonimizzazione_e_negata_poi_si_puo",
 ]
-manca = "Provato sugli account; l'esportazione dei dati di un account non elenca bozze e viste, e per i pazienti mancano le durate"
-quando = "M11 ondata 5"
+manca = "Provato sugli account; l'esportazione dei dati di un account non elenca bozze e viste (ondata 5); per i pazienti mancano le durate, che decide il titolare"
+quando = ["M11 ondata 5", "titolare"]
 
 [scenari.ST-13]
 copertura = "parziale"
@@ -1978,7 +2013,7 @@ prove = [
   "backend/tests/test_riconciliazione_cancellazioni.py::test_dopo_il_ripristino_il_dato_ricompare_e_la_riconciliazione_lo_anonimizza_di_nuovo",
 ]
 manca = "Provate le cancellazioni; le revoche successive al punto di ripristino no"
-quando = "M11 ondata 4"
+quando = ["M11 ondata 4"]
 
 [scenari.ST-14]
 copertura = "completa"
@@ -1995,15 +2030,18 @@ prove = [
   "backend/tests/test_cruscotto_api.py::test_ricerca_limiti_e_caratteri_speciali",
 ]
 manca = "Manca un giro automatico di dati ostili su tutte le rotte"
-quando = "M11 ondata 5"
+quando = ["M11 ondata 5"]
 
 [scenari.ST-16]
-copertura = "completa"
+copertura = "parziale"
 prove = [
   ".github/workflows/ci.yml::Scansione segreti su tutta la storia",
   "scripts/ci/compose_smoke.sh::nessuna password nei log",
   "backend/tests/test_ticket.py::test_ambiente_protetto_senza_chiavi_di_accesso_non_parte",
+  "scripts/ci/compose_smoke.sh::password di hcm_app ruotata",
 ]
+manca = "Nessuno cerca segreti dentro le immagini, nei file dell'hub e nell'APK già costruiti"
+quando = ["M11 ondata 5"]
 
 [scenari.ST-17]
 copertura = "completa"
@@ -2026,27 +2064,27 @@ prove = [
   "backend/tests/benchmark_api.py::def test_tempi_attraverso_l_api",
 ]
 manca = "Misure a mano di M07, su 40 visite e una richiesta per volta"
-quando = "M11 ondata 2"
+quando = ["M11 ondata 2"]
 
 [scenari.LD-02]
 copertura = "assente"
 manca = "Carico crescente con più persone insieme: mai misurato"
-quando = "M11 ondata 2"
+quando = ["M11 ondata 2"]
 
 [scenari.LD-03]
 copertura = "assente"
 manca = "Oltre il limite: dove si ferma e come si riprende"
-quando = "M11 ondata 3"
+quando = ["M11 ondata 3"]
 
 [scenari.LD-04]
 copertura = "assente"
 manca = "Picco improvviso di urgenze, accessi e rientri in rete"
-quando = "M11 ondata 3"
+quando = ["M11 ondata 3"]
 
 [scenari.LD-05]
 copertura = "assente"
 manca = "Ore di lavoro continuo: memoria, code, connessioni"
-quando = "M11 ondata 3"
+quando = ["M11 ondata 3"]
 
 [scenari.LD-06]
 copertura = "parziale"
@@ -2055,17 +2093,17 @@ prove = [
   "backend/tests/test_statistiche_api.py::test_ca_rep_009_mentre_si_calcola_le_urgenze_passano_e_la_coda_ha_un_limite",
 ]
 manca = "La precedenza è provata; mancano le misure con report, file e import insieme"
-quando = "M11 ondata 3"
+quando = ["M11 ondata 3"]
 
 [scenari.LD-07]
 copertura = "assente"
 manca = "Molti telefoni che tornano in rete insieme"
-quando = "M11 ondata 3"
+quando = ["M11 ondata 3"]
 
 [scenari.LD-08]
 copertura = "assente"
 manca = "Confronto fra tutto insieme e lavori separati: su una macchina sola, lo staging non c'è"
-quando = "M11 ondata 3"
+quando = ["M11 ondata 3"]
 
 [scenari.LD-09]
 copertura = "parziale"
@@ -2074,7 +2112,7 @@ prove = [
   "backend/tests/test_stime_api.py::test_opt_016_dopo_troppi_errori_non_si_insiste",
 ]
 manca = "Guasti provati uno alla volta, mai sotto carico"
-quando = "M11 ondata 3"
+quando = ["M11 ondata 3"]
 
 [scenari.MT-01]
 copertura = "completa"
@@ -2230,7 +2268,7 @@ prove = [
   "backend/tests/test_parametri_definizioni.py::test_valori_non_validi_hanno_un_codice_fisso_senza_il_valore",
 ]
 manca = "Manca una prova con costi e durate ai limiti ammessi dentro il motore"
-quando = "M11 ondata 2"
+quando = ["M11 ondata 2"]
 
 [scenari.MT-23]
 copertura = "completa"
@@ -2251,9 +2289,10 @@ copertura = "parziale"
 prove = [
   "backend/tests/test_jobs.py::test_p1_served_while_p4_saturated_and_p4_not_starved",
   "backend/tests/test_statistiche_api.py::test_ca_rep_009_mentre_si_calcola_le_urgenze_passano_e_la_coda_ha_un_limite",
+  "backend/tests/test_architettura.py::test_heavy_work_in_workers_does_not_block_api",
 ]
-manca = "La separazione c'è; i tempi dell'API con molte persone insieme non sono misurati"
-quando = "M11 ondata 2"
+manca = "Misurata con una richiesta per volta: i tempi dell'API con molte persone insieme no"
+quando = ["M11 ondata 2"]
 
 [scenari.ARCH-VAL-002]
 copertura = "parziale"
@@ -2261,8 +2300,8 @@ prove = [
   "backend/tests/test_jobs.py::test_p1_served_while_p4_saturated_and_p4_not_starved",
   "scripts/ci/compose_smoke.sh::worker scalato senza riavviare",
 ]
-manca = "Provata la precedenza delle urgenze; il lavoro ordinario che non resta fermo per sempre sotto carico no"
-quando = "M11 ondata 3"
+manca = "Il lavoro ordinario finisce anche con la coda piena; manca un flusso continuo di urgenze, misurato sotto carico"
+quando = ["M11 ondata 3"]
 
 [scenari.ARCH-VAL-003]
 copertura = "completa"
@@ -2285,6 +2324,7 @@ prove = [
   "backend/tests/test_isolamento_cross_tenant.py::test_db_ogni_azienda_vede_solo_le_proprie_righe",
   "backend/tests/test_tenant_percorso.py::test_dinamico_ogni_rotta_con_il_tenant_di_un_altro_e_404_uniforme_senza_effetti",
   "backend/tests/test_allegati.py::test_signed_links_expire_and_are_bound_to_tenant",
+  "backend/tests/test_isolamento_cross_tenant.py::test_db_scrittura_cross_tenant_negata",
 ]
 
 [scenari.ARCH-VAL-006]
@@ -2300,6 +2340,8 @@ prove = [
   "backend/tests/test_realtime.py::test_scope_revocation_stops_events_and_session_revocation_closes",
   "backend/tests/test_statistiche_report_api.py::test_st_t29_sede_o_ruolo_tolti_prima_e_dopo_il_calcolo",
   "backend/tests/test_allegati.py::test_signed_links_expire_and_are_bound_to_tenant",
+  "backend/tests/test_permessi_api.py::test_revoca_della_sede_chiude_il_websocket_e_il_recupero_e_i_vecchi_ticket",
+  "backend/tests/test_allegati_messaggi_api.py::test_ca_cht_003_individuale_e_cambio_di_sede",
 ]
 
 [scenari.ARCH-VAL-008]
@@ -2308,6 +2350,7 @@ prove = [
   "backend/tests/test_jobs.py::test_crashed_worker_job_recovered_once",
   "backend/tests/test_jobs.py::test_dedup_and_duplicate_delivery_execute_once",
   "backend/tests/test_isolamento_cross_tenant.py::test_relay_con_broker_irraggiungibile_non_segna_nulla_e_non_ferma_gli_altri",
+  "backend/tests/test_realtime.py::test_interrupted_websocket_recovers_missed_events_without_duplicates",
 ]
 
 [scenari.ARCH-VAL-009]
@@ -2323,6 +2366,7 @@ copertura = "completa"
 prove = [
   "backend/tests/test_realtime.py::test_rest_catch_up_matches_websocket_cursor",
   "backend/tests/test_realtime.py::test_interrupted_websocket_recovers_missed_events_without_duplicates",
+  "backend/tests/test_realtime.py::test_fanout_reaches_every_api_replica",
 ]
 
 [scenari.ARCH-VAL-011]
@@ -2346,6 +2390,8 @@ prove = [
   "backend/tests/test_revoca_riconnessione.py::test_sessione_revocata_dall_amministratore_alla_riconnessione",
   "backend/tests/test_titolo_offline.py::test_titolo_scaduto_non_e_riattivato_dal_reconnect",
   "mobile/test/porta-offline.test.ts::nega il nuovo con titolo scaduto, revocato, assente, non disponibile",
+  "backend/tests/test_revoca_riconnessione.py::test_azienda_disattivata_alla_riconnessione",
+  "backend/tests/test_sincronizzazione_api.py::test_dopo_la_chiusura_dell_accesso_decide_l_ufficio",
 ]
 
 [scenari.ARCH-VAL-014]
@@ -2355,7 +2401,7 @@ prove = [
   "backend/tests/test_avvisi_in_turno_api.py::test_sc_03_20_urgente_nell_intervallo_si_conserva_e_si_riepiloga",
 ]
 manca = "La regola è provata; la notifica ad app chiusa non c'è (TBD-23)"
-quando = "titolare"
+quando = ["titolare"]
 
 [scenari.ARCH-VAL-015]
 copertura = "completa"
@@ -2370,6 +2416,7 @@ copertura = "completa"
 prove = [
   "backend/tests/test_pianificazione_api.py::test_hub_006_risorsa_occupata_dopo_la_ricerca_rifiuta_tutto_senza_scritture",
   "backend/tests/test_modifiche_api.py::test_hub_003_mezzo_occupato_dopo_l_anteprima_rifiuta_senza_scritture",
+  "backend/tests/test_cache.py::test_stale_cache_does_not_allow_conflicting_confirmation",
 ]
 
 [scenari.ARCH-VAL-017]
@@ -2378,6 +2425,8 @@ prove = [
   "backend/tests/test_stime_api.py::test_opt_016_int_13_servizio_fermo_senza_stime_valide",
   "backend/tests/test_stime_api.py::test_una_risposta_senza_durata_non_diventa_zero",
   "backend/tests/test_stime_api.py::test_opt_016_servizio_fermo_con_stime_ancora_valide",
+  "backend/tests/test_integrazioni.py::test_cost_increase_is_measured_but_never_cuts_calls",
+  "scripts/ci/compose_smoke.sh::promtool prometheus test rules",
 ]
 
 [scenari.ARCH-VAL-018]
@@ -2401,19 +2450,21 @@ copertura = "parziale"
 prove = [
   "backend/tests/test_osservabilita.py::test_forbidden_keys_removed_and_url_credentials_masked",
   "scripts/ci/compose_smoke.sh::nessuna password nei log",
+  "backend/tests/test_metriche.py::test_api_metric_labels_are_low_cardinality",
 ]
 manca = "Quanto pesano registri e misure sotto carico non è misurato"
-quando = "M11 ondata 3"
+quando = ["M11 ondata 3"]
 
 [scenari.ARCH-VAL-021]
 copertura = "parziale"
 prove = [
-  "scripts/ci/compose_smoke.sh::ripristino al punto scelto",
+  "scripts/ci/compose_smoke.sh::PASS: database ripristinato al punto scelto",
   "backend/tests/test_backup_oggetti.py::test_consistency_flags_missing_orphan_and_altered",
   "backend/tests/test_riconciliazione_cancellazioni.py::test_dopo_il_ripristino_il_dato_ricompare_e_la_riconciliazione_lo_anonimizza_di_nuovo",
+  "scripts/ci/compose_smoke.sh::MISURA: RPO",
 ]
-manca = "Mancano le revoche successive al punto di ripristino e la misura di RPO e RTO"
-quando = "M11 ondata 4"
+manca = "Mancano le revoche successive al punto di ripristino e la misura di RPO e RTO con molti dati"
+quando = ["M11 ondata 4"]
 
 [scenari.ARCH-VAL-022]
 copertura = "parziale"
@@ -2423,7 +2474,7 @@ prove = [
   "scripts/ci/compose_smoke.sh::ha un volume proprio",
 ]
 manca = "Manca lo staging (DEC-17): provato con i container in CI"
-quando = "M12"
+quando = ["M12"]
 
 [scenari.ARCH-VAL-023]
 copertura = "parziale"
@@ -2433,20 +2484,22 @@ prove = [
   "backend/tests/test_integrity.py::test_migrations_upgrade_downgrade_upgrade",
 ]
 manca = "Manca la prova di una versione nuova annullata"
-quando = "M11 ondata 4"
+quando = ["M11 ondata 4"]
 
 [scenari.ARCH-VAL-024]
 copertura = "parziale"
 prove = [
   "mobile/test/coda.test.ts::i pendenti sopravvivono al riavvio dell'app (stesso archivio, nuova coda)",
-  "scripts/ci/android_emulatore.sh::restano sessione",
+  "scripts/ci/android_emulatore.sh::ui attendi \"5 registrazioni in attesa di invio\"",
 ]
 manca = "L'app si installa da sola e conserva i dati dopo un riavvio; l'aggiornamento con dati in attesa è di W-ARC-015"
-quando = "M12"
+quando = ["M12"]
 
 [scenari.ARCH-VAL-025]
 copertura = "completa"
 prove = [
   "backend/tests/test_openapi.py::test_registered_contract_matches_code",
   "scripts/ci/compose_smoke.sh::client generato dal contratto",
+  "backend/tests/test_openapi.py::test_contract_drift_is_detected",
+  "backend/tests/test_dati_sintetici.py::test_stesso_seme_stessi_byte",
 ]

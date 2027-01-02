@@ -18,7 +18,7 @@ RELEASE = (FLUSSI / "release.yml").read_text(encoding="utf-8")
 
 def job(testo: str) -> dict[str, str]:
     """Nome e testo di ogni job (due spazi di rientro sotto `jobs:`)."""
-    pezzi = re.split(r"^  ([a-z_-]+):\n", testo.split("\njobs:\n", 1)[1], flags=re.M)
+    pezzi = re.split(r"^  ([A-Za-z_][\w-]*):[ \t]*(?:#.*)?\n", testo.split("\njobs:\n", 1)[1], flags=re.M)
     return dict(zip(pezzi[1::2], pezzi[2::2], strict=True))
 
 
@@ -36,6 +36,7 @@ def esegui(corpo: str, **ambiente: str) -> int:
 def test_ogni_job_decide_l_unione_e_nessuno_fallisce_in_silenzio():
     tutti = job(CI)
     assert len(tutti) > 5
+    assert set(job("\njobs:\n  a:\n    x: 1\n  E2e_2: # nota\n    x: 1\n")) == {"a", "E2e_2"}  # nessun nome sfugge
     assert serve(tutti["ci-ok"]) == set(tutti) - {"ci-ok"}
     assert "if: always()" in tutti["ci-ok"]
     assert "continue-on-error" not in CI + RELEASE

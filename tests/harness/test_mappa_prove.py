@@ -35,7 +35,7 @@ def radice(tmp_path):
 def mappa(**requisito):
     return {
         "requisiti": {"REQ-XXX-001": requisito},
-        "scenari": {"UA-01": {"copertura": "assente", "manca": "tutto", "quando": "M12"}},
+        "scenari": {"UA-01": {"copertura": "assente", "manca": "tutto", "quando": ["M12"]}},
     }
 
 
@@ -49,7 +49,7 @@ def test_la_mappa_vera_torna_e_la_tabella_e_aggiornata(capsys):
 
 def test_le_lacune_di_m11_impediscono_la_chiusura(capsys):
     vera = tomllib.loads(mp.MAPPA.read_text(encoding="utf-8"))
-    aperte = [k for s in vera.values() for k, v in s.items() if v.get("quando", "").startswith("M11")]
+    aperte = [k for s in vera.values() for k, v in s.items() if any(q.startswith("M11") for q in v.get("quando", []))]
     assert mp.main(["--chiusura"]) == (1 if aperte else 0)
     capsys.readouterr()
 
@@ -76,15 +76,45 @@ def test_una_prova_inesistente_o_spenta_non_vale(radice, prova):
         {"copertura": "completa"},
         {"copertura": "ottima", "prove": [PROVA]},
         {"copertura": "parziale", "prove": [PROVA]},
-        {"copertura": "parziale", "prove": [PROVA], "manca": "qualcosa", "quando": "prima o poi"},
-        {"copertura": "completa", "prove": [PROVA], "manca": "qualcosa", "quando": "M12"},
-        {"copertura": "assente", "prove": [PROVA], "manca": "qualcosa", "quando": "M12"},
+        {"copertura": "parziale", "prove": [PROVA], "manca": "qualcosa", "quando": ["M12", "prima o poi"]},
+        {"copertura": "completa", "prove": [PROVA], "manca": "qualcosa", "quando": ["M12"]},
+        {"copertura": "assente", "prove": [PROVA], "manca": "qualcosa", "quando": ["M12"]},
+        {"copertura": "parziale", "prove": [PROVA], "manca": "qualcosa", "quando": []},
         {"copertura": "completa", "prove": [PROVA, PROVA]},
         {"copertura": "completa", "prove": [PROVA], "esito": "PASS"},
     ],
 )
 def test_una_voce_scritta_male_si_vede(radice, requisito):
     assert mp.errori(mappa(**requisito), VOCI, radice)
+
+
+SPENTE = {
+    "test_a.py": [
+        "pytestmark = [\n    pytest.mark.db,\n    pytest.mark.skip,\n]\ndef test_x():\n    pass\n",
+        "@pytest.mark.skip(reason='x')\n# spenta per ora\n\ndef test_x():\n    pass\n",
+        "def test_x():\n    pytest.skip('dopo')\n",
+    ],
+    "a.spec.ts": [
+        "test.describe.fixme('g', () => {\n  test('test_x', () => {});\n});\n",
+        "describe.skipIf(true)('g', () => {\n  it('test_x', () => {});\n});\n",
+        "/*\ntest('test_x', () => {});\n*/\n",
+        "test('test_x', () => {\n  test.skip(true, 'dopo');\n});\n",
+        "// test('test_x', () => {});\n",
+    ],
+    "a.sh": ["# test_x\n"],
+}
+
+
+@pytest.mark.parametrize(("file", "testo"), [(f, t) for f, testi in SPENTE.items() for t in testi])
+def test_ogni_modo_di_spegnere_una_prova_si_vede(tmp_path, file, testo):
+    (tmp_path / file).write_text(testo)
+    assert not mp.prova_esiste(f"{file}::test_x", tmp_path)
+
+
+def test_una_prova_saltata_solo_a_certe_condizioni_vale(tmp_path):
+    (tmp_path / "test_a.py").write_text("@pytest.mark.skipif(SENZA_DB, reason='x')\ndef test_x():\n    if A:\n        pytest.skip('b')\n")
+    (tmp_path / "a.spec.ts").write_text("test('test_x', () => {\n  test.skip(ora > 22, 'notte');\n});\n")
+    assert mp.prova_esiste("test_a.py::test_x", tmp_path) and mp.prova_esiste("a.spec.ts::test_x", tmp_path)
 
 
 def test_voci_mancanti_o_in_piu(radice):

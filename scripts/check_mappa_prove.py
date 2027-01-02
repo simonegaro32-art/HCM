@@ -11,6 +11,7 @@ non sia disattivata, e che ogni lacuna abbia un motivo e chi la chiude. Non dice
 """
 from __future__ import annotations
 
+import ast
 import re
 import sys
 import tomllib
@@ -26,10 +27,13 @@ MAPPA = ROOT / "docs" / "m11" / "mappa_prove.toml"
 TABELLA = ROOT / "docs" / "m11" / "Mappa_prove.md"
 REQUISITO = re.compile(r"^### (REQ-[A-Z]+-\d+) — (.+)$", re.M)
 SCENARIO = re.compile(r"^\| ((?:UA|SY|FT|ST|LD|MT)-\d+)(?: [^|]*)? \| ([^|]+) \|", re.M)
-PROVA_PY = re.compile(r"((?:^@[^\n]*\n(?:[ )\]][^\n]*\n)*)*)^(?:async )?def (test_\w+)\(", re.M)
 PROVA_TS = re.compile(r"""^\s*(?:it|test)\(\s*(["'`])((?:\\.|(?!\1).)*)\1""", re.M)
-SPENTA = re.compile(r"mark\.(?:skip|xfail)\b")
-FILE_SPENTO = re.compile(r"^pytestmark\b.*mark\.(?:skip|xfail)\b|^\s*(?:describe|it|test|test\.describe)\.(?:skip|only)\(\s*[\"'`]", re.M)
+# in TypeScript un gruppo spento o isolato non dice quali prove restano: nel dubbio non vale nessuna prova del file
+SPENTE_TS = re.compile(
+    r"^\s*(?:describe|it|test|test\.describe)\.(?:skip|only|todo|fixme|skipIf|runIf)\b(?:\.\w+)*\(\s*(?:[\"'`]|true|\)|!?\w+\)\()", re.M
+)
+COMMENTI_TS = re.compile(r"/\*.*?\*/|^\s*//[^\n]*", re.S | re.M)
+COMMENTI_SCRIPT = re.compile(r"^\s*#.*$", re.M)
 QUANDO = re.compile(r"M11 ondata [2-9]|M12|titolare")
 ARCHITETTURA = re.compile(r"^\| (ARCH-VAL-\d+) \| ([^|]+) \|", re.M)
 
@@ -43,14 +47,34 @@ def attesi() -> dict[str, dict[str, str]]:
     return {"requisiti": _unico("HCM-02", REQUISITO), "scenari": _unico("HCM-14", SCENARIO) | _unico("HCM-05", ARCHITETTURA)}
 
 
+def _spenta(nodo: ast.AST) -> bool:
+    return any(isinstance(n, ast.Attribute) and n.attr in ("skip", "xfail") for n in ast.walk(nodo))
+
+
+def _nomi_py(testo: str) -> frozenset[str]:
+    corpo = ast.parse(testo).body
+    for n in corpo:
+        if isinstance(n, ast.Assign | ast.AnnAssign) and "pytestmark" in ast.unparse(n).split("=")[0] and n.value and _spenta(n.value):
+            return frozenset()
+    return frozenset(
+        f.name
+        for f in corpo
+        if isinstance(f, ast.FunctionDef | ast.AsyncFunctionDef)
+        and f.name.startswith("test_")
+        and not any(_spenta(d) for d in f.decorator_list)
+        and not any(isinstance(r, ast.Expr) and isinstance(r.value, ast.Call) and _spenta(r.value.func) for r in f.body)
+    )
+
+
 @cache
 def nomi(file: Path) -> frozenset[str]:
     """I nomi delle prove attive di un file di test."""
     testo = file.read_text(encoding="utf-8")
-    if FILE_SPENTO.search(testo):  # un gruppo spento o isolato: nel dubbio non vale nessuna prova del file
-        return frozenset()
     if file.suffix == ".py":
-        return frozenset(n for prima, n in PROVA_PY.findall(testo) if not SPENTA.search(prima))
+        return _nomi_py(testo)
+    testo = COMMENTI_TS.sub("", testo)
+    if SPENTE_TS.search(testo):
+        return frozenset()
     return frozenset(re.sub(r"\\(.)", r"\1", n) for _, n in PROVA_TS.findall(testo))
 
 
@@ -59,12 +83,12 @@ def _di_test(percorso: str) -> bool:
 
 
 def prova_esiste(prova: str, radice: Path = ROOT) -> bool:
-    """`file::nome della prova`; per gli script della CI `file::testo che vi compare`."""
+    """`file::nome della prova`; per gli script della CI `file::testo` di una riga che si esegue."""
     percorso, _, nome = prova.partition("::")
     file = radice / percorso
     if not nome or not file.is_file():
         return False
-    return nome in (nomi(file) if _di_test(percorso) else file.read_text(encoding="utf-8"))
+    return nome in (nomi(file) if _di_test(percorso) else COMMENTI_SCRIPT.sub("", file.read_text(encoding="utf-8")))
 
 
 def errori(mappa: Mapping[str, Any], voci: Mapping[str, Mapping[str, str]], radice: Path = ROOT) -> list[str]:
@@ -85,7 +109,7 @@ def errori(mappa: Mapping[str, Any], voci: Mapping[str, Mapping[str, str]], radi
                 trovati.append(f"{k}: una prova è ripetuta")
             if copertura == "completa" and ("manca" in v or "quando" in v):
                 trovati.append(f"{k}: è completa ma dice che manca qualcosa")
-            if copertura != "completa" and not (v.get("manca") and QUANDO.fullmatch(v.get("quando", ""))):
+            if copertura != "completa" and not (v.get("manca") and v.get("quando") and all(map(QUANDO.fullmatch, v["quando"]))):
                 trovati.append(f"{k}: una lacuna vuole «manca» e «quando»")
             trovati += [f"{k}: prova inesistente o disattivata: {p}" for p in prove if not prova_esiste(p, radice)]
     return trovati
@@ -111,9 +135,9 @@ def tabella(mappa: Mapping[str, Any], voci: Mapping[str, Mapping[str, str]]) -> 
         righe.append(f"| {sezione.capitalize()} | {n['completa']} | {n['parziale']} | {n['assente']} | {n.total()} |")
     righe += ["", "## Che cosa manca", "", "| Voce | Copertura | Che cosa manca | Chi la chiude |", "|---|---|---|---|"]
     righe += [
-        f"| {k} {voci[s][k]} | {v['copertura']} | {v['manca']} | {v['quando']} |"
+        f"| {k} {voci[s][k]} | {v['copertura']} | {v['manca']} | {', '.join(v['quando'])} |"
         for s in voci
-        for k, v in sorted(mappa[s].items(), key=lambda x: x[1].get("quando", ""))
+        for k, v in sorted(mappa[s].items(), key=lambda x: x[1].get("quando", []))
         if v["copertura"] != "completa"
     ]
     for sezione, previste in voci.items():
@@ -137,7 +161,7 @@ def main(argv: list[str]) -> int:
         elif not TABELLA.is_file() or TABELLA.read_text(encoding="utf-8") != testo:
             trovati.append("Mappa_prove.md non è aggiornata: rifarla con --scrivi")
     if "--chiusura" in argv:
-        aperte = [k for s in voci for k, v in mappa.get(s, {}).items() if v.get("quando", "").startswith("M11")]
+        aperte = [k for s in voci for k, v in mappa.get(s, {}).items() if any(q.startswith("M11") for q in v.get("quando", []))]
         trovati += [f"{k}: lacuna di M11 ancora aperta" for k in aperte]
     print("\n".join(trovati) or f"Mappa delle prove OK: {sum(map(len, voci.values()))} voci")
     return 1 if trovati else 0
