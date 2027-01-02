@@ -117,7 +117,7 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
       if (n.tipo === "ok") { setDisposizione(n.dati); setDispongo(false); }
       setErrDisposizione(n.tipo === "ok" ? "Attenzione: avevi già cambiato disposizione o viste in un'altra finestra. Ora vedi quelle: rifai la modifica e salva di nuovo." : "Errore: disposizione e viste sono cambiate in un'altra finestra. Ricarica la pagina.");
     } else {
-      setErrDisposizione(r.tipo === "rete" ? TESTO_RETE("Il salvataggio") : r.problema.stato === 403 ? testoErroreStatistiche(r.problema) : "Errore: il salvataggio non è riuscito. Riprova tra poco.");
+      setErrDisposizione(r.tipo === "rete" ? TESTO_RETE("Il salvataggio") : r.problema.stato === 403 ? testoErroreStatistiche(r.problema) : r.problema.stato === 422 ? "Errore: la vista non è valida. Scrivi il nome con lettere e numeri normali, diverso da quello delle altre viste." : "Errore: il salvataggio non è riuscito. Riprova tra poco.");
     }
     setSalvo(false);
     return false;
@@ -148,6 +148,8 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
     setAvviso(manca ? VISTA_CAMBIATA : undefined);
   };
   const vecchia = risposta !== null && (!pronta || "errore" in pronta || JSON.stringify(pronta.domanda) !== JSON.stringify(risposta.domanda));
+  // elenco non caricato: il filtro della vista vale lo stesso, e si deve vedere e poter togliere
+  const nascosta = scelte.prestazione !== "" && !prestazioni.some((p) => p.id === scelte.prestazione);
   const indicatori = GRUPPI.flatMap((g) => registro.items.filter((d) => d.group === g.gruppo && d.comparable).map((d) => ({ valore: d.metric_key, testo: `${g.titolo}: ${d.label}` })));
   return (
     <section>
@@ -190,11 +192,11 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
           </div>
         )}
         <div className="filtri">
-          <Selezione id="stat-prestazione" etichetta="Prestazione" valore={scelte.prestazione} suCambio={(v) => metti({ prestazione: v })} vuota="Tutte" opzioni={prestazioni.map((p) => ({ valore: p.id, testo: p.name }))} />
+          <Selezione id="stat-prestazione" etichetta="Prestazione" valore={scelte.prestazione} suCambio={(v) => metti({ prestazione: v })} vuota="Tutte" opzioni={[...(nascosta ? [{ valore: scelte.prestazione, testo: "Quella della vista (nome non caricato)" }] : []), ...prestazioni.map((p) => ({ valore: p.id, testo: p.name }))]} />
           <Selezione id="stat-priorita" etichetta="Priorità" valore={scelte.priorita} suCambio={(v) => metti({ priorita: v })} vuota="Tutte" opzioni={PRIORITA} />
           <Selezione id="stat-tipo" etichetta="Tipo di richiesta" valore={scelte.tipo} suCambio={(v) => metti({ tipo: v })} vuota="Singole e ricorrenti" opzioni={TIPI} />
         </div>
-        {senzaPrestazioni && <Messaggio testo="Attenzione: l'elenco delle prestazioni non si è caricato, quindi non puoi filtrare per prestazione. Ricarica la pagina." />}
+        {senzaPrestazioni && <Messaggio testo="Attenzione: l'elenco delle prestazioni non si è caricato, quindi non puoi sceglierne una. Ricarica la pagina." />}
         {tutte.length > 1 && (
           <fieldset>
             <legend>Sedi</legend>

@@ -19,7 +19,7 @@ export default function Viste({ viste, scelta, salvo, suApri, suSalva, daSalvare
 
   async function salva() {
     if (modulo?.t !== "salva" || salvo) return;
-    const nome = modulo.nome.trim();
+    const nome = modulo.nome.replace(/\s+/g, " ").trim();
     if (!nome) return setErrore("Errore: scrivi un nome per la vista.");
     const stessa = viste.find((v) => uguale(v.label, nome));
     if (stessa && stessa !== aperta) return setErrore("Errore: hai già una vista con questo nome. Scegline un altro, oppure apri quella vista per cambiarla.");

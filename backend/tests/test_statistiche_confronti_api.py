@@ -95,6 +95,7 @@ def test_ogni_parte_e_uguale_alla_domanda_fatta_da_sola(amb: Amb, m: SimpleNames
             )  # fmt: skip
             assert p["results"] == confrontabili(da_sola), (confronto, p["period_start"])
             assert p["period_state"] == da_sola["period_state"]
+            assert p["missing_rates"] == da_sola["missing_rates"]
             assert (p["differences"] is None) == (confronto["kind"] != "periodo")
     assert valori(r["parts"][1])["VIS-03 count"] > 0, "la prova guarda davvero dei fatti"
 

@@ -10949,6 +10949,8 @@ export interface components {
         RepParte: {
             /** Differences */
             differences: components["schemas"]["RepDifferenza"][] | null;
+            /** Missing Rates */
+            missing_rates: components["schemas"]["RepTariffaMancante"][] | null;
             /**
              * Period End
              * Format: date

@@ -134,7 +134,7 @@ function PerQualifica({ righe, definizione }: { righe: Qualifica[]; definizione:
   );
 }
 
-function Mancanti({ costi, ricavi }: { costi: string; ricavi: string }) {
+export function Mancanti({ costi, ricavi }: { costi: string; ricavi: string }) {
   return (
     <>
       {costi && <Messaggio testo={`Attenzione: per completare i costi manca ${costi}. Inseriscilo da «Tariffe per costi e ricavi».`} />}

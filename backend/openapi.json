@@ -15408,6 +15408,20 @@
             ],
             "title": "Differences"
           },
+          "missing_rates": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RepTariffaMancante"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Rates"
+          },
           "period_end": {
             "format": "date",
             "title": "Period End",
@@ -15451,7 +15465,8 @@
           "period_state",
           "site",
           "results",
-          "differences"
+          "differences",
+          "missing_rates"
         ],
         "title": "RepParte",
         "type": "object"

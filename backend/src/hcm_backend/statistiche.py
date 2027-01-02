@@ -161,6 +161,7 @@ class RepParte(BaseModel):
     site: RepSede | None
     results: list[indicatori.RepMisura]
     differences: list[indicatori.RepDifferenza] | None
+    missing_rates: list[indicatori.RepTariffaMancante] | None
 
 
 class RepEsito(BaseModel):
@@ -536,7 +537,7 @@ class ServizioStatistiche:
                 questo = [m for m in tutto.misure if m.metric_key in confrontate]
                 diverse = indicatori.differenze(questo, p.misure, tutto.stato == p.stato == "concluso")
             lette.append(
-                RepParte(period_start=x, period_end=y, period_state=p.stato, site=sede, results=p.misure, differences=diverse)
+                RepParte(period_start=x, period_end=y, period_state=p.stato, site=sede, results=p.misure, differences=diverse, missing_rates=p.mancanti)
             )  # fmt: skip
         return RepEsito(
             period_start=da,

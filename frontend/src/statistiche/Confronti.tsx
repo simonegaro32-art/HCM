@@ -3,9 +3,9 @@
 // classifiche. Le sedi stanno in ordine di nome.
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { Messaggio, Selezione } from "../componenti/moduli";
-import { data, GRUPPI, mancaSempre, nomeRiga, piuGiorni, suCheCosa, testoDifferenza, valore, valoreAsse, type Definizione, type EsitoStatistiche, type Misura } from "./api";
+import { data, GRUPPI, mancaSempre, nomeRiga, piuGiorni, suCheCosa, testoDifferenza, testoMancanti, valore, valoreAsse, type Definizione, type EsitoStatistiche, type Misura } from "./api";
 import { Barre, Linea } from "./Grafici";
-import { FRASE_COSTI, FRASE_FILTRI, FRASE_MARGINI, righeDi, type Riga } from "./Risultato";
+import { FRASE_COSTI, FRASE_FILTRI, FRASE_MARGINI, Mancanti, righeDi, type Riga } from "./Risultato";
 import { quantiGiorni, type Pannello, type Passo } from "./scelte";
 
 type Parte = NonNullable<EsitoStatistiche["parts"]>[number];
@@ -47,6 +47,15 @@ function Gruppi({ esito, definizioni, pannelli, filtrato, colonne, celle }: Prop
   );
 }
 
+/** Le tariffe che mancano in tutto il confronto, una volta ciascuna: una può mancare solo nell'altro periodo. */
+function TariffeMancanti({ esito }: { esito: EsitoStatistiche }) {
+  const tutte = [esito.missing_rates, ...(esito.parts ?? []).map((x) => x.missing_rates)].flatMap((x) => x ?? []);
+  const una = [...new Map(tutte.map((t) => [`${t.kind} ${t.name}`, t])).values()];
+  if (una.length === 0) return null;
+  return <><Mancanti {...testoMancanti(una)} />{esito.parts?.some((x) => x.differences) && <p>Una tariffa serve per le date di tutti e due i periodi.</p>}</>;
+}
+const SENZA_ESITO = "Una visita senza un esito non è ancora contata fra quelle completate, interrotte o non eseguite: registrarlo più tardi cambia questi numeri.";
+
 export function DuePeriodi(p: Props) {
   const altro = p.esito.parts?.[0];
   const misure = useMemo(() => new Map(altro?.results.map((m) => [chiave(m), m])), [altro]);
@@ -58,6 +67,8 @@ export function DuePeriodi(p: Props) {
       <p>Confronto con il periodo {dalAl(altro)}. La differenza è questo periodo meno l'altro: non dice se è meglio o peggio.</p>
       {qui !== li && <p>I due periodi non durano uguale: {qui} {qui === 1 ? "giorno" : "giorni"} questo, {li} {li === 1 ? "giorno" : "giorni"} l'altro. I totali ne risentono.</p>}
       {altro.period_state !== "concluso" && <Messaggio testo="Attenzione: il periodo con cui confronti non è ancora finito. I suoi numeri cambieranno." />}
+      {[misure, new Map(p.esito.results.map((m) => [chiave(m), m]))].some((x) => (x.get("KPI-VIS-08 count")?.value ?? 0) > 0) && <p>{SENZA_ESITO}</p>}
+      <TariffeMancanti esito={p.esito} />
       <Gruppi {...p} colonne={["Questo periodo", "L'altro periodo", "Differenza"]} celle={({ m }) => {
         const d = diverse.get(chiave(m));
         return <><Cella m={m} /><Cella m={misure.get(chiave(m))} /><td className="numero">{d ? testoDifferenza(d, m) : "Non calcolabile"}</td></>;
@@ -82,6 +93,7 @@ export function FraSedi(p: Props) {
           <Barre titolo={`${nomeRiga(r.m, r.d)}, sede per sede`} righe={parti.map((x, i) => { const m = perSede[i]?.get(chiave(r.m)); return { nome: x.site?.name ?? "", valore: m?.value ?? null, testo: m ? valore(m) : "Non calcolabile", nota: m ? suCheCosa(m) : "" }; })} />
         </>
       )}
+      <TariffeMancanti esito={p.esito} />
       <Gruppi {...p} colonne={[...parti.map((x) => x.site?.name ?? ""), "Tutte insieme"]} celle={({ m }) => <>{perSede.map((x, i) => <Cella key={i} m={x.get(chiave(m))} />)}<Cella m={m} /></>} />
     </>
   );
@@ -108,6 +120,8 @@ export function Andamento({ esito, definizioni, passo }: { esito: EsitoStatistic
     <>
       <p>{d.label}. {d.definition}</p>
       {d.basis === "estimated" && <p>{FRASE_COSTI}</p>}
+      {d.group === "esiti" && <p>{SENZA_ESITO}</p>}
+      <TariffeMancanti esito={esito} />
       {righe.map((r) => (
         <Linea key={chiave(r.m)} titolo={nomeRiga(r.m, r.d)} scrivi={(v) => valoreAsse(v, r.m)} punti={pezzi.map(({ x, nomi, misure }) => {
           const m = misure.get(chiave(r.m));

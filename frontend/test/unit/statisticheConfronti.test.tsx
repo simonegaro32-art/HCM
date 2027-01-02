@@ -34,7 +34,7 @@ const righe = (name: string | RegExp) => within(screen.getByRole("table", { name
 
 const conta = (metric_key: string, value: number | null, sopra: Partial<S["RepMisura"]> = {}): S["RepMisura"] => ({ metric_key, measure: "count", unit: "visite", value, numerator: value, denominator: null, quality: { status: "complete" }, ...sopra });
 const quota = (numerator: number, denominator: number): S["RepMisura"] => ({ metric_key: "KPI-VIS-09", measure: "rate", unit: "percento", value: denominator ? (100 * numerator) / denominator : null, numerator: denominator ? numerator : null, denominator, quality: denominator ? { status: "complete" } : { status: "not_applicable", reason: "zero_denominator" } });
-const parte = (sopra: Partial<Parte>): Parte => ({ period_start: "2026-12-01", period_end: "2027-01-01", period_state: "concluso", site: null, results: [], differences: null, ...sopra });
+const parte = (sopra: Partial<Parte>): Parte => ({ period_start: "2026-12-01", period_end: "2027-01-01", period_state: "concluso", site: null, results: [], differences: null, missing_rates: null, ...sopra });
 
 test("l'altro periodo: mese intero prima, stessi giorni prima, anno prima, febbraio", () => {
   const p = (da: string, a: string, come: "precedente" | "anno_prima") => Object.values(altroPeriodo(da, a, come));
@@ -163,6 +163,34 @@ test("andamento: di un pezzo futuro si disegna solo la misura che è già previs
   clic("Calcola");
   await screen.findByRole("table", { name: "Andamento" });
   expect(screen.getAllByRole("figure").map((f) => f.querySelectorAll("circle").length)).toEqual([2, 1]);
+});
+
+test("confronto fra periodi: si dice la tariffa che manca solo nell'altro periodo, e che qualche visita non ha un esito", async () => {
+  const altro = parte({ results: [conta("KPI-VIS-08", 3)], differences: [{ metric_key: "KPI-VIS-08", measure: "count", absolute: -3, relative: -100, reason: null }], missing_rates: [{ kind: "chilometro", name: null }] });
+  monta({ calcolo: () => json(200, esitoStat({ results: [conta("KPI-VIS-08", 0)], missing_rates: [], parts: [altro] })) });
+  await apri();
+  campo("Che cosa vedere", "periodo");
+  clic("Calcola");
+  await screen.findByText(/per completare i costi manca .*chilometr/);
+  expect(screen.getByText(/per le date di tutti e due i periodi/)).toBeTruthy();
+  expect(screen.getByText(/^Una visita senza un esito/)).toBeTruthy();
+});
+
+test("prestazioni non caricate: il filtro della vista si vede e si può togliere; un nome rifiutato si dice", async () => {
+  const v = vistaDa({ ...PARTENZA, prestazione: "bbbbbbbb-0000-4000-8000-000000000009" }, "Mia", true);
+  const st = monta({ prestazioni: () => problema(500, "errore"), disposizione: () => json(200, disposizioneStat({ views: [v], version: 4 })), scriviDisposizione: () => problema(422, "non_valido") });
+  await apri();
+  const scelta = screen.getByLabelText("Prestazione") as HTMLSelectElement;
+  expect(scelta.selectedOptions[0]?.textContent).toMatch(/nome non caricato/);
+  campo("Prestazione", "");
+  clic("Calcola");
+  await screen.findByRole("heading", { name: /^Dal / });
+  expect(st.domande[0]?.filters?.service_id).toBeNull();
+  clic("Salva questa vista");
+  campo("Nome della vista", "Mia\u00a0  nuova ");
+  clic("Salva vista");
+  await screen.findByText(/la vista non è valida/);
+  expect(st.scritture[0]?.corpo.views[1]?.label).toBe("Mia nuova");
 });
 
 test("troppe parti: il messaggio dice che cosa cambiare", async () => {
