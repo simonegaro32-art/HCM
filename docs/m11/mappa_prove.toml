@@ -1,0 +1,2452 @@
+# Mappa fra requisiti, scenari e prove (M11, W-ARC-019). Si controlla con `python3 scripts/check_mappa_prove.py`.
+# `copertura`: completa, parziale, assente. Se non è completa, `manca` dice che cosa e `quando` dice chi la chiude:
+# un'ondata di M11, M12 o il titolare. Le prove citate passano solo se la CI è verde: qui non c'è nessun esito.
+
+[requisiti.REQ-REQ-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_pazienti_api.py::test_tv_req_001_creare_un_paziente_con_i_soli_dati_operativi",
+  "backend/tests/test_pazienti_api.py::test_gx_req_001_omonimi_in_due_aziende_solo_la_propria_e_visibile",
+  "frontend/test/unit/pazienti.test.tsx::creazione: solo i tre campi obbligatori, nessun campo clinico; errori sul campo senza chiamare il server",
+]
+
+[requisiti.REQ-REQ-002]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_richieste_api.py::test_tv_req_002_extra_della_singola_visita_catalogo_e_altre_richieste_invariati",
+  "backend/tests/test_richieste_api.py::test_dec_93_dotazione_di_catalogo_condivisa_dalla_visita",
+  "backend/tests/test_idoneita_conferma.py::test_ca_sta_011_sostituto_senza_qualifica_conferma_impedita_anche_manuale",
+]
+manca = "La qualifica e la dotazione in più si aggiungono alla richiesta; su una visita già confermata la dotazione non si aggiunge (residuo n.3 di G-M06)"
+quando = "M11 ondata 7"
+
+[requisiti.REQ-REQ-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_richieste_api.py::test_tv_req_003_singola_e_ricorrente_occorrenze_solo_dopo_il_passaggio_e_nessuna_confermata",
+  "backend/tests/test_pianificazione_api.py::test_lif_001_flusso_degli_stati_e_proposta_mai_trattata_come_conferma",
+]
+
+[requisiti.REQ-REQ-004]
+copertura = "completa"
+prove = [
+  "backend/tests/test_richieste_api.py::test_tv_gx_req_004_due_priorita_la_terza_e_rifiutata_anche_dal_database",
+  "backend/tests/test_richieste_api.py::test_gx_req_004_un_urgenza_non_tocca_le_occupazioni_confermate",
+  "backend/tests/test_urgenze_api.py::test_ca_urg_002_confermata_solo_con_la_verifica_di_ogni_visita_ritardata",
+]
+
+[requisiti.REQ-REQ-005]
+copertura = "completa"
+prove = [
+  "backend/tests/test_checklist_api.py::test_ca_req_005_sede_ed_extra_destinatari_spunta_in_app_e_mancanza_segnalata",
+  "frontend/test/unit/checklist.test.tsx::extra: si sceglie operatore e tipo, va al server col giorno; errore del server spiegato senza codici",
+  "mobile/test/checklist.test.ts::legge la checklist del giorno e rifiuta una risposta di forma inattesa",
+]
+
+[requisiti.REQ-REQ-006]
+copertura = "completa"
+prove = [
+  "backend/tests/test_richieste_api.py::test_tv_req_006_la_sede_e_solo_quella_del_percorso",
+  "backend/tests/test_occupazioni.py::test_operatore_fuori_dalla_sede_operativa",
+  "backend/tests/test_assegnazione_veicoli.py::test_ca_veicolo_di_altra_sede_mai_usato_automaticamente",
+]
+
+[requisiti.REQ-REQ-007]
+copertura = "completa"
+prove = [
+  "backend/tests/test_pazienti_api.py::test_tv_req_007_domicilio_con_coordinate_e_istruzioni_nuova_versione_senza_riscrivere",
+  "backend/tests/test_agenda_api.py::test_il_nome_del_paziente_segue_il_permesso_e_l_altra_azienda_non_vede_nulla",
+  "backend/tests/test_agenda_api.py::test_agenda_solo_le_proprie_nel_periodo_e_solo_per_un_operatore",
+]
+
+[requisiti.REQ-REQ-008]
+copertura = "completa"
+prove = [
+  "backend/tests/test_richieste_api.py::test_tv_gx_req_008_due_prestazioni_a_frequenza_diversa_in_una_sola_richiesta",
+  "backend/tests/test_pianificazione_api.py::test_lif_002_sc_03_08_conferma_parziale_della_serie",
+]
+
+[requisiti.REQ-REQ-009]
+copertura = "completa"
+prove = [
+  "backend/tests/test_modifiche_api.py::test_req_009_durata_piu_lunga_prima_gli_impatti_poi_la_conferma",
+  "backend/tests/test_annullamenti_api.py::test_ca_hub_008_annullata_risorse_libere_motivo_e_nessuna_proposta",
+]
+
+[requisiti.REQ-LIF-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_pianificazione_api.py::test_lif_001_flusso_degli_stati_e_proposta_mai_trattata_come_conferma",
+  "backend/tests/test_agenda_api.py::test_ca_app_002_arrivo_inizio_fine_con_i_tempi_veri",
+]
+
+[requisiti.REQ-LIF-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_pianificazione_api.py::test_lif_002_sc_03_08_conferma_parziale_della_serie",
+  "backend/tests/test_riesame_api.py::test_lif_004_pendente_non_pianificabile_poi_proposta_mai_visita",
+  "frontend/test/unit/pianificazione.test.tsx::conferma parziale: 2 su 3 spuntate, verifica per ciascuna, esito del server solo dopo la risposta",
+]
+
+[requisiti.REQ-LIF-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_riesame_api.py::test_lif_003_due_slot_possibili_esattamente_due_proposte_anche_con_finestra_stretta",
+  "backend/tests/test_conflitti_api.py::test_lif_003_due_alternative_fattibili_se_ne_mostrano_due",
+  "backend/tests/test_rimedi.py::test_senza_risorse_nessun_rimedio_e_resta_la_motivazione",
+]
+
+[requisiti.REQ-LIF-004]
+copertura = "completa"
+prove = [
+  "backend/tests/test_riesame_api.py::test_lif_004_evento_tick_e_rotta_concorrenti_un_solo_job",
+  "backend/tests/test_riesame_api.py::test_urgenti_prima_e_chi_resta_fuori_passa_davanti_al_ciclo_dopo",
+  "backend/tests/test_riesame_broker.py::test_riesame_eseguito_una_volta_dal_worker",
+]
+
+[requisiti.REQ-LIF-005]
+copertura = "completa"
+prove = [
+  "backend/tests/test_riesame_api.py::test_lif_005_scadenza_prima_al_confine_dopo_e_conferma",
+  "backend/tests/test_riesame_api.py::test_lif_005_scaduta_segnalata_senza_modifiche",
+]
+
+[requisiti.REQ-LIF-006]
+copertura = "completa"
+prove = [
+  "backend/tests/test_notifiche_api.py::test_ca_lif_006_un_mezzo_fermo_fa_un_solo_avviso_che_resta_dopo_la_lettura",
+  "frontend/test/unit/avvisi.test.tsx::letto non è risolto: il numero scende, l'avviso resta; una novità arrivata dopo resta da leggere",
+]
+
+[requisiti.REQ-LIF-007]
+copertura = "completa"
+prove = [
+  "backend/tests/test_lif_007_ruoli.py::test_ca_lif_007_01_accesso_e_modifica_fuori_sede_404_uniforme",
+  "backend/tests/test_lif_007_ruoli.py::test_ca_lif_007_01_eccezione_deny_concessa_dalla_direzione_e_revocata",
+  "backend/tests/test_lif_007_ruoli.py::test_ca_lif_007_01_nessun_tipo_di_delega_da_accesso_alle_statistiche",
+]
+
+[requisiti.REQ-LIF-008]
+copertura = "completa"
+prove = [
+  "backend/tests/test_storico_api.py::test_ca_lif_008_01_revoca_permessi_eventi_distinti_e_accessi_conformi_ai_ruoli",
+]
+
+[requisiti.REQ-STA-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_idoneita.py::test_ca_sta_001_01_due_qualifiche_proponibile_per_le_idonee_escluso_per_la_mancante",
+  "backend/tests/test_operatori_api.py::test_tv_sta_001_due_qualifiche_proposto_per_le_idonee_escluso_per_la_mancante",
+]
+
+[requisiti.REQ-STA-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_trasferimenti_api.py::test_tv_sta_002_trasferito_non_disponibile_all_origine_disponibile_alla_destinazione_e_ritorno",
+  "backend/tests/test_trasferimenti_api.py::test_diretto_negativi_senza_effetti_e_interaziendale_rifiutato",
+]
+
+[requisiti.REQ-STA-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_turni_import_api.py::test_ca_sta_003_settimana_mese_modifica_manuale_e_nuovi_intervalli",
+]
+
+[requisiti.REQ-STA-004]
+copertura = "completa"
+prove = [
+  "backend/tests/test_scenari_api.py::test_ca_sta_004_assenza_segnala_propone_e_non_cambia_nulla_finche_non_si_conferma",
+  "frontend/test/reale/hub.spec.ts::UA-04: un operatore manca, il sistema propone come riorganizzare le sue visite e cambia solo dopo la conferma",
+]
+
+[requisiti.REQ-STA-005]
+copertura = "completa"
+prove = [
+  "backend/tests/test_turni_api.py::test_tv_sta_005_due_intervalli_con_pausa_visita_esclusa_e_pausa_manuale",
+  "backend/tests/test_turni_regole.py::test_ca_sta_005_01_e_gx_sta_005_visite_che_violano_l_intervallo_escluse",
+  "backend/tests/test_turni_regole.py::test_nessun_segmento_nessun_turno_e_nessun_turno_standard",
+]
+
+[requisiti.REQ-STA-006]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sforamenti_api.py::test_ca_sta_006_sforamento_reale_con_tempi_effettivi_e_conflitto",
+  "backend/tests/test_slot.py::test_tv_sta_016_il_rientro_oltre_il_turno_toglie_gli_orari_tardivi",
+  "backend/tests/test_conflitti_api.py::test_sta_006_sforamento_registrato_e_segnalato_anche_senza_visite_future",
+]
+
+[requisiti.REQ-STA-007]
+copertura = "completa"
+prove = [
+  "backend/tests/test_operatori_api.py::test_tv_sta_007_guida_non_filtra_l_idoneita_e_il_non_autorizzato_non_e_conducente",
+  "backend/tests/test_idoneita.py::test_la_guida_non_cambia_l_idoneita_alla_prestazione",
+]
+
+[requisiti.REQ-STA-008]
+copertura = "completa"
+prove = [
+  "backend/tests/test_continuita.py::test_ca_generale_continuita_solo_a_parita_dei_criteri_precedenti",
+  "backend/tests/test_continuita.py::test_ca_ricorrenza_entro_tolleranza_vince_la_continuita_mt_21",
+  "backend/tests/test_slot.py::test_tv_sta_008_la_continuita_e_lo_spareggio_poi_l_id",
+]
+
+[requisiti.REQ-STA-009]
+copertura = "completa"
+prove = [
+  "backend/tests/test_idoneita.py::test_sta_009_il_profilo_di_idoneita_non_ha_preferenze_ne_zone",
+  "backend/tests/test_operatori_api.py::test_sta_009_nessuna_preferenza_ne_zona_nello_schema_ne_nell_openapi",
+]
+
+[requisiti.REQ-STA-010]
+copertura = "completa"
+prove = [
+  "backend/tests/test_scenari_api.py::test_ca_sta_010_sostituto_incompatibile_bloccato_compatibile_con_impatto",
+  "frontend/test/unit/scenari.test.tsx::sostituzione: chi esce e chi entra vanno al server, che risponde con uno scenario",
+]
+
+[requisiti.REQ-STA-011]
+copertura = "completa"
+prove = [
+  "backend/tests/test_idoneita_conferma.py::test_ca_sta_011_sostituto_senza_qualifica_conferma_impedita_anche_manuale",
+]
+
+[requisiti.REQ-STA-012]
+copertura = "completa"
+prove = [
+  "backend/tests/test_segnalazioni_api.py::test_ca_sta_012_due_visite_residue_avviso_e_proposte_niente_riassegnato",
+]
+
+[requisiti.REQ-STA-013]
+copertura = "completa"
+prove = [
+  "backend/tests/test_ritardi_giro_api.py::test_ca_opt_014_assorbito_mancato_e_rischio_turno",
+  "backend/tests/test_giro_in_corso_api.py::test_ca_sta_013_oltre_la_tolleranza_una_sola_ricerca_e_niente_di_automatico",
+]
+
+[requisiti.REQ-STA-014]
+copertura = "completa"
+prove = [
+  "backend/tests/test_conflitti_api.py::test_vis_001_import_incompatibile_non_annulla_la_confermata_e_la_segnala",
+  "backend/tests/test_conflitti_api.py::test_import_con_un_rimedio_vero",
+  "backend/tests/test_fattibilita.py::test_ca_sta_014_turno_ridotto_rende_non_fattibile_la_confermata_senza_toccarla",
+]
+
+[requisiti.REQ-STA-015]
+copertura = "completa"
+prove = [
+  "backend/tests/test_turni_import_api.py::test_ca_sta_015_ultimo_excel_prevale_con_storico_e_fuori_ambito_invariato",
+]
+
+[requisiti.REQ-STA-016]
+copertura = "completa"
+prove = [
+  "backend/tests/test_fattibilita.py::test_ca_sta_016_rientro_oltre_turno_rifiutato_e_rientro_entro_turno_ammesso",
+  "backend/tests/test_slot.py::test_tv_sta_016_il_rientro_oltre_il_turno_toglie_gli_orari_tardivi",
+]
+
+[requisiti.REQ-SCH-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_giro_in_corso_api.py::test_ca_sch_001_due_stime_diverse_e_l_orario_concordato_non_cambia",
+]
+
+[requisiti.REQ-SCH-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_giro_in_corso_api.py::test_ca_ops_001_finita_dopo_sposta_le_previsioni_e_finita_prima_non_anticipa",
+  "backend/tests/test_giro_in_corso_api.py::test_ca_sch_001_due_stime_diverse_e_l_orario_concordato_non_cambia",
+]
+
+[requisiti.REQ-SCH-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_agenda_api.py::test_ca_app_002_arrivo_inizio_fine_con_i_tempi_veri",
+  "backend/tests/test_rettifiche_api.py::test_ca_hub_021_si_corregge_la_fine_e_gli_orari_di_prima_restano",
+  "mobile/test/agenda.test.ts::orario concordato e orario previsto restano distinti (CA-SCH-003)",
+]
+
+[requisiti.REQ-VIS-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_conflitti_api.py::test_vis_001_import_incompatibile_non_annulla_la_confermata_e_la_segnala",
+]
+
+[requisiti.REQ-VIS-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_conflitti_api.py::test_vis_002_mezzo_fermo_dopo_la_conferma_alternative_e_ritorno",
+  "frontend/test/unit/conflitti.test.tsx::elenco: solo gli aperti, causa, risorsa, visita confermata distinta dalla fattibilita, numero e ora di lettura",
+]
+
+[requisiti.REQ-VIS-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_conflitti_api.py::test_vis_003_conferma_incompatibile_bloccata_evento_reale_registrato_e_segnalato",
+  "backend/tests/test_pianificazione_api.py::test_vis_003_import_dopo_la_conferma_elenca_l_impatto_senza_toccare_la_conferma",
+]
+
+[requisiti.REQ-ECO-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_motore_ricorrenze.py::test_ca_eco_001_la_tolleranza_vale_solo_per_la_ricorrente",
+]
+
+[requisiti.REQ-ECO-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_motore_ricorrenze.py::test_ca_eco_002_e_opt_011_fuori_tolleranza_vince_il_costo",
+  "backend/tests/test_motore_ricorrenze.py::test_ca_eco_002_la_continuita_non_toglie_una_visita",
+]
+
+[requisiti.REQ-ECO-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_motore_ricorrenze.py::test_ca_eco_003_stesso_operatore_anche_a_un_orario_diverso",
+]
+
+[requisiti.REQ-VEH-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_assegnazione_veicoli.py::test_ca_due_visite_simultanee_e_un_veicolo_non_entrambe",
+  "backend/tests/test_assegnazione_veicoli.py::test_ca_con_due_veicoli_una_soluzione_da_confermare",
+  "backend/tests/test_assegnazione_veicoli.py::test_ca_veicolo_di_altra_sede_mai_usato_automaticamente",
+  "backend/tests/test_occupazioni.py::test_sc_03_11_conferme_concorrenti_dello_stesso_mezzo_vince_una",
+]
+
+[requisiti.REQ-VEH-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_veicoli_api.py::test_tv_veh_002_veicolo_escluso_nelle_fasce_bloccate_e_disponibile_in_quelle_libere",
+]
+
+[requisiti.REQ-VEH-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_slot.py::test_tv_veh_003_equipaggio_comune_un_mezzo_due_professionisti",
+  "backend/tests/test_equipaggi.py::test_ca_due_mezzi_sincronizzati_contemporaneita_entro_d16",
+  "backend/tests/test_equipaggi.py::test_ca_ritorno_in_sede_e_nessuna_ricomposizione_fuori_sede",
+]
+
+[requisiti.REQ-VEH-004]
+copertura = "completa"
+prove = [
+  "backend/tests/test_equipaggi.py::test_ca_veh_004_cambio_fuori_sede_mai_in_sede_con_approvazione",
+  "backend/tests/test_modifiche_api.py::test_veh_004_cambio_di_mezzo_nel_turno_solo_con_approvazione",
+]
+
+[requisiti.REQ-VEH-005]
+copertura = "completa"
+prove = [
+  "backend/tests/test_scenari_api.py::test_ca_veh_005_il_piano_non_riusa_il_mezzo_e_aspetta_il_rientro_della_squadra",
+  "backend/tests/test_ritardi_giro_api.py::test_ca_veh_005_guasto_dopo_il_rientro_previsto_di_un_giro_in_ritardo",
+]
+
+[requisiti.REQ-VEH-006]
+copertura = "completa"
+prove = [
+  "backend/tests/test_operatori_dotazioni_api.py::test_ca_veh_006_01_missing_equipment_e_solo_segnalazione_nessun_filtro",
+  "backend/tests/test_modifiche_api.py::test_veh_006_attrezzatura_mancante_segnalata_e_mai_bloccante",
+]
+
+[requisiti.REQ-VEH-007]
+copertura = "completa"
+prove = [
+  "backend/tests/test_rientri_veicoli_api.py::test_tv_veh_007_rientro_senza_blocco_riuso_subito_con_preparazione_indisponibile_fino_alla_fine",
+]
+
+[requisiti.REQ-VEH-008]
+copertura = "completa"
+prove = [
+  "backend/tests/test_veicoli_impatti.py::test_blocco_su_veicolo_prenotato_rende_evidente_il_conflitto_senza_toccare_gli_impegni",
+  "backend/tests/test_conflitti_api.py::test_vis_002_mezzo_fermo_dopo_la_conferma_alternative_e_ritorno",
+]
+
+[requisiti.REQ-VEH-009]
+copertura = "completa"
+prove = [
+  "backend/tests/test_mezzi_in_giro_api.py::test_ca_veh_009_un_ritardo_si_segnala_solo_oltre_la_soglia_e_si_chiude_al_rientro",
+  "backend/tests/test_mezzi_in_giro_api.py::test_ca_veh_009_sotto_la_soglia_ma_tocca_l_uscita_dopo",
+]
+
+[requisiti.REQ-OPS-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_giro_in_corso_api.py::test_ca_ops_001_finita_dopo_sposta_le_previsioni_e_finita_prima_non_anticipa",
+  "backend/tests/test_giro_in_corso_api.py::test_ca_sta_013_oltre_la_tolleranza_una_sola_ricerca_e_niente_di_automatico",
+]
+
+[requisiti.REQ-OPS-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_previsioni.py::test_ca_ops_002_si_rientra_solo_se_il_vuoto_e_lungo_e_la_strada_lo_permette",
+  "backend/tests/test_giro_in_corso_api.py::test_il_consiglio_di_rientrare_arriva_a_hub_e_app",
+]
+
+[requisiti.REQ-OPS-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_previsioni.py::test_ca_ops_003_finire_prima_non_anticipa_la_visita_dopo",
+  "backend/tests/test_giro_in_corso_api.py::test_ca_ops_001_finita_dopo_sposta_le_previsioni_e_finita_prima_non_anticipa",
+]
+
+[requisiti.REQ-OPS-004]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sincronizzazione_api.py::test_ca_ops_004_la_stessa_fine_da_due_strade_e_una_sola_transizione",
+  "frontend/test/reale/operatore.spec.ts::UA-06 e UA-07: il giro registrato dal telefono si vede nell'ufficio, una volta sola",
+]
+
+[requisiti.REQ-OPS-005]
+copertura = "completa"
+prove = [
+  "backend/tests/test_agenda_api.py::test_ca_ops_005_e_006_non_eseguita_con_motivo_senza_attese_e_senza_riprogrammare",
+  "backend/tests/test_recupero_visita_api.py::test_ca_ops_005_il_recupero_si_chiede_si_cerca_e_si_conferma_a_mano",
+]
+
+[requisiti.REQ-OPS-006]
+copertura = "completa"
+prove = [
+  "backend/tests/test_agenda_api.py::test_ca_ops_005_e_006_non_eseguita_con_motivo_senza_attese_e_senza_riprogrammare",
+  "mobile/test/agenda.test.ts::il motivo serve per non eseguita e interruzione; la nota solo per interruzione con «altro»",
+]
+
+[requisiti.REQ-OPS-007]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sincronizzazione_api.py::test_ca_ops_007_una_mattina_senza_rete_arriva_una_volta_sola_con_gli_orari_veri",
+  "mobile/test/lavoro.test.ts::arrivo, inizio e fine senza rete, app riavviata, invio in ordine con l'ora in cui sono avvenuti, niente doppioni",
+  "scripts/ci/android_emulatore.sh::restano sessione, agenda e registrazioni",
+]
+
+[requisiti.REQ-OPS-008]
+copertura = "completa"
+prove = [
+  "backend/tests/test_passaggi_api.py::test_ca_com_002_la_squadra_nuova_aspetta_la_verifica_dell_ufficio",
+  "backend/tests/test_passaggi_api.py::test_ca_ops_008_se_l_aveva_gia_cominciata_la_verifica_si_ferma",
+  "frontend/test/reale/operatore.spec.ts::UA-08: visita passata a un'altra persona mentre chi l'aveva è senza rete; la squadra nuova aspetta che l'ufficio lo avvisi",
+]
+
+[requisiti.REQ-OPS-009]
+copertura = "completa"
+prove = [
+  "backend/tests/test_mezzi_in_giro_api.py::test_ca_ops_009_e_sec_010_una_riga_per_mezzo_e_nessuno_storico",
+  "frontend/test/unit/mappa.test.tsx::la mappa dice che è una simulazione, chi è in ritardo e quale segnale non vale più; la tabella basta da sola",
+  "mobile/test/nessuna-posizione.test.ts::app.json blocca i permessi di posizione",
+]
+
+[requisiti.REQ-OPS-010]
+copertura = "completa"
+prove = [
+  "backend/tests/test_mezzi_in_giro_api.py::test_ca_ops_010_segnale_perso_e_ritrovato",
+]
+
+[requisiti.REQ-OPS-011]
+copertura = "completa"
+prove = [
+  "mobile/test/mappa.test.ts::vicino suggerisce la visita, lontano no; senza posizione non dice nulla",
+  "mobile/test/mappa.test.ts::solo se l'arrivo si può registrare davvero",
+  "scripts/ci/android_emulatore.sh::arrivo suggerito dalla posizione di prova",
+]
+
+[requisiti.REQ-OPS-012]
+copertura = "completa"
+prove = [
+  "backend/tests/test_correzioni_domicilio_api.py::test_ca_ops_012_segno_senza_rete_l_anagrafica_cambia_solo_se_l_ufficio_approva",
+  "mobile/test/lavoro.test.ts::si salva, ci si va subito, sopravvive al riavvio e parte una volta sola; se la sede dice di no torna quello di prima",
+  "mobile/test/lavoro.test.ts::respinta dalla sede: non resta come se valesse, e l'operatore lo legge",
+]
+
+[requisiti.REQ-OPS-013]
+copertura = "completa"
+prove = [
+  "mobile/test/agenda.test.ts::a Google Maps va solo l'indirizzo, mai il nome del paziente o la prestazione",
+  "mobile/test/mappa.test.ts::la navigazione va subito al posto corretto, senza mai il nome del paziente",
+]
+
+[requisiti.REQ-APP-001]
+copertura = "completa"
+prove = [
+  "mobile/test/sezioni.test.ts::cinque sezioni nel dock, tutte aperte da una voce, e si comincia dall'Agenda",
+  "mobile/test/agenda.test.ts::la prossima è quella aperta, poi la prima ancora da fare",
+  "scripts/ci/android_emulatore.sh::restano sessione, agenda",
+]
+
+[requisiti.REQ-APP-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_agenda_api.py::test_ca_app_002_arrivo_inizio_fine_con_i_tempi_veri",
+  "backend/tests/test_esecuzione_regole.py::test_ca_app_002_ordine_delle_azioni",
+  "backend/tests/test_agenda_api.py::test_ca_hub_023_interrotta_con_causa_e_nessuna_ripresa",
+]
+
+[requisiti.REQ-APP-003]
+copertura = "completa"
+prove = [
+  "mobile/test/agenda.test.ts::settimana dal lunedì, mesi e testi",
+  "mobile/test/agenda.test.ts::la ricerca ignora accenti e maiuscole, il filtro separa da fare e concluse",
+  "mobile/test/lavoro.test.ts::se la copia non si legge si lavora lo stesso con la rete, e l'errore si segnala",
+]
+
+[requisiti.REQ-APP-004]
+copertura = "completa"
+prove = [
+  "backend/tests/test_correzioni_domicilio_api.py::test_ca_app_004_giro_del_giorno_per_la_mappa",
+  "mobile/test/mappa.test.ts::numeri e ordine sono quelli della sede, giro per giro; in fondo le visite senza giro",
+  "mobile/test/mappa.test.ts::il riepilogo conta anche il ritorno; se di un tratto non si sa la distanza non la inventa",
+]
+
+[requisiti.REQ-APP-005]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sincronizzazione_api.py::test_ca_app_005_spunte_senza_rete_ed_extra_nuovi_senza_perdere_niente",
+  "backend/tests/test_checklist_api.py::test_regola_una_voce_per_tipo_con_tutte_le_origini_e_spunta_preservata",
+]
+
+[requisiti.REQ-APP-006]
+copertura = "completa"
+prove = [
+  "backend/tests/test_segnalazioni_api.py::test_ca_app_006_profilo_e_turni_durante_un_trasferimento",
+  "mobile/test/sezioni.test.ts::nessuna statistica, classifica o obiettivo per chi lavora, e nessuna chiamata alle statistiche",
+]
+
+[requisiti.REQ-APP-007]
+copertura = "completa"
+prove = [
+  "backend/tests/test_segnalazioni_api.py::test_ca_app_007_senza_rete_poi_un_avviso_solo",
+  "mobile/test/avvisi.test.ts::un imprevisto senza rete resta sul telefono e arriva una volta sola, anche se la risposta si perde",
+]
+
+[requisiti.REQ-APP-008]
+copertura = "completa"
+prove = [
+  "backend/tests/test_notifiche_api.py::test_ca_app_008_ordine_conteggio_e_visita_da_aprire",
+  "mobile/test/avvisi.test.ts::urgenti da leggere in cima, conteggio e collegamento; senza rete e dopo un riavvio si rivedono",
+]
+
+[requisiti.REQ-APP-009]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sincronizzazione_api.py::test_ca_app_009_modificata_finche_non_si_apre_il_dettaglio",
+  "mobile/test/lavoro.test.ts::il segno sparisce quando la si apre, anche senza rete; la sede lo sa alla riconnessione",
+  "mobile/test/lavoro.test.ts::se cambia ancora, torna «Modificata»",
+]
+
+[requisiti.REQ-APP-010]
+copertura = "completa"
+prove = [
+  "mobile/test/lavoro.test.ts::arrivo, inizio e fine senza rete, app riavviata, invio in ordine con l'ora in cui sono avvenuti, niente doppioni",
+  "mobile/test/coda.test.ts::un conflitto non sovrascrive e non cancella: la voce resta con il motivo",
+  "mobile/test/lavoro.test.ts::restano finché non si leggono, lo stato torna quello della sede, e non bloccano la visita dopo",
+]
+
+[requisiti.REQ-APP-011]
+copertura = "completa"
+prove = [
+  "mobile/test/gestore.test.ts::con refresh valido entra senza chiedere la password e ruota il refresh",
+  "mobile/test/gestore.test.ts::attiva: avvio a freddo con sblocco riuscito entra senza password",
+  "mobile/test/gestore.test.ts::un 401 a sessione in corso riporta all'Accesso",
+  "mobile/test/nessuna-posizione.test.ts::src e App.tsx non usano API di posizione",
+]
+
+[requisiti.REQ-APP-012]
+copertura = "completa"
+prove = [
+  "backend/tests/test_agenda_api.py::test_app_012_nessun_conteggio_su_chi_lavora",
+  "mobile/test/sezioni.test.ts::nessuna statistica, classifica o obiettivo per chi lavora, e nessuna chiamata alle statistiche",
+]
+
+[requisiti.REQ-OPT-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_motore.py::test_l_urgente_passa_davanti_anche_se_costa_di_piu",
+  "backend/tests/test_motore_oracolo.py::test_il_motore_trova_e_dimostra_l_ottimo_enumerato",
+  "backend/tests/test_motore.py::test_un_piano_che_il_validatore_rifiuta_non_esce_e_l_esito_e_errore",
+]
+
+[requisiti.REQ-OPT-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_motore.py::test_una_visita_in_piu_vale_piu_di_qualunque_costo_e_il_costo_piu_della_continuita",
+  "backend/tests/test_motore_oracolo.py::test_il_motore_trova_e_dimostra_l_ottimo_enumerato",
+]
+
+[requisiti.REQ-OPT-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_motore.py::test_una_visita_in_piu_vale_piu_di_qualunque_costo_e_il_costo_piu_della_continuita",
+  "backend/tests/test_motore.py::test_tempo_scaduto_senza_soluzione_non_e_mai_impossibile",
+  "backend/tests/test_motore_oracolo.py::test_il_motore_trova_e_dimostra_l_ottimo_enumerato",
+]
+
+[requisiti.REQ-OPT-004]
+copertura = "completa"
+prove = [
+  "backend/tests/test_motore.py::test_stesso_contratto_per_il_caso_semplice_e_per_quello_complesso",
+  "backend/tests/test_motore_api.py::test_tre_visite_nuove_in_un_giro_solo_dalla_proposta_alla_conferma",
+]
+
+[requisiti.REQ-OPT-005]
+copertura = "completa"
+prove = [
+  "backend/tests/test_giri_api.py::test_opt_005_si_propone_anche_il_giorno_prima",
+  "backend/tests/test_urgenze.py::test_il_ritardo_entro_la_soglia_e_proposto_con_i_suoi_impatti",
+  "backend/tests/test_urgenze.py::test_mt12_oltre_la_soglia_non_e_proposto_e_nessuno_lo_puo_forzare",
+  "backend/tests/test_urgenze_api.py::test_ca_urg_002_confermata_solo_con_la_verifica_di_ogni_visita_ritardata",
+]
+
+[requisiti.REQ-OPT-006]
+copertura = "completa"
+prove = [
+  "backend/tests/test_urgenze.py::test_soglia_compresa_somma_e_numero_di_visite",
+  "backend/tests/test_urgenze_api.py::test_i_ritardi_si_sommano_e_non_superano_mai_la_soglia",
+  "backend/tests/test_urgenze.py::test_turno_e_rientro_restano_vincoli_duri",
+]
+
+[requisiti.REQ-OPT-007]
+copertura = "completa"
+prove = [
+  "backend/tests/test_fattibilita.py::test_margine_di_viaggio_proporzionale_limitato_e_disattivabile",
+  "backend/tests/test_giri_api.py::test_opt_007_il_margine_cambiato_dopo_la_proposta_si_ricontrolla",
+]
+
+[requisiti.REQ-OPT-008]
+copertura = "completa"
+prove = [
+  "backend/tests/test_slot.py::test_ca_opt_008_il_primo_istante_possibile_sale_al_quarto_d_ora_solo_se_ci_sta",
+  "backend/tests/test_agenda_api.py::test_ca_app_002_arrivo_inizio_fine_con_i_tempi_veri",
+]
+
+[requisiti.REQ-OPT-009]
+copertura = "completa"
+prove = [
+  "backend/tests/test_giri.py::test_mt_13_a_ogni_orario_una_sola_combinazione_la_meno_cara",
+  "backend/tests/test_giri_oracolo.py::test_l09_ogni_orario_ha_il_costo_minimo_enumerato",
+  "backend/tests/test_giri_api.py::test_opt_007_e_opt_009_la_visita_vicina_entra_nel_giro",
+]
+
+[requisiti.REQ-OPT-010]
+copertura = "completa"
+prove = [
+  "backend/tests/test_giri.py::test_mt_14_cinque_visibili_e_gli_altri_restano_accessibili",
+  "backend/tests/test_slot.py::test_ordine_per_costo_poi_orario_e_cinque_visibili_con_cursore",
+  "backend/tests/test_pianificazione_api.py::test_hub_006_risorsa_occupata_dopo_la_ricerca_rifiuta_tutto_senza_scritture",
+]
+
+[requisiti.REQ-OPT-011]
+copertura = "completa"
+prove = [
+  "backend/tests/test_motore_ricorrenze.py::test_ca_eco_002_e_opt_011_fuori_tolleranza_vince_il_costo",
+  "backend/tests/test_ricorrenze_api.py::test_ca_opt_011_l_abituale_viene_dalla_storia_della_stessa_serie",
+]
+
+[requisiti.REQ-OPT-012]
+copertura = "completa"
+prove = [
+  "backend/tests/test_ricorrenze_api.py::test_ca_opt_012_trenta_giorni_ultima_settimana_in_attesa_poi_proposta",
+  "backend/tests/test_motore_ricorrenze.py::test_ca_opt_012_trenta_giorni_l_ultima_settimana_aspetta_i_turni",
+]
+
+[requisiti.REQ-OPT-013]
+copertura = "completa"
+prove = [
+  "backend/tests/test_stime_api.py::test_opt_013_solo_le_tratte_che_servono_senza_dati_personali",
+  "backend/tests/test_stime_api.py::test_opt_013_prima_si_filtrano_le_risorse",
+  "mobile/test/agenda.test.ts::a Google Maps va solo l'indirizzo, mai il nome del paziente o la prestazione",
+]
+
+[requisiti.REQ-OPT-014]
+copertura = "completa"
+prove = [
+  "backend/tests/test_ritardi_giro_api.py::test_ca_opt_014_assorbito_mancato_e_rischio_turno",
+  "backend/tests/test_giro_in_corso_api.py::test_ca_sta_013_oltre_la_tolleranza_una_sola_ricerca_e_niente_di_automatico",
+]
+
+[requisiti.REQ-OPT-015]
+copertura = "completa"
+prove = [
+  "backend/tests/test_motore.py::test_tempo_scaduto_senza_soluzione_non_e_mai_impossibile",
+  "backend/tests/test_motore.py::test_tempo_scaduto_con_soluzione_la_propone_valida_e_lo_dice",
+  "backend/tests/test_riesame_api.py::test_sc_03_28_un_timeout_non_e_mai_non_pianificabile",
+]
+
+[requisiti.REQ-OPT-016]
+copertura = "completa"
+prove = [
+  "backend/tests/test_stime_api.py::test_opt_016_servizio_fermo_con_stime_ancora_valide",
+  "backend/tests/test_stime_api.py::test_opt_016_int_13_servizio_fermo_senza_stime_valide",
+  "backend/tests/test_stime_api.py::test_opt_016_dopo_troppi_errori_non_si_insiste",
+]
+
+[requisiti.REQ-URG-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_urgenze.py::test_mt12_oltre_la_soglia_non_e_proposto_e_nessuno_lo_puo_forzare",
+  "backend/tests/test_urgenze_api.py::test_con_una_soglia_piu_bassa_il_ritardo_non_si_propone",
+]
+
+[requisiti.REQ-URG-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_urgenze_api.py::test_ca_urg_002_confermata_solo_con_la_verifica_di_ogni_visita_ritardata",
+  "backend/tests/test_urgenze.py::test_mt12_oltre_la_soglia_non_e_proposto_e_nessuno_lo_puo_forzare",
+]
+
+[requisiti.REQ-COM-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_passaggi_api.py::test_ca_com_001_l_ufficio_vede_che_cosa_e_arrivato",
+  "backend/tests/test_passaggi_api.py::test_ca_com_002_la_squadra_nuova_aspetta_la_verifica_dell_ufficio",
+]
+
+[requisiti.REQ-COM-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_passaggi_api.py::test_ca_com_002_la_squadra_nuova_aspetta_la_verifica_dell_ufficio",
+  "backend/tests/test_passaggi_api.py::test_dopo_la_verifica_si_rivaluta_e_se_non_e_fattibile_resta_ferma",
+]
+
+[requisiti.REQ-TER-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_urgenze.py::test_il_territorio_viene_prima_della_sede_anche_se_costa_di_piu",
+  "backend/tests/test_urgenze_api.py::test_ter_001_e_ter_002_nel_giro_gia_partito_solo_dopo_la_visita_in_corso",
+  "backend/tests/test_urgenze_api.py::test_richiesta_ordinaria_e_isolamento",
+]
+
+[requisiti.REQ-TER-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_urgenze.py::test_sc0307_territorio_esaurito_si_passa_alla_sede_e_lo_si_dice",
+  "backend/tests/test_urgenze.py::test_nessuna_soluzione_resta_da_pianificare_con_i_motivi",
+]
+
+[requisiti.REQ-OFF-001]
+copertura = "completa"
+prove = [
+  "mobile/test/porta-offline.test.ts::nega il nuovo con titolo scaduto, revocato, assente, non disponibile",
+  "mobile/test/porta-offline.test.ts::la scadenza del titolo non cancella la coda né ferma l'invio dopo un handshake riuscito",
+  "backend/tests/test_titolo_offline.py::test_il_titolo_scade_alla_scadenza_esatta_dell_orologio_del_server",
+]
+
+[requisiti.REQ-OFF-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_revoca_riconnessione.py::test_sessione_revocata_dall_amministratore_alla_riconnessione",
+  "backend/tests/test_revoca_riconnessione.py::test_account_sospeso_alla_riconnessione",
+  "mobile/test/revoca.test.ts::401 sull'handshake con refresh fallito per rete: nessuna marcatura",
+]
+
+[requisiti.REQ-OFF-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_titolo_offline.py::test_titolo_scaduto_non_e_riattivato_dal_reconnect",
+  "backend/tests/test_titolo_offline.py::test_sessione_revocata_revoca_il_titolo",
+  "mobile/test/titolo-offline.test.ts::revocato dal server -> revocato anche se non scaduto, e niente nuovi titoli",
+]
+
+[requisiti.REQ-HIS-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_storico_immutabile_api.py::test_ca_his_001_01_rettifica_consentita_nuovo_evento_originale_intatto",
+  "backend/tests/test_storico_immutabile_api.py::test_ca_his_001_01_modifica_diretta_negata_runtime_proprietario_e_api",
+]
+
+[requisiti.REQ-HIS-002]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_cancellazione_account.py::test_anonimizza_applica_dec50_e_non_lascia_residui",
+  "backend/tests/test_cancellazione_account.py::test_con_un_blocco_legale_attivo_l_anonimizzazione_e_negata_poi_si_puo",
+  "backend/tests/test_privacy_delegata.py::test_blocco_legale_anteprima_e_conferma",
+]
+manca = "Il meccanismo c'è per gli account; le regole per pazienti, messaggi e file aspettano le durate (TBD-11, TBD-13)"
+quando = "titolare"
+
+[requisiti.REQ-HIS-003]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_blocco_legale_api.py::test_ca_his_003_01_il_blocco_impedisce_la_cancellazione_e_il_rilascio_la_riabilita",
+  "backend/tests/test_conservazione_job.py::test_le_tre_righe_del_ca_con_il_ruolo_di_conservazione",
+]
+manca = "Le durate di conservazione non sono decise (TBD-11, TBD-13): oggi niente si cancella"
+quando = "titolare"
+
+[requisiti.REQ-HUB-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_hub_personale_api.py::test_disposizione_valida_versionata_e_senza_avvisi",
+  "frontend/test/unit/amministrativo.test.tsx::personalizzare: nasconde, sposta e salva; un'altra finestra viene segnalata; si ripristina",
+]
+
+[requisiti.REQ-HUB-002]
+copertura = "completa"
+prove = [
+  "frontend/test/unit/amministrativo.test.tsx::visite: calendario e tabella mostrano le stesse visite, filtri e scelta sono comuni",
+  "backend/tests/test_cruscotto_api.py::test_le_righe_delle_visite_portano_i_nomi_secondo_il_permesso",
+]
+
+[requisiti.REQ-HUB-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_modifiche_api.py::test_hub_003_mezzo_occupato_dopo_l_anteprima_rifiuta_senza_scritture",
+  "backend/tests/test_modifiche_api.py::test_hub_003_inizio_cambiato_serve_la_verifica_e_nasce_un_nuovo_accordo",
+  "frontend/test/unit/modifica.test.tsx::non fattibile: dice perche, propone alternative e non offre mai la conferma",
+]
+
+[requisiti.REQ-HUB-004]
+copertura = "completa"
+prove = [
+  "backend/tests/test_notifiche_api.py::test_ca_hub_004_dall_avviso_alla_visita_e_dalla_visita_all_avviso",
+  "backend/tests/test_conflitti_api.py::test_vis_001_import_incompatibile_non_annulla_la_confermata_e_la_segnala",
+]
+
+[requisiti.REQ-HUB-005]
+copertura = "completa"
+prove = [
+  "backend/tests/test_modifiche_api.py::test_hub_005_nessun_comando_massivo",
+  "backend/tests/test_scenari_api.py::test_ca_hub_005_l_urgenza_senza_posto_trova_uno_scenario_su_piu_visite",
+  "frontend/test/unit/scenari.test.tsx::più visite non fattibili si riorganizzano insieme (CA-HUB-005-01)",
+]
+
+[requisiti.REQ-HUB-006]
+copertura = "completa"
+prove = [
+  "backend/tests/test_pianificazione_api.py::test_hub_006_senza_risorse_nessuna_visita_e_la_ricerca_non_cambia_gli_stati",
+  "backend/tests/test_pianificazione_api.py::test_hub_006_con_risorse_visita_completa_con_tutte_le_scritture",
+]
+
+[requisiti.REQ-HUB-007]
+copertura = "completa"
+prove = [
+  "backend/tests/test_serie_api.py::test_ca_hub_007_una_occorrenza_poi_la_regola_futura",
+]
+
+[requisiti.REQ-HUB-008]
+copertura = "completa"
+prove = [
+  "backend/tests/test_annullamenti_api.py::test_ca_hub_008_annullata_risorse_libere_motivo_e_nessuna_proposta",
+]
+
+[requisiti.REQ-HUB-009]
+copertura = "completa"
+prove = [
+  "backend/tests/test_modifiche_api.py::test_hub_009_operatore_non_qualificato_negato_e_compatibile_confermato",
+]
+
+[requisiti.REQ-HUB-010]
+copertura = "completa"
+prove = [
+  "backend/tests/test_hub_personale_api.py::test_bozza_salvata_ripresa_aggiornata_e_scartata",
+  "backend/tests/test_hub_personale_api.py::test_bozza_obsoleta_quando_la_visita_cambia",
+  "backend/tests/test_hub_personale_api.py::test_nessuno_vede_le_bozze_e_le_viste_di_un_altro",
+]
+
+[requisiti.REQ-HUB-011]
+copertura = "completa"
+prove = [
+  "backend/tests/test_modifiche_api.py::test_modifiche_concorrenti_della_stessa_visita_una_sola_vince",
+  "backend/tests/test_pianificazione_api.py::test_hub_011_sc_03_11_dieci_ripetizioni_un_200_e_un_409_mai_500",
+  "frontend/test/reale/hub.spec.ts::UA-05: due amministrativi sulla stessa visita, conflitto leggibile e nessuna sovrascrittura",
+]
+
+[requisiti.REQ-HUB-012]
+copertura = "completa"
+prove = [
+  "backend/tests/test_cruscotto_api.py::test_storia_della_visita_in_ordine_con_i_nomi",
+  "backend/tests/test_cruscotto_api.py::test_storico_filtrato_per_paziente_operatore_e_veicolo",
+  "backend/tests/test_storico_immutabile_api.py::test_ca_his_001_01_modifica_diretta_negata_runtime_proprietario_e_api",
+]
+
+[requisiti.REQ-HUB-013]
+copertura = "completa"
+prove = [
+  "backend/tests/test_esportazioni_api.py::test_ca_hub_013_visite_filtrate_colonne_scelte_tre_formati_e_registro",
+  "backend/tests/test_esportazioni_api.py::test_ca_hub_013_fuori_sede_e_negato",
+  "backend/tests/test_esportazioni_api.py::test_gx_hub_013_un_modello_vale_dopo_il_cambio_di_sede_con_le_righe_di_quella_sede",
+]
+
+[requisiti.REQ-HUB-014]
+copertura = "completa"
+prove = [
+  "backend/tests/test_cruscotto_api.py::test_ricerca_parziale_raggruppata_e_senza_maiuscole",
+  "backend/tests/test_cruscotto_api.py::test_ricerca_solo_nella_sede_e_nell_azienda",
+]
+
+[requisiti.REQ-HUB-015]
+copertura = "completa"
+prove = [
+  "backend/tests/test_hub_personale_api.py::test_viste_ciclo_completo",
+  "frontend/test/unit/amministrativo.test.tsx::modello: una vista relativa segue la data di oggi, una fissa no",
+  "backend/tests/test_hub_personale_api.py::test_disposizione_valida_versionata_e_senza_avvisi",
+]
+
+[requisiti.REQ-HUB-016]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sede_attiva.py::test_contesto_a_e_scrittura_su_b_e_409_senza_effetti",
+  "frontend/test/unit/hub.test.tsx::bozze solo in memoria, separate per sede, svuotate all'uscita",
+  "frontend/test/unit/hub.test.tsx::cambio sede: annulla le richieste in volo e nessun dato di A compare sotto B",
+]
+
+[requisiti.REQ-HUB-017]
+copertura = "completa"
+prove = [
+  "backend/tests/test_notifiche_api.py::test_ca_hub_017_avvisi_di_un_altra_sede_senza_nessun_diritto_in_piu",
+  "frontend/test/unit/avvisi.test.tsx::avviso di un'altra sede: il pulsante lo dice, la sede cambia solo dopo la risposta del server",
+]
+
+[requisiti.REQ-HUB-018]
+copertura = "completa"
+prove = [
+  "backend/tests/test_hub_personale_api.py::test_continuita_fra_amministrativi_senza_passaggio_di_consegne",
+]
+
+[requisiti.REQ-HUB-019]
+copertura = "completa"
+prove = [
+  "backend/tests/test_note_visita_api.py::test_ca_hub_019_la_nota_interna_non_arriva_mai_all_operatore",
+  "mobile/test/agenda.test.ts::istruzioni della sede: testo, nessuna, o copia salvata da una versione vecchia (W-HUB-020)",
+]
+
+[requisiti.REQ-HUB-020]
+copertura = "completa"
+prove = [
+  "backend/tests/test_note_visita_api.py::test_ca_hub_020_note_anche_a_visita_cominciata_e_istruzioni_ferme_quando_si_chiude",
+  "backend/tests/test_giro_in_corso_api.py::test_ca_hub_020_a_visita_cominciata_solo_la_fine_prevista",
+  "backend/tests/test_modifiche_api.py::test_a_giro_partito_un_altro_mezzo_non_ci_arriva_e_a_visita_cominciata_non_si_modifica",
+]
+
+[requisiti.REQ-HUB-021]
+copertura = "completa"
+prove = [
+  "backend/tests/test_rettifiche_api.py::test_ca_hub_021_si_corregge_la_fine_e_gli_orari_di_prima_restano",
+  "backend/tests/test_rettifiche_api.py::test_orari_impossibili_rifiutati_e_niente_cambia",
+  "backend/tests/test_statistiche_api.py::test_rettifica_e_riapertura_cambiano_il_numero_e_la_visita_resta_una",
+]
+
+[requisiti.REQ-HUB-022]
+copertura = "completa"
+prove = [
+  "backend/tests/test_rettifiche_api.py::test_ca_hub_022_riaperta_e_chiusa_di_nuovo_conta_una_volta",
+  "backend/tests/test_statistiche_api.py::test_rettifica_e_riapertura_cambiano_il_numero_e_la_visita_resta_una",
+]
+
+[requisiti.REQ-HUB-023]
+copertura = "completa"
+prove = [
+  "backend/tests/test_agenda_api.py::test_ca_hub_023_interrotta_con_causa_e_nessuna_ripresa",
+  "backend/tests/test_sincronizzazione_api.py::test_visita_interrotta_senza_rete_arriva_con_motivo_e_un_solo_avviso",
+]
+
+[requisiti.REQ-HUB-024]
+copertura = "completa"
+prove = [
+  "backend/tests/test_serie_api.py::test_ca_hub_024_termine_da_una_data_futura_precedenti_preservate_nessuna_riattivazione",
+]
+
+[requisiti.REQ-HUB-025]
+copertura = "completa"
+prove = [
+  "backend/tests/test_richieste_api.py::test_tv_hub_025_due_prestazioni_identiche_avviso_non_bloccante_solo_id_e_date",
+  "backend/tests/test_richieste_api.py::test_tv_hub_025_retry_con_la_stessa_chiave_nessuna_seconda_richiesta_ne_occorrenza",
+]
+
+[requisiti.REQ-HUB-026]
+copertura = "completa"
+prove = [
+  "backend/tests/test_richieste_api.py::test_tv_gx_hub_026_finestra_modalita_obbligatoria_griglia_e_nessun_calendario_del_paziente",
+]
+
+[requisiti.REQ-HUB-027]
+copertura = "completa"
+prove = [
+  "backend/tests/test_pianificazione_api.py::test_hub_027_festivo_con_turno_ha_slot_senza_turno_nessuno",
+  "backend/tests/test_slot.py::test_festivo_con_turno_ha_slot_senza_turno_nessuno_nessun_calendario_festivo",
+]
+
+[requisiti.REQ-HUB-028]
+copertura = "completa"
+prove = [
+  "backend/tests/test_pianificazione_api.py::test_hub_028_accordo_immutabile_e_mai_senza_verifica",
+  "backend/tests/test_giro_in_corso_api.py::test_ca_sch_001_due_stime_diverse_e_l_orario_concordato_non_cambia",
+  "backend/tests/test_modifiche_api.py::test_hub_003_inizio_cambiato_serve_la_verifica_e_nasce_un_nuovo_accordo",
+]
+
+[requisiti.REQ-HUB-029]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_pazienti_api.py::test_tv_hub_029_nessuno_stato_attivo_inattivo_e_categoria_di_conservazione",
+  "backend/tests/test_annullamenti_api.py::test_ca_hub_029_paziente_con_visite_la_conservazione_non_lo_tocca",
+]
+manca = "Le regole di conservazione dei pazienti non si applicano finché non c'è una durata (TBD-13, DEC-118)"
+quando = "titolare"
+
+[requisiti.REQ-HUB-030]
+copertura = "completa"
+prove = [
+  "backend/tests/test_modifiche_api.py::test_hub_030_domicilio_cambiato_visita_invariata_poi_aggiornata_una_alla_volta",
+]
+
+[requisiti.REQ-HUB-031]
+copertura = "completa"
+prove = [
+  "backend/tests/test_agenda_api.py::test_ca_hub_031_la_visita_confermata_compare_subito_e_quella_annullata_sparisce",
+  "mobile/test/lavoro.test.ts::si rileggono solo le visite cambiate",
+  "frontend/test/reale/hub.spec.ts::UA-01: da una richiesta alla visita confermata, subito in agenda anche per la collega",
+]
+
+[requisiti.REQ-HUB-032]
+copertura = "completa"
+prove = [
+  "backend/tests/test_trasferimento_richieste_api.py::test_ca_hub_032_trasferita_presa_in_carico_e_pianificata_dall_altra_sede",
+  "backend/tests/test_trasferimento_richieste_api.py::test_non_trasferibile_con_visite_confermate_o_annullata",
+  "backend/tests/test_trasferimento_richieste_api.py::test_rifiuti_versione_sede_e_motivo",
+]
+
+[requisiti.REQ-HUB-033]
+copertura = "completa"
+prove = [
+  "backend/tests/test_richieste_api.py::test_tv_gx_hub_033_nessuna_rotta_dell_app_o_di_azienda_crea_richieste_e_l_operatore_e_403",
+]
+
+[requisiti.REQ-HUB-034]
+copertura = "completa"
+prove = [
+  "backend/tests/test_controlli_api.py::test_ca_hub_034_a_hub_chiuso_segnala_propone_e_non_tocca_le_confermate",
+]
+
+[requisiti.REQ-CHT-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_messaggi_api.py::test_ca_cht_001_e_002_il_canale_lo_vede_tutto_l_ufficio_e_chi_risponde_ha_un_nome",
+  "backend/tests/test_messaggi_senza_telefonia.py::test_ca_cht_001_api_senza_chiamate",
+]
+
+[requisiti.REQ-CHT-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_messaggi_api.py::test_ca_cht_001_e_002_il_canale_lo_vede_tutto_l_ufficio_e_chi_risponde_ha_un_nome",
+  "backend/tests/test_messaggi_api.py::test_ca_cht_002_l_individuale_esiste_solo_per_i_due",
+  "backend/tests/test_messaggi_api.py::test_permessi_separati_ruoli_e_altra_azienda",
+]
+
+[requisiti.REQ-CHT-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_allegati_messaggi_api.py::test_ca_cht_003_un_pdf_dal_telefono_arriva_e_lo_apre_solo_chi_puo_leggere",
+  "backend/tests/test_allegati_messaggi_api.py::test_ca_cht_003_formati_e_dimensioni_non_ammessi",
+  "mobile/test/file.test.ts::si salva col messaggio, sopravvive al riavvio, parte da solo: prima il file, poi il messaggio, una volta sola",
+  "frontend/test/reale/allegati.spec.ts::allegati: la foto dal telefono si apre nell'ufficio, il PDF dell'ufficio arriva al telefono",
+]
+
+[requisiti.REQ-CHT-004]
+copertura = "completa"
+prove = [
+  "backend/tests/test_messaggi_urgenti_api.py::test_ca_cht_004_due_insieme_un_solo_responsabile_e_l_operatore_vede_chi_e_come_finisce",
+]
+
+[requisiti.REQ-CHT-005]
+copertura = "completa"
+prove = [
+  "backend/tests/test_messaggi_urgenti_api.py::test_ca_cht_005_chi_non_e_piu_disponibile_la_lascia_a_un_collega_o_resta_aperta",
+]
+
+[requisiti.REQ-CHT-006]
+copertura = "completa"
+prove = [
+  "backend/tests/test_messaggi_urgenti_api.py::test_ca_cht_005_chi_non_e_piu_disponibile_la_lascia_a_un_collega_o_resta_aperta",
+  "backend/tests/test_messaggi_urgenti_api.py::test_ca_cht_006_inattivita_hub_chiuso_e_cambio_di_sede",
+]
+
+[requisiti.REQ-CHT-007]
+copertura = "completa"
+prove = [
+  "backend/tests/test_messaggi_urgenti_api.py::test_ca_cht_007_riepilogo_con_urgenze_aperte_e_conversazioni_da_leggere",
+  "backend/tests/test_ricerca_comunicazioni_api.py::test_ca_cht_007_filtri",
+]
+
+[requisiti.REQ-CHT-008]
+copertura = "completa"
+prove = [
+  "backend/tests/test_migrazione_0065.py::test_ca_cht_008_nessuna_modifica_nessuna_cancellazione",
+]
+
+[requisiti.REQ-CHT-009]
+copertura = "completa"
+prove = [
+  "backend/tests/test_messaggi_api.py::test_ca_cht_009_un_messaggio_non_tocca_visite_e_pianificazione",
+]
+
+[requisiti.REQ-CHT-010]
+copertura = "completa"
+prove = [
+  "backend/tests/test_annunci_api.py::test_ca_cht_010_tutti_gli_operatori_della_sede_leggono_e_nessuno_risponde",
+  "mobile/test/annunci.test.ts::il testo è già sul telefono; aprirlo senza rete si dice dopo, una volta, con l'ora vera, anche dopo un riavvio",
+]
+
+[requisiti.REQ-CHT-011]
+copertura = "completa"
+prove = [
+  "backend/tests/test_annunci_api.py::test_ca_cht_011_una_sola_apertura_anche_senza_rete_e_da_due_telefoni",
+  "frontend/test/unit/annunci.test.tsx::chi l'ha aperto: nomi e ore, con quelle arrivate dopo; mai «letto» o «capito»",
+]
+
+[requisiti.REQ-CHT-012]
+copertura = "completa"
+prove = [
+  "backend/tests/test_annunci_api.py::test_ca_cht_012_alla_scadenza_si_archivia_solo_quello_che_scade",
+]
+
+[requisiti.REQ-CHT-013]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_avvisi_in_turno_api.py::test_ca_cht_013_e_015_solo_nel_turno_effettivo",
+  "backend/tests/test_avvisi_in_turno_api.py::test_sc_03_20_urgente_nell_intervallo_si_conserva_e_si_riepiloga",
+  "mobile/test/novita.test.ts::in turno dice quanti; fuori turno niente, nemmeno se c'è molto da leggere",
+]
+manca = "L'app segnala solo quando è aperta: la notifica ad app chiusa vuole un servizio esterno (TBD-23, DEC-162)"
+quando = "titolare"
+
+[requisiti.REQ-CHT-014]
+copertura = "completa"
+prove = [
+  "backend/tests/test_messaggi_api.py::test_ca_cht_014_durante_un_trasferimento",
+  "backend/tests/test_annunci_api.py::test_ca_cht_014_durante_un_trasferimento",
+]
+
+[requisiti.REQ-CHT-015]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_avvisi_in_turno_api.py::test_ca_cht_013_e_015_solo_nel_turno_effettivo",
+  "mobile/test/novita.test.ts::senza rete: la seconda parte comincia da sola, finita quella torna il silenzio, e senza turni si tace",
+]
+manca = "Come REQ-CHT-013: la regola c'è, la notifica ad app chiusa no"
+quando = "titolare"
+
+[requisiti.REQ-CHT-016]
+copertura = "completa"
+prove = [
+  "backend/tests/test_messaggi_senza_telefonia.py::test_ca_cht_016_il_numero_si_apre_solo_dalla_visita",
+  "backend/tests/test_messaggi_senza_telefonia.py::test_ca_cht_016_nessuna_libreria_e_nessun_dialer_nei_messaggi",
+]
+
+[requisiti.REQ-CHT-017]
+copertura = "completa"
+prove = [
+  "backend/tests/test_messaggi_api.py::test_ca_cht_017_operatore_senza_accesso_la_storia_resta_ma_non_si_scrive",
+  "backend/tests/test_revoca_riconnessione.py::test_account_sospeso_alla_riconnessione",
+]
+
+[requisiti.REQ-CHT-018]
+copertura = "completa"
+prove = [
+  "backend/tests/test_avvisi_in_turno_api.py::test_ca_cht_018_in_assenza_niente_avvisi_e_l_ufficio_non_sa_perche",
+  "backend/tests/test_messaggi_api.py::test_ca_cht_018_un_assenza_non_cambia_nulla",
+]
+
+[requisiti.REQ-CHT-019]
+copertura = "completa"
+prove = [
+  "backend/tests/test_messaggi_api.py::test_ca_cht_019_senza_rete_l_ora_vera_e_nessun_doppione",
+  "mobile/test/messaggi.test.ts::si salva, sopravvive al riavvio, parte da solo una volta sola con l'ora vera, anche se la risposta si perde",
+  "mobile/test/messaggi.test.ts::non accettato: resta scritto che non è partito, anche dopo «Ho capito»",
+]
+
+[requisiti.REQ-CHT-020]
+copertura = "completa"
+prove = [
+  "backend/tests/test_ricerca_comunicazioni_api.py::test_ca_cht_020_testo_noto_in_messaggio_pdf_e_scansione_solo_agli_autorizzati",
+  "backend/tests/test_ricerca_comunicazioni_api.py::test_ca_cht_020_quello_che_sparisce_non_si_trova_piu",
+  "backend/tests/test_testo_file.py::test_ca_cht_020_pdf_con_testo_scansione_e_foto",
+]
+
+[requisiti.REQ-SEC-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_permessi_api.py::test_matrice_valori_attesi_scritti_a_mano",
+  "backend/tests/test_account_dominio.py::test_nessuna_auto_escalation",
+  "backend/tests/test_permessi_api.py::test_chiavi_non_delegabili_o_vietate_403_con_qualunque_effetto",
+  "backend/tests/test_permessi_api.py::test_delega_per_sede_effetto_revoca_e_nessuna_estensione",
+]
+
+[requisiti.REQ-SEC-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_account_api.py::test_sv02_amministrativo_crea_e_modifica_operatore_e_amministrativo_nella_propria_sede",
+  "backend/tests/test_account_api.py::test_sv03_amministrativo_non_crea_direzione_ne_cambia_ruolo",
+  "backend/tests/test_conflitti_api.py::test_sv_12_sospensione_rende_da_verificare_e_la_riattivazione_risolve",
+]
+
+[requisiti.REQ-SEC-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_autenticazione_servizio.py::test_accesso_senza_totp_restituisce_il_ticket",
+  "backend/tests/test_autenticazione_servizio.py::test_accesso_con_totp_attivo_richiede_il_codice",
+  "backend/tests/test_autenticazione_servizio.py::test_cambio_obbligatorio_rifiuta_password_debole_username_e_temporanea",
+  "backend/tests/test_autenticazione_servizio.py::test_cinque_liberi_poi_attesa_che_raddoppia_fino_a_quindici_minuti",
+  "backend/tests/test_autenticazione_servizio.py::test_audit_e_log_senza_credenziali_codici_token_username_o_origine",
+]
+
+[requisiti.REQ-SEC-004]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sessioni_api.py::test_scadenza_assoluta_di_30_giorni_senza_timeout_di_inattivita",
+  "backend/tests/test_sessioni_api.py::test_web_get_con_cookie_e_post_solo_con_origin_e_csrf",
+  "frontend/test/unit/hub.test.tsx::sessione già aperta con contesto di sede: l'hub la riprende dal server, non da memoria locale",
+]
+
+[requisiti.REQ-SEC-005]
+copertura = "completa"
+prove = [
+  "backend/tests/test_recupero_api.py::test_link_monouso_cambia_password_revoca_sessioni_e_non_apre_sessione",
+  "backend/tests/test_recupero_api.py::test_recupero_non_riattiva_un_sospeso",
+  "backend/tests/test_recupero_api.py::test_con_totp_attivo_il_recupero_chiede_il_codice",
+  "backend/tests/test_recupero_api.py::test_reset_totp_fuori_ambito_negato_e_in_ambito_consentito",
+]
+
+[requisiti.REQ-SEC-006]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sessioni_altrui.py::test_due_android_e_un_web_revoca_via_me_e_via_admin_le_altre_continuano",
+  "backend/tests/test_sessioni_altrui.py::test_stesso_evento_tecnico_da_due_dispositivi_si_esegue_una_sola_volta",
+  "backend/tests/test_sincronizzazione_api.py::test_due_telefoni_della_squadra_la_stessa_azione_vale_una_volta",
+]
+
+[requisiti.REQ-SEC-007]
+copertura = "completa"
+prove = [
+  "backend/tests/test_wipe_remoto.py::test_wipe_online_richiesta_consegna_conferma_e_sessioni_chiuse",
+  "backend/tests/test_wipe_remoto.py::test_wipe_con_telefono_offline_arriva_alla_riconnessione",
+  "mobile/test/wipe.test.ts::completo: nessuna voce, tutto cancellato tranne app_instance_id; credenziali dopo l'ack; schermata finale",
+  "mobile/test/chiave.test.ts::produce il PRAGMA a chiave grezza",
+  "mobile/test/wipe.test.ts::assente all'avvio: area dati chiusa, nessun rinnovo né handshake; presente dopo il retry: si prosegue",
+  "scripts/ci/android_emulatore.sh::DB cifrato",
+]
+
+[requisiti.REQ-SEC-008]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_conservazione_job.py::test_le_tre_righe_del_ca_con_il_ruolo_di_conservazione",
+  "backend/tests/test_conservazione_decidi.py::test_un_record_vincolato_si_conserva",
+]
+manca = "Il motore è provato con regole inventate; le durate vere le decide il titolare (TBD-11, TBD-13)"
+quando = "titolare"
+
+[requisiti.REQ-SEC-009]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sicurezza_api.py::test_ca_sec_009_01_cross_tenant_e_cambio_permesso_evento_protetto_e_alert_alla_direzione",
+  "backend/tests/test_sicurezza_api.py::test_a_e_o_con_query_o_corpo_malformati_ricevono_403_con_audit_e_la_d_il_422",
+  "backend/tests/test_autenticazione_servizio.py::test_audit_e_log_senza_credenziali_codici_token_username_o_origine",
+]
+
+[requisiti.REQ-SEC-010]
+copertura = "completa"
+prove = [
+  "backend/tests/test_mezzi_in_giro_api.py::test_ca_ops_009_e_sec_010_una_riga_per_mezzo_e_nessuno_storico",
+  "backend/tests/test_mezzi_in_giro_api.py::test_la_sorgente_non_parte_in_un_ambiente_protetto",
+  "mobile/test/nessuna-posizione.test.ts::src e App.tsx non usano API di posizione",
+]
+
+[requisiti.REQ-SEC-011]
+copertura = "completa"
+prove = [
+  "backend/tests/test_privacy_delegata.py::test_l_amministrativo_delegato_esporta_in_sede_e_non_oltre",
+  "backend/tests/test_privacy_delegata.py::test_una_delega_revocata_fra_anteprima_e_conferma_non_produce_effetti",
+  "backend/tests/test_privacy_delegata.py::test_blocco_legale_anteprima_e_conferma",
+]
+
+[requisiti.REQ-SEC-012]
+copertura = "completa"
+prove = [
+  "backend/tests/test_avvisi_incidenti.py::test_soglia_export_due_nessun_avviso_tre_avviso_quarto_aumenta_il_contatore",
+  "backend/tests/test_avvisi_incidenti.py::test_nessuna_sospensione_ne_blocco_dopo_l_avviso",
+  "backend/tests/test_avvisi_incidenti.py::test_revoca_e_wipe_lasciano_audit_e_avvisi_visibili_alla_direzione",
+  "backend/tests/test_autenticazione_servizio.py::test_cinque_liberi_poi_attesa_che_raddoppia_fino_a_quindici_minuti",
+]
+
+[requisiti.REQ-SEC-013]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_backup_oggetti.py::test_copy_and_restore_after_loss",
+  "backend/tests/test_riconciliazione_cancellazioni.py::test_dopo_il_ripristino_il_dato_ricompare_e_la_riconciliazione_lo_anonimizza_di_nuovo",
+  "scripts/ci/compose_smoke.sh::ripristino al punto scelto",
+]
+manca = "Provato su un solo computer e con pochi dati; manca la coda di un telefono rimasto senza rete durante il ripristino (SY-10) e lo staging"
+quando = "M11 ondata 4"
+
+[requisiti.REQ-SEC-014]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_configurazione.py::test_protected_environment_requires_tls_everywhere",
+  "backend/tests/test_allegati.py::test_signing_key_rotation_without_data_loss",
+  "backend/tests/test_totp.py::test_rotazione_la_chiave_precedente_decifra_la_nuova_cifra",
+  "scripts/ci/compose_smoke.sh::password di hcm_app ruotata",
+]
+manca = "La custodia delle chiavi in un servizio apposito (KMS) vuole il fornitore (TBD-25)"
+quando = "M12"
+
+[requisiti.REQ-SEC-015]
+copertura = "parziale"
+prove = [
+  "tests/harness/test_cancelli_ci.py::test_ogni_job_decide_l_unione_e_nessuno_fallisce_in_silenzio",
+  "tests/harness/test_cancelli_ci.py::test_la_release_passa_da_tutta_la_ci_e_non_pubblica_nulla",
+  "tests/rls/test_rls_isolation.py::test_tenant_cannot_read_other_tenant",
+  "tests/harness/test_merge_pr.py::test_red_ci_refused",
+  "tests/harness/test_npm_audit.py::test_avviso_nuovo_senza_eccezione_fallisce",
+]
+manca = "Manca il controllo di sicurezza fatto da un esterno (pentest) prima della produzione; controlli sull'API accesa nell'ondata 5"
+quando = "M11 ondata 5"
+
+[requisiti.REQ-SEC-016]
+copertura = "assente"
+manca = "Nessun fornitore è scelto (TBD-25): regioni e contratti si verificano allora"
+quando = "M12"
+
+[requisiti.REQ-REP-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_statistiche_api.py::test_ca_rep_001_solo_la_direzione_anche_con_deleghe_e_corpo_rotto",
+  "backend/tests/test_statistiche_cruscotto_api.py::test_ca_rep_001_la_pagina_si_personalizza_e_resta",
+]
+
+[requisiti.REQ-REP-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_statistiche_api.py::test_e01_coorti_ed_esiti_con_un_recupero",
+  "backend/tests/test_statistiche_api.py::test_calcolo_indipendente_su_due_sedi",
+  "backend/tests/test_statistiche_api.py::test_ca_rep_008_il_contratto_non_ha_persone_obiettivi_o_classifiche",
+]
+
+[requisiti.REQ-REP-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_statistiche_risorse_api.py::test_e03_due_persone_un_mezzo",
+  "backend/tests/test_statistiche_risorse_api.py::test_st_t11_attesa_nel_giro_senza_pausa_e_senza_margine",
+  "backend/tests/test_statistiche_risorse_api.py::test_st_t10_st_t12_st_t13_l_effettivo_non_si_deduce_dal_piano",
+]
+
+[requisiti.REQ-REP-004]
+copertura = "completa"
+prove = [
+  "backend/tests/test_statistiche_risorse_api.py::test_ca_rep_004_st_t15_due_qualifiche_una_persona",
+  "backend/tests/test_statistiche_risorse_api.py::test_calcolo_indipendente_minuto_per_minuto",
+  "backend/tests/test_statistiche_api.py::test_ca_rep_008_il_contratto_non_ha_persone_obiettivi_o_classifiche",
+]
+
+[requisiti.REQ-REP-005]
+copertura = "completa"
+prove = [
+  "backend/tests/test_tariffe_api.py::test_ca_rep_005_si_configura_e_si_calcola",
+  "backend/tests/test_statistiche_economia_api.py::test_ca_rep_005_gx_rep_005_ricavo_mancante_non_e_zero",
+  "backend/tests/test_statistiche_economia_api.py::test_il_costo_non_scrive_niente",
+]
+
+[requisiti.REQ-REP-006]
+copertura = "completa"
+prove = [
+  "backend/tests/test_statistiche_confronti_api.py::test_ca_rep_006_operatore_trasferito_e_rapporto_ponderato",
+  "backend/tests/test_statistiche_api.py::test_ca_rep_006_st_t23_rapporto_sull_unione_non_media",
+  "backend/tests/test_statistiche_api.py::test_sedi_solo_del_mandato_e_mai_un_altra_azienda",
+]
+
+[requisiti.REQ-REP-007]
+copertura = "completa"
+prove = [
+  "backend/tests/test_statistiche_report_api.py::test_ca_rep_007_un_modello_per_due_periodi",
+  "backend/tests/test_statistiche_report_api.py::test_ca_rep_007_st_t28_due_periodi_tre_formati_gli_stessi_numeri",
+  "backend/tests/test_statistiche_report_api.py::test_st_t32_un_modello_ricorda_le_scelte_e_non_avvia_niente",
+]
+
+[requisiti.REQ-REP-008]
+copertura = "completa"
+prove = [
+  "backend/tests/test_statistiche_api.py::test_ca_rep_008_il_contratto_non_ha_persone_obiettivi_o_classifiche",
+  "backend/tests/test_statistiche_api.py::test_st_t33_niente_formule_obiettivi_persone_o_periodi_impossibili",
+]
+
+[requisiti.REQ-REP-009]
+copertura = "completa"
+prove = [
+  "backend/tests/test_statistiche_api.py::test_ca_rep_009_mentre_si_calcola_le_urgenze_passano_e_la_coda_ha_un_limite",
+  "backend/tests/test_statistiche_report_api.py::test_la_coda_ha_un_limite_per_azienda_e_una_domanda_sbagliata_non_ci_entra",
+  "backend/tests/test_statistiche_economia_api.py::test_st_t22_tariffa_nuova_dopo_e_a_mezzanotte",
+]
+
+[requisiti.REQ-CFG-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_piattaforma_api.py::test_tv_cfg_001_due_aziende_prima_direzione_e_cambio_password",
+  "backend/tests/test_piattaforma_privilegi.py::test_il_gp_non_legge_ne_modifica_nessuna_tabella_d_azienda_oltre_al_registro",
+  "frontend/test/reale/hub.spec.ts::UA-12: il gestore attiva un'azienda, la sua Direzione entra e non vede i dati delle altre",
+]
+
+[requisiti.REQ-CFG-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_parametri_api.py::test_tv_cfg_002_azienda_ereditarieta_override_reset_e_storico",
+  "backend/tests/test_conflitti_api.py::test_sc_03_25_parametro_cambiato_visita_invariata_e_da_verificare_al_primo_evento",
+]
+
+[requisiti.REQ-CFG-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_delega_configurazione.py::test_tv_cfg_003_la_direzione_delega_e_l_amministrativo_configura_solo_la_sede_delegata",
+  "backend/tests/test_delega_configurazione.py::test_l_amministrativo_non_concede_ne_modifica_deleghe_e_eccezioni_nemmeno_con_la_delega",
+  "backend/tests/test_delega_configurazione.py::test_la_revoca_blocca_subito_anche_con_il_contesto_di_sede_gia_impostato",
+]
+
+[requisiti.REQ-CFG-004]
+copertura = "completa"
+prove = [
+  "backend/tests/test_parametri_api.py::test_tv_cfg_004_fuori_dal_consigliato_senza_conferma_rifiuto_senza_effetti_con_conferma_salvato",
+  "backend/tests/test_parametri_api.py::test_chiave_ignota_tipo_errato_fuori_limiti_e_corpo_rigido_non_scrivono",
+  "backend/tests/test_parametri_api.py::test_tv_cfg_002_azienda_ereditarieta_override_reset_e_storico",
+]
+
+[requisiti.REQ-CFG-005]
+copertura = "completa"
+prove = [
+  "backend/tests/test_marchio_api.py::test_tv_cfg_005_due_aziende_due_loghi_ognuna_vede_il_proprio",
+  "frontend/test/browser/hub.spec.ts::marchio: due aziende con nome e logo diversi, ognuna vede il proprio; la Direzione carica e toglie il logo",
+]
+
+[requisiti.REQ-CFG-006]
+copertura = "completa"
+prove = [
+  "backend/tests/test_prodotto_unico.py::test_tv_cfg_006_due_aziende_attivate_hanno_lo_stesso_prodotto",
+  "backend/tests/test_prodotto_unico.py::test_tv_cfg_006_il_contratto_non_ha_moduli_piani_ne_interruttori",
+  "backend/tests/test_mezzi_in_giro_api.py::test_la_sorgente_non_parte_in_un_ambiente_protetto",
+]
+
+[requisiti.REQ-CFG-007]
+copertura = "completa"
+prove = [
+  "backend/tests/test_cataloghi_api.py::test_tv_cfg_007_rinomina_e_disattivazione_di_una_qualifica_in_uso",
+  "backend/tests/test_operatori_api.py::test_qualifica_disattivata_non_si_assegna_le_gia_assegnate_restano_e_i_cataloghi_le_contano",
+]
+
+[requisiti.REQ-CFG-008]
+copertura = "completa"
+prove = [
+  "backend/tests/test_turni_formati_api.py::test_ca_cfg_008_due_formati_mappati_riusati_errore_bloccato_e_valido_confermato",
+  "backend/tests/test_turni_import_api.py::test_ca_sta_015_ultimo_excel_prevale_con_storico_e_fuori_ambito_invariato",
+  "backend/tests/test_conflitti_api.py::test_vis_001_import_incompatibile_non_annulla_la_confermata_e_la_segnala",
+]
+
+[requisiti.REQ-CFG-009]
+copertura = "completa"
+prove = [
+  "backend/tests/test_azienda_stato.py::test_sv_31_azienda_a_disattivata_mentre_b_lavora",
+  "backend/tests/test_azienda_stato.py::test_la_rotta_disattiva_e_riattiva_con_versione_motivo_e_conferma",
+  "backend/tests/test_revoca_riconnessione.py::test_azienda_disattivata_alla_riconnessione",
+]
+
+[requisiti.REQ-CFG-010]
+copertura = "completa"
+prove = [
+  "backend/tests/test_onboarding_api.py::test_tv_cfg_010_interrompere_riprendere_avvio_impedito_completare",
+  "frontend/test/unit/onboarding.test.tsx::completamento: conferma, risposta del server, poi si torna all'hub normale",
+]
+
+[requisiti.REQ-ARC-001]
+copertura = "completa"
+prove = [
+  "backend/tests/test_architettura.py::test_heavy_work_in_workers_does_not_block_api",
+  "backend/tests/test_architettura.py::test_worker_proposal_is_revalidated_by_db_at_confirmation",
+  "scripts/ci/compose_smoke.sh::worker scalato senza riavviare",
+]
+
+[requisiti.REQ-ARC-002]
+copertura = "completa"
+prove = [
+  "backend/tests/test_openapi.py::test_registered_contract_matches_code",
+  "backend/tests/test_worker.py::test_worker_runs_as_separate_process",
+  "backend/tests/test_db.py::test_ping_true_on_real_postgres",
+]
+
+[requisiti.REQ-ARC-003]
+copertura = "completa"
+prove = [
+  "frontend/test/unit/tipi.test.ts::tipi API allineati al contratto backend/openapi.json",
+  "frontend/test/unit/app.test.tsx::risposta 403 del backend: accesso negato e nessun dato mostrato",
+  "scripts/ci/compose_smoke.sh::parla con l'API vera",
+]
+
+[requisiti.REQ-ARC-004]
+copertura = "parziale"
+prove = [
+  "scripts/ci/android_emulatore.sh::installa l'APK standalone",
+  "mobile/test/chiave.test.ts::produce il PRAGMA a chiave grezza",
+  "mobile/test/lavoro.test.ts::arrivo, inizio e fine senza rete, app riavviata, invio in ordine con l'ora in cui sono avvenuti, niente doppioni",
+]
+manca = "Provato solo sull'emulatore: nessun telefono vero (residuo n.4 di G-M05)"
+quando = "titolare"
+
+[requisiti.REQ-ARC-005]
+copertura = "completa"
+prove = [
+  "backend/tests/test_isolamento_cross_tenant.py::test_db_ogni_azienda_vede_solo_le_proprie_righe",
+  "backend/tests/test_isolamento_cross_tenant.py::test_job_messaggio_alterato_verso_altro_tenant_non_viene_eseguito",
+  "backend/tests/test_isolamento_cross_tenant.py::test_oggetti_chiavi_per_tenant_ricerca_e_rimozione_isolate",
+  "backend/tests/test_isolamento_cross_tenant.py::test_cache_chiavi_e_invalidazioni_per_tenant",
+  "backend/tests/test_isolamento_cross_tenant.py::test_push_finto_riceve_solo_notifiche_del_proprio_tenant",
+  "backend/tests/test_tenant_percorso.py::test_dinamico_ogni_rotta_con_il_tenant_di_un_altro_e_404_uniforme_senza_effetti",
+]
+
+[requisiti.REQ-ARC-006]
+copertura = "completa"
+prove = [
+  "backend/tests/test_motore.py::test_solo_solutore_conosce_ortools_e_il_motore_e_puro",
+  "backend/tests/test_motore_oracolo.py::test_il_motore_trova_e_dimostra_l_ottimo_enumerato",
+  "tests/harness/test_dependency_registry.py::test_license_not_allowed_fails",
+]
+
+[requisiti.REQ-ARC-007]
+copertura = "completa"
+prove = [
+  "backend/tests/test_jobs.py::test_p1_served_while_p4_saturated_and_p4_not_starved",
+  "backend/tests/test_jobs.py::test_dedup_and_duplicate_delivery_execute_once",
+  "backend/tests/test_jobs.py::test_crashed_worker_job_recovered_once",
+]
+
+[requisiti.REQ-ARC-008]
+copertura = "completa"
+prove = [
+  "backend/tests/test_realtime.py::test_interrupted_websocket_recovers_missed_events_without_duplicates",
+  "backend/tests/test_realtime.py::test_scope_revocation_stops_events_and_session_revocation_closes",
+]
+
+[requisiti.REQ-ARC-009]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sincronizzazione_api.py::test_ca_ops_007_una_mattina_senza_rete_arriva_una_volta_sola_con_gli_orari_veri",
+  "backend/tests/test_sincronizzazione_api.py::test_due_telefoni_della_squadra_la_stessa_azione_vale_una_volta",
+  "backend/tests/test_sincronizzazione_api.py::test_stesso_id_con_dati_diversi_e_lotti_insieme",
+  "backend/tests/test_revoca_riconnessione.py::test_sessione_revocata_dall_amministratore_alla_riconnessione",
+]
+
+[requisiti.REQ-ARC-010]
+copertura = "completa"
+prove = [
+  "backend/tests/test_allegati.py::test_clean_file_released_and_eicar_kept_in_quarantine",
+  "backend/tests/test_allegati.py::test_signed_links_expire_and_are_bound_to_tenant",
+  "backend/tests/test_allegati.py::test_coordinated_removal_of_index_and_storage",
+]
+
+[requisiti.REQ-ARC-011]
+copertura = "completa"
+prove = [
+  "backend/tests/test_cache.py::test_stale_cache_does_not_allow_conflicting_confirmation",
+  "backend/tests/test_cache.py::test_cache_failure_falls_back_to_source",
+]
+
+[requisiti.REQ-ARC-012]
+copertura = "completa"
+prove = [
+  "backend/tests/test_metriche.py::test_blocked_queue_visible_as_messages_without_consumers",
+  "backend/tests/test_osservabilita.py::test_forbidden_keys_removed_and_url_credentials_masked",
+  "scripts/ci/compose_smoke.sh::coda bloccata e backup fallito arrivano",
+]
+
+[requisiti.REQ-ARC-013]
+copertura = "parziale"
+prove = [
+  "scripts/ci/compose_smoke.sh::dato conservato dopo la ricreazione",
+  "scripts/ci/compose_smoke.sh::ambiente ci-b ha un volume proprio",
+  ".github/workflows/ci.yml::Scansione immagine",
+]
+manca = "Manca lo staging (DEC-17): provato con i container in CI"
+quando = "M12"
+
+[requisiti.REQ-ARC-014]
+copertura = "parziale"
+prove = [
+  "tests/harness/test_cancelli_ci.py::test_la_release_passa_da_tutta_la_ci_e_non_pubblica_nulla",
+  "backend/tests/test_integrity.py::test_migrations_upgrade_downgrade_upgrade",
+  "tests/harness/test_merge_pr.py::test_red_ci_refused",
+]
+manca = "Non è provata la versione precedente dell'app dopo una migrazione e il suo annullamento"
+quando = "M11 ondata 4"
+
+[requisiti.REQ-ARC-015]
+copertura = "assente"
+manca = "Aggiornamento dell'app facoltativo e obbligatorio: attività W-ARC-015 di M12, non ancora realizzata"
+quando = "M12"
+
+[requisiti.REQ-ARC-016]
+copertura = "completa"
+prove = [
+  "backend/tests/test_integrazioni.py::test_routes_outage_degrades_only_eta_not_email",
+  "backend/tests/test_integrazioni.py::test_cost_increase_is_measured_but_never_cuts_calls",
+  "backend/tests/test_integrazioni.py::test_one_provider_per_service_no_automatic_switch",
+]
+
+[requisiti.REQ-ARC-017]
+copertura = "completa"
+prove = [
+  "backend/tests/test_integrity.py::test_concurrent_confirmations_at_most_one_valid",
+  "backend/tests/test_conflitti_api.py::test_vis_001_import_incompatibile_non_annulla_la_confermata_e_la_segnala",
+]
+
+[requisiti.REQ-ARC-018]
+copertura = "completa"
+prove = [
+  "backend/tests/test_benchmark.py::test_nessuna_violazione_e_l_esito_atteso",
+  "backend/tests/test_benchmark.py::test_stesso_seme_stesso_caso_e_semi_separati",
+  "backend/tests/test_motore.py::test_impossibile_e_dimostrato_solo_se_nemmeno_da_sola_ci_sta",
+]
+
+[requisiti.REQ-ARC-019]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_dati_sintetici.py::test_stesso_seme_stessi_byte",
+  "backend/tests/test_benchmark.py::test_nessuna_violazione_e_l_esito_atteso",
+  "tests/harness/test_mappa_prove.py::test_la_mappa_vera_torna_e_la_tabella_e_aggiornata",
+]
+manca = "È l'attività di M11: mancano dati su misura grande, carico, guasti sotto carico e misure dei tempi"
+quando = "M11 ondata 2"
+
+[requisiti.REQ-ARC-020]
+copertura = "parziale"
+prove = [
+  "tests/harness/test_mappa_prove.py::test_la_mappa_vera_torna_e_la_tabella_e_aggiornata",
+  "tests/harness/test_cancelli_ci.py::test_ogni_job_decide_l_unione_e_nessuno_fallisce_in_silenzio",
+]
+manca = "Si chiude con il report di gate G-M11"
+quando = "M11 ondata 7"
+
+[scenari.UA-01]
+copertura = "completa"
+prove = [
+  "frontend/test/reale/hub.spec.ts::UA-01: da una richiesta alla visita confermata, subito in agenda anche per la collega",
+]
+
+[scenari.UA-02]
+copertura = "completa"
+prove = [
+  "frontend/test/reale/hub.spec.ts::UA-02: serie oltre i turni inseriti, si confermano solo le occorrenze coperte",
+  "frontend/test/reale/hub.spec.ts::serie: la proposta dice chi ci va e quante volte",
+]
+
+[scenari.UA-03]
+copertura = "parziale"
+prove = [
+  "frontend/test/reale/hub.spec.ts::urgenza: il sistema dice dove ha cercato, propone gli orari e nulla cambia prima della conferma",
+  "backend/tests/test_urgenze_api.py::test_ca_urg_002_confermata_solo_con_la_verifica_di_ogni_visita_ritardata",
+  "frontend/test/browser/hub.spec.ts::urgenza: la visita che ritarda si vede prima di scegliere e vuole la sua verifica col paziente",
+]
+manca = "Contro il server vero manca il caso con più pazienti in ritardo nello stesso giro"
+quando = "M11 ondata 7"
+
+[scenari.UA-04]
+copertura = "completa"
+prove = [
+  "frontend/test/reale/hub.spec.ts::UA-04: un operatore manca, il sistema propone come riorganizzare le sue visite e cambia solo dopo la conferma",
+  "backend/tests/test_scenari_api.py::test_ca_veh_005_il_piano_non_riusa_il_mezzo_e_aspetta_il_rientro_della_squadra",
+  "backend/tests/test_conflitti_api.py::test_import_con_un_rimedio_vero",
+  "frontend/test/reale/operatore.spec.ts::UA-08: visita passata a un'altra persona mentre chi l'aveva è senza rete; la squadra nuova aspetta che l'ufficio lo avvisi",
+]
+
+[scenari.UA-05]
+copertura = "completa"
+prove = [
+  "frontend/test/reale/hub.spec.ts::UA-05: due amministrativi sulla stessa visita, conflitto leggibile e nessuna sovrascrittura",
+]
+
+[scenari.UA-06]
+copertura = "completa"
+prove = [
+  "frontend/test/reale/operatore.spec.ts::UA-06 e UA-07: il giro registrato dal telefono si vede nell'ufficio, una volta sola",
+  "scripts/ci/android_emulatore.sh::mappa del giorno",
+]
+
+[scenari.UA-07]
+copertura = "completa"
+prove = [
+  "frontend/test/reale/operatore.spec.ts::UA-06 e UA-07: il giro registrato dal telefono si vede nell'ufficio, una volta sola",
+  "backend/tests/test_agenda_api.py::test_ca_ops_005_e_006_non_eseguita_con_motivo_senza_attese_e_senza_riprogrammare",
+  "backend/tests/test_sincronizzazione_api.py::test_visita_interrotta_senza_rete_arriva_con_motivo_e_un_solo_avviso",
+]
+
+[scenari.UA-08]
+copertura = "completa"
+prove = [
+  "frontend/test/reale/operatore.spec.ts::UA-08: visita passata a un'altra persona mentre chi l'aveva è senza rete; la squadra nuova aspetta che l'ufficio lo avvisi",
+]
+
+[scenari.UA-09]
+copertura = "completa"
+prove = [
+  "frontend/test/reale/comunicazioni.spec.ts::UA-09: un urgente trova sempre chi se ne occupa; annuncio e avvisi solo in turno",
+]
+
+[scenari.UA-10]
+copertura = "completa"
+prove = [
+  "frontend/test/reale/hub.spec.ts::UA-10, statistiche: la Direzione calcola sulle due sedi, le sedi una per volta fanno il totale, l'ufficio non ha la voce",
+  "frontend/test/reale/hub.spec.ts::UA-10, statistiche: le sedi a confronto e i giorni uno per uno tornano con il totale, la vista salvata si ritrova al nuovo accesso",
+  "frontend/test/reale/hub.spec.ts::UA-10, statistiche: un numero si approfondisce fino a una sede, un modello prepara in coda il report e il file ha gli stessi numeri",
+]
+
+[scenari.UA-11]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_privacy_delegata.py::test_l_amministrativo_delegato_esporta_in_sede_e_non_oltre",
+  "backend/tests/test_permessi_api.py::test_delega_per_sede_effetto_revoca_e_nessuna_estensione",
+  "backend/tests/test_sicurezza_api.py::test_ca_sec_009_01_cross_tenant_e_cambio_permesso_evento_protetto_e_alert_alla_direzione",
+  "frontend/test/unit/gestione.test.tsx::deleghe: concessione di configurazione sulla sede A con conferma e If-Match, poi revoca",
+]
+manca = "Manca il percorso intero nel browser contro il server vero"
+quando = "M11 ondata 7"
+
+[scenari.UA-12]
+copertura = "completa"
+prove = [
+  "frontend/test/reale/hub.spec.ts::UA-12: il gestore attiva un'azienda, la sua Direzione entra e non vede i dati delle altre",
+  "backend/tests/test_onboarding_api.py::test_tv_cfg_010_interrompere_riprendere_avvio_impedito_completare",
+]
+
+[scenari.SY-01]
+copertura = "completa"
+prove = [
+  "mobile/test/coda.test.ts::i pendenti sopravvivono al riavvio dell'app (stesso archivio, nuova coda)",
+  "mobile/test/lavoro.test.ts::una conferma resta nota anche se l'app si chiude prima della rilettura e la rete sparisce",
+  "mobile/test/coda.test.ts::se il telefono non riesce ad annotare la conferma la voce resta, e il reinvio è un duplicato",
+]
+
+[scenari.SY-02]
+copertura = "completa"
+prove = [
+  "mobile/test/coda.test.ts::ACK perso: il reinvio usa lo stesso ID e il server applica una sola volta",
+  "backend/tests/test_sincronizzazione_api.py::test_ca_ops_007_una_mattina_senza_rete_arriva_una_volta_sola_con_gli_orari_veri",
+]
+
+[scenari.SY-03]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sincronizzazione_api.py::test_due_telefoni_della_squadra_la_stessa_azione_vale_una_volta",
+  "backend/tests/test_sincronizzazione_api.py::test_stesso_id_con_dati_diversi_e_lotti_insieme",
+]
+
+[scenari.SY-04]
+copertura = "completa"
+prove = [
+  "backend/tests/test_passaggi_api.py::test_ca_com_002_la_squadra_nuova_aspetta_la_verifica_dell_ufficio",
+]
+
+[scenari.SY-05]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sincronizzazione_api.py::test_fuori_dal_titolo_non_si_applica_salvo_chiudere_la_visita_aperta",
+  "backend/tests/test_sincronizzazione_api.py::test_oltre_due_ore_dalla_scadenza_nemmeno_la_chiusura",
+  "mobile/test/porta-offline.test.ts::dopo la scadenza, entro 2 h: la visita aperta si chiude, altro no; la coda non si cancella",
+]
+
+[scenari.SY-06]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sincronizzazione_api.py::test_dopo_la_chiusura_dell_accesso_decide_l_ufficio",
+  "backend/tests/test_revoca_riconnessione.py::test_sessione_revocata_dall_amministratore_alla_riconnessione",
+  "mobile/test/revoca.test.ts::senza sessione verificata la riconnessione non invia nulla prima del rinnovo e dell'handshake",
+]
+
+[scenari.SY-07]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sincronizzazione_api.py::test_rimaste_sul_telefono_cancellato_arrivano_all_ufficio_e_non_si_applicano",
+  "backend/tests/test_wipe_remoto.py::test_wipe_con_telefono_offline_arriva_alla_riconnessione",
+  "mobile/test/wipe.test.ts::parziale: le voci non inviate restano cifrate, da_verificare, con dati intatti; ack con il numero",
+]
+
+[scenari.SY-08]
+copertura = "assente"
+manca = "L'aggiornamento obbligatorio dell'app è l'attività W-ARC-015 di M12"
+quando = "M12"
+
+[scenari.SY-09]
+copertura = "completa"
+prove = [
+  "backend/tests/test_trasferimenti_api.py::test_int_09_titolo_offline_della_sede_di_origine_revocato_al_reconnect_nessun_titolo_oltre_il_confine",
+  "mobile/test/messaggi.test.ts::con un trasferimento la conversazione di prima si toglie dal telefono e al ritorno si ritrova",
+]
+
+[scenari.SY-10]
+copertura = "assente"
+manca = "Ripristino del database mentre un telefono è ancora senza rete: mai provato"
+quando = "M11 ondata 4"
+
+[scenari.FT-01]
+copertura = "completa"
+prove = [
+  "backend/tests/test_jobs.py::test_crashed_worker_job_recovered_once",
+  "backend/tests/test_jobs.py::test_dedup_and_duplicate_delivery_execute_once",
+  "backend/tests/test_riesame_api.py::test_presa_persa_il_primo_worker_non_sovrascrive_l_esito",
+]
+
+[scenari.FT-02]
+copertura = "completa"
+prove = [
+  "backend/tests/test_isolamento_cross_tenant.py::test_relay_con_broker_irraggiungibile_non_segna_nulla_e_non_ferma_gli_altri",
+  "backend/tests/test_riesame_api.py::test_broker_irraggiungibile_il_job_resta_salvato",
+]
+
+[scenari.FT-03]
+copertura = "completa"
+prove = [
+  "backend/tests/test_realtime.py::test_interrupted_websocket_recovers_missed_events_without_duplicates",
+  "backend/tests/test_realtime.py::test_rest_catch_up_matches_websocket_cursor",
+]
+
+[scenari.FT-04]
+copertura = "completa"
+prove = [
+  "backend/tests/test_stime_api.py::test_opt_016_int_13_servizio_fermo_senza_stime_valide",
+  "backend/tests/test_stime_api.py::test_una_risposta_senza_durata_non_diventa_zero",
+  "backend/tests/test_stime_api.py::test_opt_016_dopo_troppi_errori_non_si_insiste",
+]
+
+[scenari.FT-05]
+copertura = "completa"
+prove = [
+  "backend/tests/test_mezzi_in_giro_api.py::test_ca_ops_010_segnale_perso_e_ritrovato",
+  "backend/tests/test_mezzi_in_giro_api.py::test_un_dato_vecchio_futuro_o_di_altri_non_entra",
+]
+
+[scenari.FT-06]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_posta.py::test_guasti_dell_adattatore_danno_fallito_e_mai_un_errore",
+  "backend/tests/test_posta.py::test_timeout_e_circuito_aperto",
+]
+manca = "Le notifiche ad app chiusa non ci sono (TBD-23) e l'email è finta: con i fornitori veri si prova allora"
+quando = "titolare"
+
+[scenari.FT-07]
+copertura = "completa"
+prove = [
+  "backend/tests/test_allegati_messaggi_api.py::test_antivirus_o_archivio_fermi",
+  "backend/tests/test_allegati.py::test_antivirus_down_keeps_file_in_quarantine",
+]
+
+[scenari.FT-08]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_pianificazione_api.py::test_conferma_errori_del_database_simulati_mai_500",
+  "frontend/test/unit/pianificazione.test.tsx::rete: il retry riusa la stessa Idempotency-Key e non dichiara nulla; con un corpo diverso la chiave cambia",
+]
+manca = "Errori simulati: manca il database fermato davvero durante una conferma"
+quando = "M11 ondata 3"
+
+[scenari.FT-09]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_integrity.py::test_migrations_upgrade_downgrade_upgrade",
+  "tests/harness/test_cancelli_ci.py::test_la_release_passa_da_tutta_la_ci_e_non_pubblica_nulla",
+]
+manca = "Manca la prova di una versione sbagliata e del ritorno alla precedente"
+quando = "M11 ondata 4"
+
+[scenari.FT-10]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_metriche.py::test_backup_failure_keeps_last_success",
+  "scripts/ci/compose_smoke.sh::coda bloccata e backup fallito arrivano",
+]
+manca = "Manca l'allarme quando l'archivio dei registri resta indietro, cioè il rischio di perdere più di 5 minuti"
+quando = "M11 ondata 4"
+
+[scenari.FT-11]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_backup_oggetti.py::test_copy_and_restore_after_loss",
+  "backend/tests/test_backup_oggetti.py::test_consistency_flags_missing_orphan_and_altered",
+  "scripts/ci/compose_smoke.sh::ripristino al punto scelto",
+]
+manca = "Manca il ripristino con le chiavi di cifratura e le ricevute dei telefoni"
+quando = "M11 ondata 4"
+
+[scenari.FT-12]
+copertura = "parziale"
+prove = [
+  "mobile/test/porta-offline.test.ts::dopo la scadenza, entro 2 h: la visita aperta si chiude, altro no; la coda non si cancella",
+  "mobile/test/coda.test.ts::conserva le operazioni offline e le invia in ordine quando torna la rete",
+]
+manca = "Manca un guasto lungo con più telefoni che tornano insieme"
+quando = "M11 ondata 4"
+
+[scenari.ST-01]
+copertura = "completa"
+prove = [
+  "backend/tests/test_isolamento_cross_tenant.py::test_db_ogni_azienda_vede_solo_le_proprie_righe",
+  "backend/tests/test_tenant_percorso.py::test_dinamico_ogni_rotta_con_il_tenant_di_un_altro_e_404_uniforme_senza_effetti",
+  "tests/rls/test_rls_isolation.py::test_tenant_cannot_read_other_tenant",
+]
+
+[scenari.ST-02]
+copertura = "completa"
+prove = [
+  "backend/tests/test_account_api.py::test_st02_sede_diversa_account_assente_e_404_uniforme",
+  "backend/tests/test_sede_attiva.py::test_sede_di_altra_azienda_o_fuori_ambito_nel_percorso_e_404_con_audit",
+  "backend/tests/test_notifiche_api.py::test_ca_hub_017_avvisi_di_un_altra_sede_senza_nessun_diritto_in_piu",
+]
+
+[scenari.ST-03]
+copertura = "completa"
+prove = [
+  "backend/tests/test_contesto.py::test_contesto_non_sopravvive_a_commit_rollback_ed_errore",
+  "backend/tests/test_isolamento_cross_tenant.py::test_pool_asincrono_riusato_dopo_rollback_ed_errore",
+  "tests/rls/test_rls_isolation.py::test_context_does_not_leak_on_reused_connection",
+]
+
+[scenari.ST-04]
+copertura = "completa"
+prove = [
+  "backend/tests/test_permessi_api.py::test_matrice_valori_attesi_scritti_a_mano",
+  "backend/tests/test_permessi_api.py::test_la_direzione_non_concede_a_se_stessa_ne_ad_altri_d",
+  "backend/tests/test_permessi_api.py::test_sostituzione_e_un_diff_idempotente_con_audit_per_voce",
+]
+
+[scenari.ST-05]
+copertura = "completa"
+prove = [
+  "backend/tests/test_autenticazione_servizio.py::test_cinque_liberi_poi_attesa_che_raddoppia_fino_a_quindici_minuti",
+  "backend/tests/test_autenticazione_servizio.py::test_sei_casi_stesso_401_e_un_solo_argon2_per_ramo",
+  "backend/tests/test_recupero_api.py::test_link_monouso_cambia_password_revoca_sessioni_e_non_apre_sessione",
+  "backend/tests/test_recupero_api.py::test_avvio_sempre_202_uguale_e_email_solo_agli_idonei",
+]
+
+[scenari.ST-06]
+copertura = "completa"
+prove = [
+  "backend/tests/test_autenticazione_servizio.py::test_totp_setup_attivazione_e_revisione",
+  "backend/tests/test_autenticazione_servizio.py::test_totp_disattivazione_richiede_password_e_codice",
+  "backend/tests/test_recupero_api.py::test_con_totp_attivo_il_recupero_chiede_il_codice",
+]
+
+[scenari.ST-07]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sessioni_altrui.py::test_due_android_e_un_web_revoca_via_me_e_via_admin_le_altre_continuano",
+  "backend/tests/test_account_api.py::test_sospensione_ha_effetto_subito_sessione_e_websocket",
+]
+
+[scenari.ST-08]
+copertura = "completa"
+prove = [
+  "backend/tests/test_titolo_offline.py::test_titolo_scaduto_non_e_riattivato_dal_reconnect",
+  "backend/tests/test_wipe_remoto.py::test_wipe_con_telefono_offline_arriva_alla_riconnessione",
+  "mobile/test/porta-offline.test.ts::nega il nuovo con titolo scaduto, revocato, assente, non disponibile",
+]
+
+[scenari.ST-09]
+copertura = "completa"
+prove = [
+  "backend/tests/test_allegati.py::test_clean_file_released_and_eicar_kept_in_quarantine",
+  "backend/tests/test_allegati_messaggi_api.py::test_sv_21_un_file_infetto_resta_fuori",
+  "backend/tests/test_testo_file.py::test_i_programmi_non_hanno_la_rete",
+  "backend/tests/test_testo_file.py::test_office_ostile_o_guasto",
+]
+
+[scenari.ST-10]
+copertura = "completa"
+prove = [
+  "backend/tests/test_statistiche_report_api.py::test_st_t29_sede_o_ruolo_tolti_prima_e_dopo_il_calcolo",
+  "backend/tests/test_allegati.py::test_signed_links_expire_and_are_bound_to_tenant",
+  "backend/tests/test_realtime.py::test_scope_revocation_stops_events_and_session_revocation_closes",
+]
+
+[scenari.ST-11]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sicurezza_api.py::test_a_e_o_con_query_o_corpo_malformati_ricevono_403_con_audit_e_la_d_il_422",
+  "backend/tests/test_esportazioni_api.py::test_sv_28_molti_elenchi_di_persone_in_un_ora_avvisano_la_direzione_senza_bloccare",
+  "backend/tests/test_osservabilita.py::test_forbidden_keys_removed_and_url_credentials_masked",
+]
+
+[scenari.ST-12]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_privacy_delegata.py::test_blocco_legale_anteprima_e_conferma",
+  "backend/tests/test_cancellazione_account.py::test_con_un_blocco_legale_attivo_l_anonimizzazione_e_negata_poi_si_puo",
+]
+manca = "Provato sugli account; l'esportazione dei dati di un account non elenca bozze e viste, e per i pazienti mancano le durate"
+quando = "M11 ondata 5"
+
+[scenari.ST-13]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_riconciliazione_cancellazioni.py::test_dopo_il_ripristino_il_dato_ricompare_e_la_riconciliazione_lo_anonimizza_di_nuovo",
+]
+manca = "Provate le cancellazioni; le revoche successive al punto di ripristino no"
+quando = "M11 ondata 4"
+
+[scenari.ST-14]
+copertura = "completa"
+prove = [
+  "backend/tests/test_storico_immutabile_api.py::test_ca_his_001_01_modifica_diretta_negata_runtime_proprietario_e_api",
+  "backend/tests/test_storico_immutabile_api.py::test_ca_his_001_01_rettifica_consentita_nuovo_evento_originale_intatto",
+]
+
+[scenari.ST-15]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_turni_import_regole.py::test_file_rifiutati",
+  "backend/tests/test_formati_file.py::test_zip_che_esplodono",
+  "backend/tests/test_cruscotto_api.py::test_ricerca_limiti_e_caratteri_speciali",
+]
+manca = "Manca un giro automatico di dati ostili su tutte le rotte"
+quando = "M11 ondata 5"
+
+[scenari.ST-16]
+copertura = "completa"
+prove = [
+  ".github/workflows/ci.yml::Scansione segreti su tutta la storia",
+  "scripts/ci/compose_smoke.sh::nessuna password nei log",
+  "backend/tests/test_ticket.py::test_ambiente_protetto_senza_chiavi_di_accesso_non_parte",
+]
+
+[scenari.ST-17]
+copertura = "completa"
+prove = [
+  "backend/tests/test_mezzi_in_giro_api.py::test_ca_ops_009_e_sec_010_una_riga_per_mezzo_e_nessuno_storico",
+  "backend/tests/test_mezzi_in_giro_api.py::test_un_giorno_dopo_il_punto_sparisce_ma_l_avviso_resta",
+  "mobile/test/nessuna-posizione.test.ts::app.json blocca i permessi di posizione",
+]
+
+[scenari.ST-18]
+copertura = "completa"
+prove = [
+  "backend/tests/test_azienda_stato.py::test_sv_31_azienda_a_disattivata_mentre_b_lavora",
+  "backend/tests/test_revoca_riconnessione.py::test_azienda_disattivata_alla_riconnessione",
+]
+
+[scenari.LD-01]
+copertura = "parziale"
+prove = [
+  "backend/tests/benchmark_api.py::def test_tempi_attraverso_l_api",
+]
+manca = "Misure a mano di M07, su 40 visite e una richiesta per volta"
+quando = "M11 ondata 2"
+
+[scenari.LD-02]
+copertura = "assente"
+manca = "Carico crescente con più persone insieme: mai misurato"
+quando = "M11 ondata 2"
+
+[scenari.LD-03]
+copertura = "assente"
+manca = "Oltre il limite: dove si ferma e come si riprende"
+quando = "M11 ondata 3"
+
+[scenari.LD-04]
+copertura = "assente"
+manca = "Picco improvviso di urgenze, accessi e rientri in rete"
+quando = "M11 ondata 3"
+
+[scenari.LD-05]
+copertura = "assente"
+manca = "Ore di lavoro continuo: memoria, code, connessioni"
+quando = "M11 ondata 3"
+
+[scenari.LD-06]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_jobs.py::test_p1_served_while_p4_saturated_and_p4_not_starved",
+  "backend/tests/test_statistiche_api.py::test_ca_rep_009_mentre_si_calcola_le_urgenze_passano_e_la_coda_ha_un_limite",
+]
+manca = "La precedenza è provata; mancano le misure con report, file e import insieme"
+quando = "M11 ondata 3"
+
+[scenari.LD-07]
+copertura = "assente"
+manca = "Molti telefoni che tornano in rete insieme"
+quando = "M11 ondata 3"
+
+[scenari.LD-08]
+copertura = "assente"
+manca = "Confronto fra tutto insieme e lavori separati: su una macchina sola, lo staging non c'è"
+quando = "M11 ondata 3"
+
+[scenari.LD-09]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_jobs.py::test_transient_errors_retried_then_completed",
+  "backend/tests/test_stime_api.py::test_opt_016_dopo_troppi_errori_non_si_insiste",
+]
+manca = "Guasti provati uno alla volta, mai sotto carico"
+quando = "M11 ondata 3"
+
+[scenari.MT-01]
+copertura = "completa"
+prove = [
+  "backend/tests/test_validatore.py::test_posti_scoperti_o_operatore_senza_qualifica_o_sconosciuto",
+  "backend/tests/test_idoneita.py::test_ca_sta_001_01_due_qualifiche_proponibile_per_le_idonee_escluso_per_la_mancante",
+]
+
+[scenari.MT-02]
+copertura = "completa"
+prove = [
+  "backend/tests/test_assegnazione_veicoli.py::test_ca_due_visite_simultanee_e_un_veicolo_non_entrambe",
+  "backend/tests/test_occupazioni.py::test_sc_03_11_conferme_concorrenti_dello_stesso_mezzo_vince_una",
+]
+
+[scenari.MT-03]
+copertura = "completa"
+prove = [
+  "backend/tests/test_fattibilita.py::test_ca_sta_016_rientro_oltre_turno_rifiutato_e_rientro_entro_turno_ammesso",
+  "backend/tests/test_slot.py::test_tv_sta_016_il_rientro_oltre_il_turno_toglie_gli_orari_tardivi",
+]
+
+[scenari.MT-04]
+copertura = "completa"
+prove = [
+  "backend/tests/test_fattibilita.py::test_pause_mai_attraversate_ne_dal_servizio_ne_dai_viaggi",
+  "backend/tests/test_slot.py::test_pausa_non_si_attraversa",
+]
+
+[scenari.MT-05]
+copertura = "completa"
+prove = [
+  "backend/tests/test_equipaggi.py::test_ca_due_mezzi_sincronizzati_contemporaneita_entro_d16",
+  "backend/tests/test_equipaggi.py::test_ca_contemporaneita_presenza_per_tutta_la_visita",
+]
+
+[scenari.MT-06]
+copertura = "completa"
+prove = [
+  "backend/tests/test_giri.py::test_mat_013_sopra_la_soglia_si_passa_dalla_sede_sotto_si_resta_fuori",
+  "backend/tests/test_previsioni.py::test_ca_ops_002_si_rientra_solo_se_il_vuoto_e_lungo_e_la_strada_lo_permette",
+]
+
+[scenari.MT-07]
+copertura = "completa"
+prove = [
+  "backend/tests/test_viaggi.py::test_distanza_e_minuti_per_eccesso_con_asimmetria",
+  "backend/tests/test_viaggi.py::test_fasce_di_punta_nell_ora_locale_estremo_finale_escluso",
+  "backend/tests/test_viaggi.py::test_una_stima_vale_per_direzione_e_ora_locale_di_partenza",
+]
+
+[scenari.MT-08]
+copertura = "completa"
+prove = [
+  "backend/tests/test_slot.py::test_ca_opt_008_il_primo_istante_possibile_sale_al_quarto_d_ora_solo_se_ci_sta",
+  "backend/tests/test_agenda_api.py::test_ca_app_002_arrivo_inizio_fine_con_i_tempi_veri",
+]
+
+[scenari.MT-09]
+copertura = "completa"
+prove = [
+  "backend/tests/test_giri.py::test_mt_13_a_ogni_orario_una_sola_combinazione_la_meno_cara",
+  "backend/tests/test_giri_oracolo.py::test_l09_ogni_orario_ha_il_costo_minimo_enumerato",
+]
+
+[scenari.MT-10]
+copertura = "completa"
+prove = [
+  "backend/tests/test_giri.py::test_mt_14_cinque_visibili_e_gli_altri_restano_accessibili",
+  "backend/tests/test_slot.py::test_date_alternative_le_piu_vicine_prima_e_dopo_senza_altre_occorrenze_della_riga",
+  "backend/tests/test_slot.py::test_ordine_per_costo_poi_orario_e_cinque_visibili_con_cursore",
+]
+
+[scenari.MT-11]
+copertura = "completa"
+prove = [
+  "backend/tests/test_urgenze.py::test_il_territorio_viene_prima_della_sede_anche_se_costa_di_piu",
+]
+
+[scenari.MT-12]
+copertura = "completa"
+prove = [
+  "backend/tests/test_urgenze.py::test_il_ritardo_si_propaga_e_l_attesa_lo_assorbe",
+  "backend/tests/test_urgenze.py::test_mt12_oltre_la_soglia_non_e_proposto_e_nessuno_lo_puo_forzare",
+]
+
+[scenari.MT-13]
+copertura = "completa"
+prove = [
+  "backend/tests/test_continuita.py::test_ca_ricorrenza_entro_tolleranza_vince_la_continuita_mt_21",
+  "backend/tests/test_continuita.py::test_ca_ricorrenza_non_riduce_copertura_ne_validita_mt_22",
+  "backend/tests/test_motore_ricorrenze.py::test_ca_eco_002_e_opt_011_fuori_tolleranza_vince_il_costo",
+]
+
+[scenari.MT-14]
+copertura = "completa"
+prove = [
+  "backend/tests/test_ricorrenze_api.py::test_ca_opt_012_trenta_giorni_ultima_settimana_in_attesa_poi_proposta",
+  "backend/tests/test_motore_ricorrenze.py::test_ca_opt_012_trenta_giorni_l_ultima_settimana_aspetta_i_turni",
+]
+
+[scenari.MT-15]
+copertura = "completa"
+prove = [
+  "backend/tests/test_scenari_api.py::test_ca_sta_004_assenza_segnala_propone_e_non_cambia_nulla_finche_non_si_conferma",
+  "backend/tests/test_scenari.py::test_ogni_scenario_passa_dal_validatore_della_conferma",
+]
+
+[scenari.MT-16]
+copertura = "completa"
+prove = [
+  "backend/tests/test_ritardi_giro_api.py::test_ca_opt_014_assorbito_mancato_e_rischio_turno",
+]
+
+[scenari.MT-17]
+copertura = "completa"
+prove = [
+  "backend/tests/test_ritardi_giro_api.py::test_ca_opt_014_assorbito_mancato_e_rischio_turno",
+]
+
+[scenari.MT-18]
+copertura = "completa"
+prove = [
+  "backend/tests/test_stime_api.py::test_opt_016_servizio_fermo_con_stime_ancora_valide",
+  "backend/tests/test_stime_api.py::test_opt_016_int_13_servizio_fermo_senza_stime_valide",
+]
+
+[scenari.MT-19]
+copertura = "completa"
+prove = [
+  "backend/tests/test_motore.py::test_tempo_scaduto_con_soluzione_la_propone_valida_e_lo_dice",
+]
+
+[scenari.MT-20]
+copertura = "completa"
+prove = [
+  "backend/tests/test_motore.py::test_tempo_scaduto_senza_soluzione_non_e_mai_impossibile",
+  "backend/tests/test_motore.py::test_impossibile_e_dimostrato_solo_se_nemmeno_da_sola_ci_sta",
+]
+
+[scenari.MT-21]
+copertura = "completa"
+prove = [
+  "backend/tests/test_pianificazione_api.py::test_hub_006_risorsa_occupata_dopo_la_ricerca_rifiuta_tutto_senza_scritture",
+  "backend/tests/test_pianificazione_api.py::test_proposta_scaduta_dopo_quindici_minuti_e_superata_da_altra_conferma",
+]
+
+[scenari.MT-22]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_viaggi.py::test_punto_fuori_intervallo_rifiutato",
+  "backend/tests/test_slot.py::test_occorrenza_non_valida_rifiutata",
+  "backend/tests/test_parametri_definizioni.py::test_valori_non_validi_hanno_un_codice_fisso_senza_il_valore",
+]
+manca = "Manca una prova con costi e durate ai limiti ammessi dentro il motore"
+quando = "M11 ondata 2"
+
+[scenari.MT-23]
+copertura = "completa"
+prove = [
+  "backend/tests/test_conflitti_scadenze_riesame.py::test_evento_e_tick_nella_stessa_finestra_danno_la_stessa_chiave",
+  "backend/tests/test_giro_in_corso_api.py::test_i_job_fuori_ordine_o_ripetuti_danno_lo_stesso_risultato",
+]
+
+[scenari.MT-24]
+copertura = "completa"
+prove = [
+  "backend/tests/test_motore_oracolo.py::test_il_motore_trova_e_dimostra_l_ottimo_enumerato",
+  "backend/tests/test_motore_ricorrenze.py::test_scelta_contro_la_ricerca_completa",
+]
+
+[scenari.ARCH-VAL-001]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_jobs.py::test_p1_served_while_p4_saturated_and_p4_not_starved",
+  "backend/tests/test_statistiche_api.py::test_ca_rep_009_mentre_si_calcola_le_urgenze_passano_e_la_coda_ha_un_limite",
+]
+manca = "La separazione c'è; i tempi dell'API con molte persone insieme non sono misurati"
+quando = "M11 ondata 2"
+
+[scenari.ARCH-VAL-002]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_jobs.py::test_p1_served_while_p4_saturated_and_p4_not_starved",
+  "scripts/ci/compose_smoke.sh::worker scalato senza riavviare",
+]
+manca = "Provata la precedenza delle urgenze; il lavoro ordinario che non resta fermo per sempre sotto carico no"
+quando = "M11 ondata 3"
+
+[scenari.ARCH-VAL-003]
+copertura = "completa"
+prove = [
+  "backend/tests/test_occupazioni.py::test_sc_03_11_conferme_concorrenti_dello_stesso_mezzo_vince_una",
+  "backend/tests/test_occupazioni.py::test_sc_03_11_conferme_concorrenti_dello_stesso_operatore",
+  "backend/tests/test_pianificazione_api.py::test_hub_011_sc_03_11_dieci_ripetizioni_un_200_e_un_409_mai_500",
+]
+
+[scenari.ARCH-VAL-004]
+copertura = "completa"
+prove = [
+  "backend/tests/test_conflitti_api.py::test_vis_001_import_incompatibile_non_annulla_la_confermata_e_la_segnala",
+  "backend/tests/test_conflitti_api.py::test_import_con_un_rimedio_vero",
+]
+
+[scenari.ARCH-VAL-005]
+copertura = "completa"
+prove = [
+  "backend/tests/test_isolamento_cross_tenant.py::test_db_ogni_azienda_vede_solo_le_proprie_righe",
+  "backend/tests/test_tenant_percorso.py::test_dinamico_ogni_rotta_con_il_tenant_di_un_altro_e_404_uniforme_senza_effetti",
+  "backend/tests/test_allegati.py::test_signed_links_expire_and_are_bound_to_tenant",
+]
+
+[scenari.ARCH-VAL-006]
+copertura = "completa"
+prove = [
+  "tests/rls/test_rls_isolation.py::test_context_does_not_leak_on_reused_connection",
+  "backend/tests/test_isolamento_cross_tenant.py::test_pool_asincrono_riusato_dopo_rollback_ed_errore",
+]
+
+[scenari.ARCH-VAL-007]
+copertura = "completa"
+prove = [
+  "backend/tests/test_realtime.py::test_scope_revocation_stops_events_and_session_revocation_closes",
+  "backend/tests/test_statistiche_report_api.py::test_st_t29_sede_o_ruolo_tolti_prima_e_dopo_il_calcolo",
+  "backend/tests/test_allegati.py::test_signed_links_expire_and_are_bound_to_tenant",
+]
+
+[scenari.ARCH-VAL-008]
+copertura = "completa"
+prove = [
+  "backend/tests/test_jobs.py::test_crashed_worker_job_recovered_once",
+  "backend/tests/test_jobs.py::test_dedup_and_duplicate_delivery_execute_once",
+  "backend/tests/test_isolamento_cross_tenant.py::test_relay_con_broker_irraggiungibile_non_segna_nulla_e_non_ferma_gli_altri",
+]
+
+[scenari.ARCH-VAL-009]
+copertura = "completa"
+prove = [
+  "backend/tests/test_jobs.py::test_crashed_worker_job_recovered_once",
+  "backend/tests/test_riesame_api.py::test_presa_persa_il_primo_worker_non_sovrascrive_l_esito",
+  "backend/tests/test_riesame_broker.py::test_riesame_eseguito_una_volta_dal_worker",
+]
+
+[scenari.ARCH-VAL-010]
+copertura = "completa"
+prove = [
+  "backend/tests/test_realtime.py::test_rest_catch_up_matches_websocket_cursor",
+  "backend/tests/test_realtime.py::test_interrupted_websocket_recovers_missed_events_without_duplicates",
+]
+
+[scenari.ARCH-VAL-011]
+copertura = "completa"
+prove = [
+  "backend/tests/test_sincronizzazione_api.py::test_due_telefoni_della_squadra_la_stessa_azione_vale_una_volta",
+  "backend/tests/test_sincronizzazione_api.py::test_ca_ops_007_una_mattina_senza_rete_arriva_una_volta_sola_con_gli_orari_veri",
+  "mobile/test/coda.test.ts::ACK perso: il reinvio usa lo stesso ID e il server applica una sola volta",
+]
+
+[scenari.ARCH-VAL-012]
+copertura = "completa"
+prove = [
+  "backend/tests/test_passaggi_api.py::test_ca_com_002_la_squadra_nuova_aspetta_la_verifica_dell_ufficio",
+  "frontend/test/reale/operatore.spec.ts::UA-08: visita passata a un'altra persona mentre chi l'aveva è senza rete; la squadra nuova aspetta che l'ufficio lo avvisi",
+]
+
+[scenari.ARCH-VAL-013]
+copertura = "completa"
+prove = [
+  "backend/tests/test_revoca_riconnessione.py::test_sessione_revocata_dall_amministratore_alla_riconnessione",
+  "backend/tests/test_titolo_offline.py::test_titolo_scaduto_non_e_riattivato_dal_reconnect",
+  "mobile/test/porta-offline.test.ts::nega il nuovo con titolo scaduto, revocato, assente, non disponibile",
+]
+
+[scenari.ARCH-VAL-014]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_avvisi_in_turno_api.py::test_ca_cht_013_e_015_solo_nel_turno_effettivo",
+  "backend/tests/test_avvisi_in_turno_api.py::test_sc_03_20_urgente_nell_intervallo_si_conserva_e_si_riepiloga",
+]
+manca = "La regola è provata; la notifica ad app chiusa non c'è (TBD-23)"
+quando = "titolare"
+
+[scenari.ARCH-VAL-015]
+copertura = "completa"
+prove = [
+  "backend/tests/test_allegati.py::test_signed_links_expire_and_are_bound_to_tenant",
+  "backend/tests/test_allegati_messaggi_api.py::test_sv_21_un_file_infetto_resta_fuori",
+  "backend/tests/test_ricerca_comunicazioni_api.py::test_ca_cht_020_testo_noto_in_messaggio_pdf_e_scansione_solo_agli_autorizzati",
+]
+
+[scenari.ARCH-VAL-016]
+copertura = "completa"
+prove = [
+  "backend/tests/test_pianificazione_api.py::test_hub_006_risorsa_occupata_dopo_la_ricerca_rifiuta_tutto_senza_scritture",
+  "backend/tests/test_modifiche_api.py::test_hub_003_mezzo_occupato_dopo_l_anteprima_rifiuta_senza_scritture",
+]
+
+[scenari.ARCH-VAL-017]
+copertura = "completa"
+prove = [
+  "backend/tests/test_stime_api.py::test_opt_016_int_13_servizio_fermo_senza_stime_valide",
+  "backend/tests/test_stime_api.py::test_una_risposta_senza_durata_non_diventa_zero",
+  "backend/tests/test_stime_api.py::test_opt_016_servizio_fermo_con_stime_ancora_valide",
+]
+
+[scenari.ARCH-VAL-018]
+copertura = "completa"
+prove = [
+  "backend/tests/test_mezzi_in_giro_api.py::test_un_dato_vecchio_futuro_o_di_altri_non_entra",
+  "backend/tests/test_mezzi_in_giro_api.py::test_ca_ops_010_segnale_perso_e_ritrovato",
+  "backend/tests/test_mezzi_in_giro_api.py::test_ca_ops_009_e_sec_010_una_riga_per_mezzo_e_nessuno_storico",
+]
+
+[scenari.ARCH-VAL-019]
+copertura = "completa"
+prove = [
+  "backend/tests/test_motore.py::test_tempo_scaduto_con_soluzione_la_propone_valida_e_lo_dice",
+  "backend/tests/test_motore.py::test_tempo_scaduto_senza_soluzione_non_e_mai_impossibile",
+  "backend/tests/test_motore.py::test_un_piano_che_il_validatore_rifiuta_non_esce_e_l_esito_e_errore",
+]
+
+[scenari.ARCH-VAL-020]
+copertura = "parziale"
+prove = [
+  "backend/tests/test_osservabilita.py::test_forbidden_keys_removed_and_url_credentials_masked",
+  "scripts/ci/compose_smoke.sh::nessuna password nei log",
+]
+manca = "Quanto pesano registri e misure sotto carico non è misurato"
+quando = "M11 ondata 3"
+
+[scenari.ARCH-VAL-021]
+copertura = "parziale"
+prove = [
+  "scripts/ci/compose_smoke.sh::ripristino al punto scelto",
+  "backend/tests/test_backup_oggetti.py::test_consistency_flags_missing_orphan_and_altered",
+  "backend/tests/test_riconciliazione_cancellazioni.py::test_dopo_il_ripristino_il_dato_ricompare_e_la_riconciliazione_lo_anonimizza_di_nuovo",
+]
+manca = "Mancano le revoche successive al punto di ripristino e la misura di RPO e RTO"
+quando = "M11 ondata 4"
+
+[scenari.ARCH-VAL-022]
+copertura = "parziale"
+prove = [
+  "scripts/ci/compose_smoke.sh::dato conservato dopo la ricreazione",
+  "scripts/ci/compose_smoke.sh::worker scalato senza riavviare",
+  "scripts/ci/compose_smoke.sh::ha un volume proprio",
+]
+manca = "Manca lo staging (DEC-17): provato con i container in CI"
+quando = "M12"
+
+[scenari.ARCH-VAL-023]
+copertura = "parziale"
+prove = [
+  "tests/harness/test_cancelli_ci.py::test_un_solo_controllo_non_verde_ferma_l_unione",
+  "tests/harness/test_cancelli_ci.py::test_la_release_passa_da_tutta_la_ci_e_non_pubblica_nulla",
+  "backend/tests/test_integrity.py::test_migrations_upgrade_downgrade_upgrade",
+]
+manca = "Manca la prova di una versione nuova annullata"
+quando = "M11 ondata 4"
+
+[scenari.ARCH-VAL-024]
+copertura = "parziale"
+prove = [
+  "mobile/test/coda.test.ts::i pendenti sopravvivono al riavvio dell'app (stesso archivio, nuova coda)",
+  "scripts/ci/android_emulatore.sh::restano sessione",
+]
+manca = "L'app si installa da sola e conserva i dati dopo un riavvio; l'aggiornamento con dati in attesa è di W-ARC-015"
+quando = "M12"
+
+[scenari.ARCH-VAL-025]
+copertura = "completa"
+prove = [
+  "backend/tests/test_openapi.py::test_registered_contract_matches_code",
+  "scripts/ci/compose_smoke.sh::client generato dal contratto",
+]

@@ -1,0 +1,22 @@
+# M11 — Testing integrato e validazione: record di milestone
+
+Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HANDOFF.md). DoR e ondate: [01_DoR_M11.md](01_DoR_M11.md). Che cosa è provato e che cosa manca: [Mappa_prove.md](Mappa_prove.md).
+
+Questo file è l'**indice** di M11: evidenze, revisioni e residui stanno in `pacchetti/`. Le decisioni restano in [`docs/DECISIONI.md`](../DECISIONI.md).
+
+| Campo | Valore |
+|---|---|
+| Milestone | M11 — Testing integrato e validazione (HCM-15 §M11, r.233-243; tabella r.605-611) |
+| Prerequisiti | G-M06, G-M07, G-M08, G-M09 e G-M10 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
+| Avvio | 2027-01-02 |
+| Ondate | 7 |
+| Decisioni | Ondate = DEC-212; ondata 1 = DEC-213 |
+| Gate | G-M11: non ancora preparato |
+| Revisione baseline | 1.1 |
+
+## Pacchetti
+
+| Ondata | W | Stato implementazione | Stato verifica |
+|---|---|---|---|
+| 1 | W-ARC-019 Mappa delle prove (record: [W-ARC-019_ondata1.md](pacchetti/W-ARC-019_ondata1.md)) | IN_PROGRESS: il pacchetto si chiude nell'ondata 7 | PASS della sola ondata 1, e solo con `ci-ok` verde della sua PR |
+| 1 | W-SEC-015 Cancelli della CI (stesso record) | IN_PROGRESS: resto nell'ondata 5 | come sopra |
