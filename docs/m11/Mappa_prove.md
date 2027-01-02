@@ -6,7 +6,7 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | | Completa | Parziale | Assente | Totale |
 |---|---|---|---|---|
 | Requisiti | 196 | 15 | 2 | 213 |
-| Scenari | 86 | 22 | 2 | 110 |
+| Scenari | 85 | 23 | 2 | 110 |
 
 ## Che cosa manca
 
@@ -44,6 +44,7 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | UA-11 Direzione/admin autorizzato | parziale | Manca il percorso intero nel browser contro il server vero | M11 ondata 7 |
 | UA-12 Gestore piattaforma/Direzione | parziale | Nel browser si crea l\'azienda e si entra; la configurazione guidata fino in fondo è provata solo sulle API | M11 ondata 7 |
 | SY-08 Aggiornamento obbligatorio durante visita | assente | L'aggiornamento obbligatorio dell'app è l'attività W-ARC-015 di M12 | M12 |
+| LD-05 Sessione prolungata, cicli turni e job | parziale | Misurati 104 minuti: la memoria del server cresce piano e va ricontrollata su una giornata intera, sulla macchina vera | M12 |
 | LD-06 Report/OCR/import pesanti simultanei a P1 | parziale | Misurato con calcoli finti della durata di un report: report, lettura dei file e import veri insieme restano da misurare sulla macchina vera | M12 |
 | LD-08 Confrontare topologia compatta e worker separati | parziale | Confronto fatto su una macchina sola: capacità, costi e margine con macchine separate richiedono lo staging | M12 |
 | ARCH-VAL-001 Avviare calcolo pesante e misurare API con carico concorrente. | parziale | La ricerca degli orari si calcola ancora dentro il server: con tre processi non blocca gli altri, ma a 60 persone le pagine sono appena oltre l'obiettivo. Tempi da verificare sulla macchina vera | M12 |
@@ -314,7 +315,7 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | LD-02 Gradini crescenti, mix rappresentativo, regime stabile | completa | `benchmark_carico.py`: def insieme<br>`test_misure_sintetiche.py`: la misura piccola e quella del manifesto consegnato |
 | LD-03 Aumento controllato oltre capacità nominale candidata | completa | `benchmark_limite.py`: def limite |
 | LD-04 Burst urgenze, login, notifiche e sync | completa | `benchmark_limite.py`: def picco<br>`benchmark_limite.py`: def lavori |
-| LD-05 Sessione prolungata, cicli turni e job | completa | `benchmark_limite.py`: def durata |
+| LD-05 Sessione prolungata, cicli turni e job | parziale | `benchmark_limite.py`: def durata |
 | LD-06 Report/OCR/import pesanti simultanei a P1 | parziale | `benchmark_limite.py`: def lavori<br>`test_jobs.py`: p1 served while p4 saturated and p4 not starved<br>`test_statistiche_api.py`: ca rep 009 mentre si calcola le urgenze passano e la coda ha un limite |
 | LD-07 Ripristino rete di molti dispositivi | completa | `benchmark_limite.py`: def picco |
 | LD-08 Confrontare topologia compatta e worker separati | parziale | `benchmark_limite.py`: def lavori |

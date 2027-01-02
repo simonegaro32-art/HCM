@@ -20,8 +20,8 @@ Il server usa tre processi invece di uno: chi cerca gli orari non rallenta più 
 |---|---|
 | ARCH-VAL-001 (**parziale**): più processi | `backend/tests/test_piu_processi.py`, `test_hub_cliente_fermo.py` |
 | FT-08: il database cade a metà conferma | `backend/tests/test_database_cade.py`, `frontend/test/unit/pianificazione.test.tsx` |
-| LD-03, LD-04, LD-05, LD-07, LD-09, ARCH-VAL-002, ARCH-VAL-020 | `backend/tests/benchmark_limite.py`, risultati in `benchmark/*.json` |
-| LD-06, LD-08 (**parziali**) | come sopra: calcoli finti e una macchina sola |
+| LD-03, LD-04, LD-07, LD-09, ARCH-VAL-002, ARCH-VAL-020 | `backend/tests/benchmark_limite.py`, risultati in `benchmark/*.json` |
+| LD-05, LD-06, LD-08 (**parziali**) | come sopra: 104 minuti di lavoro continuo, calcoli finti, una macchina sola |
 | Tre processi e misure esposte nei container | `scripts/ci/compose_smoke.sh` |
 
 ## Difetti trovati e corretti
@@ -37,7 +37,7 @@ La prova sull'emulatore «senza rete» toglieva solo la strada verso il server: 
 
 ## Revisioni
 
-- `domain-architect` (DEC-26): dieci rilievi, tutti corretti o scritti in DEC-217; sei voci della mappa erano troppo ottimiste, ora tre sono parziali e le altre hanno la prova che mancava.
+- `domain-architect` (DEC-26): dieci rilievi, tutti corretti o scritti in DEC-217; sei voci della mappa erano troppo ottimiste, ora quattro sono parziali (LD-05 dopo la misura) e le altre hanno la prova che mancava.
 - `/code-review high`: cinque rilievi, tutti corretti.
 - `silent-failure-hunter`: quattro rilievi, tutti corretti. Il più serio: dopo un invio dall'esito incerto si potevano cambiare i campi e rischiare due conferme diverse; ora i campi restano fermi e si rimanda lo stesso invio, oppure si chiude e la pagina rilegge.
 - `pr-test-analyzer`: sei prove mancanti o deboli, tutte aggiunte.
@@ -51,6 +51,7 @@ Eseguiti in locale: prove delle parti toccate, harness, RLS, ruff, mypy, integri
 | Residuo | Chi |
 |---|---|
 | La ricerca degli orari si calcola ancora dentro il server; oltre circa 60 persone su questa macchina le attese crescono e nessuno viene respinto | M12, con la macchina vera (TBD-17, TBD-25, TBD-26) |
+| La memoria del server cresce circa 1 MB al minuto dopo un'ora e mezza: non sembrano dati trattenuti, ma va provata una giornata intera | M12 |
 | Report, lettura dei file e import veri insieme alle urgenze; macchine separate | M12 |
 | Venti accessi alla volta per azienda e indirizzo di rete: un ufficio più grande che entra nello stesso istante riceve «riprovare» | M12, con l'uso vero |
 | Gli allarmi non arrivano ancora a nessuno | M12 |

@@ -142,9 +142,11 @@ Gradini di 45 secondi, senza pause fra l'uno e l'altro.
 
 150 telefoni rimandano insieme ciò che hanno raccolto senza rete (8 messaggi, di cui uno urgente, e fino a due arrivi a testa), 60 persone fanno l'accesso nello stesso momento, 30 stanno già lavorando.
 
-- Smaltito tutto in **16 secondi**. Messaggi: 1.200 mandati, 1.200 registrati. Arrivi: 228 su 228, di cui 115 segnati da rivedere, come deve essere: per esempio, chi è già in una visita non può iniziarne un'altra. Metà dei telefoni ha mandato tutto due volte: nessun doppione.
-- Chi stava lavorando ha visto pagine da 0,8 secondi, 4,7 al p95, per quei 16 secondi; prima e dopo 0,07.
-- 13 accessi su 60 hanno ricevuto «troppi tentativi, riprovare»: dalla stessa azienda e dallo stesso indirizzo di rete se ne ammettono 20 alla volta, per fermare chi prova le password. In un ufficio vero servirebbero più di venti accessi nello stesso istante.
+- Smaltito tutto in **25 secondi**, con le code accese, venti calcoli lunghi e 50 urgenze nello stesso momento. Messaggi: 1.200 mandati, 1.200 registrati. Arrivi: 228 su 228. Metà dei telefoni ha mandato tutto due volte: nessun doppione.
+- Tutti gli arrivi sono segnati da rivedere, come deve essere per chi risulta già in una visita: i dati erano quelli di una prova precedente. Alla prima prova, sugli stessi telefoni, erano 115 su 228.
+- Le urgenze hanno aspettato al massimo 0,39 secondi. Fino a 513 avvisi in tempo reale in attesa di partire, tutti partiti.
+- Chi stava lavorando ha visto pagine da 0,5 secondi, 3,5 al p95, per quei 25 secondi; prima e dopo circa 0,1. Chi entrava ha aspettato l'accesso 15 secondi, 19 al massimo.
+- 10 accessi su 60 hanno ricevuto «troppi tentativi, riprovare»: dalla stessa azienda e dallo stesso indirizzo di rete se ne ammettono 20 alla volta, per fermare chi prova le password. In un ufficio vero servirebbero più di venti accessi nello stesso istante.
 
 ## Urgenze con i lavori pesanti in corso (LD-06, LD-08, ARCH-VAL-002)
 
@@ -178,7 +180,19 @@ Il caso stretto, il database che cade proprio a metà di una conferma, non si la
 
 ## Ore di lavoro continuo (LD-05)
 
-@@DURATA@@
+30 persone al lavoro, con un lavoro per coda al minuto e tutti che escono e rientrano ogni dieci minuti. Doveva durare due ore: l'ambiente di prova l'ha fermata dopo **104 minuti**, per un suo limite di tempo e non per un guasto. I campioni sono uno al minuto.
+
+| Minuti | Pagine p50 | Pagine p95 (mediana dei minuti) | Memoria server MB | Connessioni al database | File aperti |
+|---|---|---|---|---|---|
+| 1-10 | 0,05 | 0,22 | 746 → 830 | 20 | 87 |
+| 10-40 | 0,06 | 0,28 | 830 → 887 | 22 | 89 |
+| 40-70 | 0,06 | 0,31 | 887 → 929 | 24 | 89 |
+| 70-104 | 0,06 | 0,34 | 929 → 971 | 24 | 88 |
+
+- 46.629 richieste, nessun errore: nove conferme hanno trovato l'orario già preso. Nessun evento o lavoro nuovo rimasto fermo, code vuote a ogni controllo, nessuna transazione dimenticata aperta, processi dei lavori fermi a 83 MB.
+- **La memoria del server cresce**, sempre più piano: circa 1 MB al minuto nell'ultima mezz'ora, su un limite di 1,5 GB. Una misura a parte ha contato gli oggetti tenuti dal programma: dopo ogni giro di richieste sono gli stessi (circa 309 mila), e 40-60 MB per processo tornano liberi appena si chiedono indietro al sistema. Sembra quindi memoria non restituita, non dati trattenuti; se si fermi da sola in una giornata intera non è provato, e si ricontrolla in M12.
+- Anche il p95 sale un po', restando nell'obiettivo. Nella mediana non si vede.
+- Il database è cresciuto di 320 MB, quasi tutti tempi di viaggio già calcolati: valgono al massimo 24 ore e si cancellano quando scadono, quindi non si accumulano per sempre.
 
 ## Registri e misure (ARCH-VAL-020)
 

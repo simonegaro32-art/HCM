@@ -2089,10 +2089,12 @@ prove = [
 ]
 
 [scenari.LD-05]
-copertura = "completa"
+copertura = "parziale"
 prove = [
   "backend/tests/benchmark_limite.py::def durata",
 ]
+manca = "Misurati 104 minuti: la memoria del server cresce piano e va ricontrollata su una giornata intera, sulla macchina vera"
+quando = ["M12"]
 
 [scenari.LD-06]
 copertura = "parziale"

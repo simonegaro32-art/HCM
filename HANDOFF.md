@@ -11,7 +11,7 @@ baseline_commit: ace3809   # main dopo PR #181
 branch: claude/project-thread-642r7z
 pr: "#182, ondata 3 di M11: vale come chiusura solo se unita"
 requirements: [REQ-ARC-019]   # parziale: si chiude nell'ondata 7
-acceptance: [CA-ARC-019-01]   # parziale; scenari LD-01…LD-05, LD-07, LD-09, FT-08, ARCH-VAL-002, ARCH-VAL-020 completi; LD-06, LD-08, ARCH-VAL-001 parziali (M12)
+acceptance: [CA-ARC-019-01]   # parziale; scenari LD-01…LD-04, LD-07, LD-09, FT-08, ARCH-VAL-002, ARCH-VAL-020 completi; LD-05, LD-06, LD-08, ARCH-VAL-001 parziali (M12)
 implementation_state: IN_PROGRESS   # M11; ondate 1, 2 e 3 IMPLEMENTED
 verification_state: PASS            # della sola ondata 3, con ci-ok verde della PR (condizione per unirla); L13 di M06…M10 non superate
 changed_files: [backend/src/hcm_backend/, backend/Dockerfile, backend/tests/, frontend/src/richieste/Conferma.tsx, infrastructure/compose/, scripts/ci/, docs/, HANDOFF.md]
