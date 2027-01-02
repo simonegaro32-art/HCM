@@ -126,7 +126,7 @@ skill:
       pa_06_installazione: file nel repo in .claude/skills, caricati come le skill HCM; ~2,2 MB
       pa_07_prove: letti gli script (nessun import di rete, subprocess o esecuzione dinamica); ricerche ux, react-native, google-fonts, icons e design-system provate con python3 -I in sessione cloud il 2026-12-08; harness verdi
       pa_08_costi: nessuno
-      pa_09_limiti: consultazione; vietati --persist, --preview, --force e --design-system per lo stile di HCM (propone glassmorphism e pattern da landing); niente dati di progetto nelle query
+      pa_09_limiti: consultazione; vietati --persist, --preview e --force; --design-system solo per cercare idee nella fase Design (DEC-219), lo stile lo sceglie il titolare; niente dati di progetto nelle query
       pa_10_rinnovo_revoca: aggiornamento = nuova PR con il nuovo commit; revoca = togliere .claude/skills/ui-ux-pro-max, la sezione 8 di hcm-design e la riga in CLAUDE.md
     - nome: taste-skill
       stato: REJECTED
