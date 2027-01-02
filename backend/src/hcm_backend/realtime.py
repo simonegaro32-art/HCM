@@ -260,6 +260,11 @@ class Connessione:
     sessione: Sessione
     ambiti: dict[str, int] = field(default_factory=dict)  # ambito → ultimo id inviato
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    compito: asyncio.Task[Any] | None = None  # chi serve la connessione: annullarlo la chiude
+    staccata: bool = False
+
+
+ATTESA_CLIENTE = 5.0  # secondi: chi non riceve entro questo tempo si stacca, e si ricollega col cursore
 
 
 class Hub:
@@ -267,13 +272,22 @@ class Hub:
         self.autorizzazione = autorizzazione
         self.connessioni: set[Connessione] = set()
 
-    def aggiungi(self, websocket: WebSocket, sessione: Sessione) -> Connessione:
-        c = Connessione(websocket, sessione)
+    def aggiungi(
+        self, websocket: WebSocket, sessione: Sessione, compito: asyncio.Task[Any] | None = None
+    ) -> Connessione:
+        c = Connessione(websocket, sessione, compito=compito)
         self.connessioni.add(c)
         return c
 
     def rimuovi(self, c: Connessione) -> None:
         self.connessioni.discard(c)
+
+    def _stacca(self, c: Connessione) -> None:
+        """Il client non riceve piu: un avviso non puo arrivargli e non deve fermare quelli degli altri."""
+        self.rimuovi(c)
+        c.staccata = True
+        if c.compito is not None:
+            c.compito.cancel()
 
     async def invia(self, c: Connessione, evento: Evento) -> None:
         """Chiamare con c.lock acquisito. Rivaluta l'autorizzazione e scarta i duplicati."""
@@ -293,24 +307,32 @@ class Hub:
             if c.sessione.tenant_id != evento.tenant_id or evento.ambito not in c.ambiti:
                 continue
             try:
-                async with c.lock:
-                    await self.invia(c, evento)
+                async with asyncio.timeout(ATTESA_CLIENTE), c.lock:
+                    if c in self.connessioni:  # staccata o chiusa mentre si aspettava
+                        await self.invia(c, evento)
+            except TimeoutError:
+                self._stacca(c)
             except Exception:  # client già disconnesso: recupererà col cursore
                 self.rimuovi(c)
 
     async def _chiudi(self, c: Connessione, frame: str = FRAME_REVOCA) -> None:
         self.rimuovi(c)
         try:
-            await c.websocket.send_json({"kind": frame})
-            await c.websocket.close(code=1008)
+            async with asyncio.timeout(ATTESA_CLIENTE):
+                await c.websocket.send_json({"kind": frame})
+                await c.websocket.close(code=1008)
+        except TimeoutError:
+            self._stacca(c)
         except Exception:  # noqa: S110 (già chiusa)
             pass
 
+    async def _chiudi_tutte(self, da_chiudere: list[Connessione], frame: str = FRAME_REVOCA) -> int:
+        await asyncio.gather(*(self._chiudi(c, frame) for c in da_chiudere))
+        return len(da_chiudere)
+
     async def revoca(self, sessione_id: str) -> int:
         da_chiudere = [c for c in self.connessioni if c.sessione.id == sessione_id]
-        for c in da_chiudere:
-            await self._chiudi(c)
-        return len(da_chiudere)
+        return await self._chiudi_tutte(da_chiudere)
 
     async def revoca_sessione(self, tenant_id: uuid.UUID, sessione_id: str, frame: str = FRAME_REVOCA) -> int:
         """Chiude i WebSocket di UNA sessione (revoca singola, logout). Solo di questo tenant (W-SEC-004).
@@ -319,9 +341,7 @@ class Hub:
         da_chiudere = [
             c for c in self.connessioni if c.sessione.id == sessione_id and c.sessione.tenant_id == tenant_id
         ]
-        for c in da_chiudere:
-            await self._chiudi(c, frame)
-        return len(da_chiudere)
+        return await self._chiudi_tutte(da_chiudere, frame)
 
     async def revoca_account(
         self, tenant_id: uuid.UUID, account_id: uuid.UUID, tranne: str | None = None
@@ -338,9 +358,7 @@ class Hub:
             and c.sessione.tenant_id == tenant_id
             and (tranne is None or c.sessione.id != tranne)
         ]
-        for c in da_chiudere:
-            await self._chiudi(c)
-        return len(da_chiudere)
+        return await self._chiudi_tutte(da_chiudere)
 
     async def revoca_azienda(self, tenant_id: uuid.UUID) -> int:
         """Chiude TUTTI i WebSocket dell'azienda (disattivazione da parte della piattaforma, W-CFG-009).
@@ -350,9 +368,7 @@ class Hub:
         la revisione dell'azienda): residuo dichiarato come per le altre revoche.
         """
         da_chiudere = [c for c in self.connessioni if c.sessione.tenant_id == tenant_id]
-        for c in da_chiudere:
-            await self._chiudi(c)
-        return len(da_chiudere)
+        return await self._chiudi_tutte(da_chiudere)
 
     async def rivaluta_account(
         self,
@@ -373,7 +389,6 @@ class Hub:
         di questo processo; le altre le raggiunge lo scambio `hcm.revoche`. Restituisce quante connessioni
         sono state toccate. `sessione_id`: solo le connessioni di quella sessione.
         """
-        toccate = 0
         connessioni = [
             c
             for c in list(self.connessioni)
@@ -381,19 +396,26 @@ class Hub:
             and c.sessione.tenant_id == tenant_id
             and (sessione_id is None or c.sessione.id == sessione_id)
         ]
-        for c in connessioni:
-            if consentito is None or (revisione is not None and c.sessione.auth_revision != revisione):
-                async with c.lock:  # dopo una sottoscrizione o una consegna in corso, come il ramo che riduce
-                    await self._chiudi(c)
-                toccate += 1
-                continue
+
+        async def una(c: Connessione) -> bool:
             try:
-                async with c.lock:  # gli eventi in diretta aspettano la fine della rivalutazione
+                # col lock: dopo una sottoscrizione o una consegna in corso, e prima degli eventi successivi
+                async with asyncio.timeout(ATTESA_CLIENTE), c.lock:
+                    if consentito is None or (
+                        revisione is not None and c.sessione.auth_revision != revisione
+                    ):
+                        await self._chiudi(c)
+                        return True
                     persi = [a for a in list(c.ambiti) if not consentito(a)]
                     for ambito in persi:
                         del c.ambiti[ambito]
                         await c.websocket.send_json({"kind": "scope_changed", "ambito": ambito})
-                    toccate += bool(persi)
+                    return bool(persi)
+            except TimeoutError:
+                self._stacca(c)
+                return True
             except Exception:  # client gia disconnesso: recupera col cursore, la connessione non vale piu
                 self.rimuovi(c)
-        return toccate
+                return False
+
+        return sum(await asyncio.gather(*(una(c) for c in connessioni)))

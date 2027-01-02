@@ -59,6 +59,7 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
   const [aggiorno, setAggiorno] = useState(false);
   const [esito, setEsito] = useState<EsitoConferma | null>(null);
   const [rivalutata, setRivalutata] = useState(false);
+  const [incerto, setIncerto] = useState(false); // un invio precedente può essere arrivato
   const chiavi = useRef(creaGestoreChiave());
   const viva = useRef(true);
   const titolo = useRef<HTMLHeadingElement>(null);
@@ -115,6 +116,7 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
     if (e.tipo !== "ok") { setErrore(e.tipo === "rete" ? TESTO_RETE("L'aggiornamento della proposta") : fallimentoRef.current(e, "L'aggiornamento della proposta")); return; }
     const nuova = e.dati;
     chiavi.current.azzera();
+    setIncerto(false);
     setViolazioni([]);
     setErrOcc({});
     setAggiornare(false);
@@ -161,16 +163,17 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
       setRivalutata(e.dati.revalidated);
       return;
     }
-    if (e.tipo === "rete") {
-      setErrore("Attenzione: server non raggiungibile. Non sappiamo se la conferma è arrivata. Premi di nuovo «Conferma le visite»: non crea visite doppie. Se vuoi essere sicuro, controlla le visite della richiesta.");
+    // Rete persa o errore del server: la visita può esserci già. Dopo un invio così, un rifiuto che arriva prima della
+    // ricevuta (sessione, permesso, risorse occupate) non dice nulla del primo: mai «nessuna visita è stata creata».
+    const nonProva = e.tipo === "scaduta" || (e.tipo === "problema" && (e.problema.stato === 403 || e.problema.code === "conflitto_concorrente"));
+    if (e.tipo === "rete" || (e.tipo === "problema" && e.problema.stato >= 500) || (incerto && nonProva)) {
+      if (e.tipo === "scaduta") fallimentoRef.current(e, "La conferma");
+      setIncerto(true);
+      setErrore("Attenzione: il server non ha risposto come doveva. Non sappiamo se la conferma è arrivata. Premi di nuovo «Conferma le visite» tra poco: non crea visite doppie. Se vuoi essere sicuro, controlla le visite della richiesta.");
       return;
     }
+    setIncerto(false);
     if (e.tipo === "scaduta") { setErrore(fallimentoRef.current(e, "La conferma")); return; }
-    // Errore del server (per esempio il database caduto mentre salvava): la visita può esserci già. Mai «non eseguita».
-    if (e.problema.stato >= 500) {
-      setErrore("Attenzione: il server ha avuto un problema. Non sappiamo se la conferma è arrivata. Premi di nuovo «Conferma le visite» tra poco: non crea visite doppie. Se vuoi essere sicuro, controlla le visite della richiesta.");
-      return;
-    }
     setErrore(testoErrorePian(e.problema, "La conferma"));
     setViolazioni(e.problema.violazioni ?? []);
     setAggiornare(serveAggiornare(e.problema));

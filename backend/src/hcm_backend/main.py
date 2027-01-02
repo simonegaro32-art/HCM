@@ -8,7 +8,6 @@ di log JSON e una misura di durata. Le metriche dell'API si espongono su una por
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import functools
 import os
 import time
@@ -1145,19 +1144,31 @@ def create_app(
 
     async def rivaluta_ws(sessione: realtime.Sessione, account_id: uuid.UUID) -> None:
         """Dopo il commit di una riduzione: le connessioni dell'account, in questo processo e negli altri."""
-        await rivaluta_qui(sessione.tenant_id, account_id)
-        await diffondi(
-            {"t": str(sessione.tenant_id), "k": "permessi", "a": str(account_id)},
-            "permessi.rivaluta_non_diffusa",
+        await asyncio.gather(
+            diffondi(
+                {"t": str(sessione.tenant_id), "k": "permessi", "a": str(account_id)},
+                "permessi.rivaluta_non_diffusa",
+            ),
+            rivaluta_qui(sessione.tenant_id, account_id),
         )
 
     async def rivaluta_qui(t: uuid.UUID, account_id: uuid.UUID) -> None:
         """Le connessioni dell'account in questo processo: ambiti ridotti (scope_changed) o connessioni
         chiuse. Mai un errore verso il chiamante."""
         try:
-            if engine is None:
+            # il contesto viene dall'identita della connessione aperta, mai da cio che dice il messaggio
+            sessione = next(
+                (
+                    c.sessione
+                    for c in list(hub.connessioni)
+                    if c.sessione.account_id == account_id and c.sessione.tenant_id == t
+                ),
+                None,
+            )
+            if engine is None or sessione is None:
+                pianifica_confine(t, account_id, None)
                 return
-            async with contesto.transazione_async(engine, t) as conn:
+            async with contesto.transazione_async(engine, sessione) as conn:
                 attore = await identita.carica_attore_corrente(conn, t, account_id, orologio())
             valuta = None if attore is None else (lambda ambito: permessi.ambito_consentito(attore, ambito))
             # le connessioni con ticket di una revisione precedente si chiudono (il ticket non vale piu)
@@ -1180,8 +1191,10 @@ def create_app(
 
     async def rivaluta_azienda_ws(sessione: realtime.Sessione) -> None:
         """Dopo `POST T/sites`: le connessioni di tutta l'azienda, in questo processo e negli altri."""
-        await rivaluta_azienda_qui(sessione.tenant_id)
-        await diffondi({"t": str(sessione.tenant_id), "k": "sedi"}, "permessi.rivaluta_non_diffusa")
+        await asyncio.gather(
+            diffondi({"t": str(sessione.tenant_id), "k": "sedi"}, "permessi.rivaluta_non_diffusa"),
+            rivaluta_azienda_qui(sessione.tenant_id),
+        )
 
     async def rivaluta_azienda_qui(t: uuid.UUID) -> None:
         """Rivaluta le connessioni di TUTTI gli account dell'azienda in questo processo: l'insieme delle sedi
@@ -6176,13 +6189,12 @@ def create_app(
         processi chiudono quelle con la revisione vecchia: chi si ricollega subito non si interrompe."""
         if sessione.account_id is None:
             return
-        try:
-            await hub.revoca_account(sessione.tenant_id, sessione.account_id)
-        except Exception as exc:  # lo stato e gia committato: la risposta non deve fallire
-            osservabilita.log().warning("account.revoca_ws_fallita", errore=exc.__class__.__name__)
-        await diffondi(
-            {"t": str(sessione.tenant_id), "k": "permessi", "a": str(sessione.account_id)},
-            "account.revoca_non_diffusa",
+        await asyncio.gather(
+            diffondi(
+                {"t": str(sessione.tenant_id), "k": "permessi", "a": str(sessione.account_id)},
+                "account.revoca_non_diffusa",
+            ),
+            hub.revoca_account(sessione.tenant_id, sessione.account_id),
         )
 
     def sessioni_o_503() -> sessioni.ServizioSessioni:
@@ -6212,7 +6224,6 @@ def create_app(
     ) -> None:
         """Dopo il commit di una revoca: chiude i socket di questo processo e avvisa gli altri.
         Senza broker restano il ricontrollo periodico del WebSocket e la verifica a ogni richiesta."""
-        await chiudi_ws_locali(t, sessione_id, account_id, tranne, frame)
         messaggio = {"t": str(t)}
         if frame == realtime.FRAME_WIPE:
             messaggio["k"] = "wipe"
@@ -6222,7 +6233,10 @@ def create_app(
             messaggio["a"] = str(account_id)
         if tranne is not None:
             messaggio["x"] = tranne
-        await diffondi(messaggio, "sessione.revoca_non_diffusa")
+        await asyncio.gather(
+            diffondi(messaggio, "sessione.revoca_non_diffusa"),
+            chiudi_ws_locali(t, sessione_id, account_id, tranne, frame),
+        )
 
     async def azienda_cambiata(t: uuid.UUID, attiva: bool) -> None:
         """Dopo il commit di una disattivazione o riattivazione (W-CFG-009): svuota le cache dell'azienda e
@@ -6231,8 +6245,9 @@ def create_app(
         WebSocket (che rilegge stato e revisione dell'azienda): residuo dichiarato (DoR, W-CFG-009)."""
         del attiva  # in entrambi i casi le connessioni aperte non valgono piu (nuova revisione di accesso)
         cache_locale.invalida_tenant(t)
-        await hub.revoca_azienda(t)
-        await diffondi({"t": str(t), "k": "azienda"}, "azienda.revoca_non_diffusa")
+        await asyncio.gather(
+            diffondi({"t": str(t), "k": "azienda"}, "azienda.revoca_non_diffusa"), hub.revoca_azienda(t)
+        )
 
     if servizio_piattaforma is not None:
         servizio_piattaforma.dopo_cambio_stato = azienda_cambiata
@@ -7101,16 +7116,13 @@ def create_app(
                 await hub.revoca_sessione(sessione.tenant_id, sessione.id)
                 return
             if attore is not None:
-                # solo i socket di questa sessione, e con un tempo: chi legge piano non ferma il ricontrollo
-                with contextlib.suppress(TimeoutError):
-                    async with asyncio.timeout(10):
-                        await hub.rivaluta_account(
-                            sessione.tenant_id,
-                            attore.account_id,
-                            functools.partial(permessi.ambito_consentito, attore),
-                            attore.revisione,
-                            sessione.id,
-                        )
+                await hub.rivaluta_account(
+                    sessione.tenant_id,
+                    attore.account_id,
+                    functools.partial(permessi.ambito_consentito, attore),
+                    attore.revisione,
+                    sessione.id,
+                )
 
     @app.websocket("/api/v1/ws")
     async def ws(websocket: WebSocket) -> None:
@@ -7145,7 +7157,7 @@ def create_app(
             await websocket.close(code=1008)
             return
         await websocket.accept()
-        c = hub.aggiungi(websocket, sessione)
+        c = hub.aggiungi(websocket, sessione, asyncio.current_task())
         if attore_ws is not None and attore_ws.confine is not None and sessione.account_id is not None:
             # W-STA-002: confine di sede
             pianifica_confine(sessione.tenant_id, sessione.account_id, attore_ws.confine)
@@ -7180,6 +7192,9 @@ def create_app(
                             await websocket.send_json({"kind": "resync_required", "ambito": ambito})
         except WebSocketDisconnect:
             pass
+        except asyncio.CancelledError:
+            if not c.staccata:  # staccata dall'hub: la connessione si chiude qui, senza errore
+                raise
         except identita.SessioneLimitata:  # il wipe e stato chiesto a socket aperto
             await hub.revoca_sessione(sessione.tenant_id, sessione.id, realtime.FRAME_WIPE)
         finally:

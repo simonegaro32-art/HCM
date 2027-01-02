@@ -16,6 +16,7 @@ Uso: python -m hcm_backend.metriche serve [--porta 9100]
 from __future__ import annotations
 
 import argparse
+import contextlib
 import errno
 import json
 import os
@@ -146,7 +147,8 @@ def avvia_server(porta: int) -> bool:
         ):  # lo stato di chi e morto non vale piu; i conti restano
             pid = int(f.stem.rpartition("_")[2])
             if not Path(f"/proc/{pid}").exists():
-                mark_process_dead(pid)
+                with contextlib.suppress(FileNotFoundError):  # un altro processo lo ha gia tolto
+                    mark_process_dead(pid)
     try:
         start_http_server(porta, addr="0.0.0.0", registry=registro)  # noqa: S104 (rete interna del container)
     except OSError as exc:

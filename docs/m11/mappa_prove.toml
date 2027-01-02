@@ -2308,6 +2308,7 @@ prove = [
   "backend/tests/test_piu_processi.py::test_un_cambio_password_chiude_le_connessioni_vecchie_su_ogni_processo_e_non_le_nuove",
   "backend/tests/test_piu_processi.py::test_le_misure_sommano_i_processi_e_sopravvivono_a_chi_le_espone",
   "backend/tests/test_piu_processi.py::test_un_posto_per_azienda_e_due_in_tutto_anche_fra_processi",
+  "backend/tests/test_hub_cliente_fermo.py::test_chi_non_legge_si_stacca_e_non_ferma_gli_altri",
   "backend/tests/benchmark_carico.py::def insieme",
   "backend/tests/test_jobs.py::test_p1_served_while_p4_saturated_and_p4_not_starved",
   "backend/tests/test_statistiche_api.py::test_ca_rep_009_mentre_si_calcola_le_urgenze_passano_e_la_coda_ha_un_limite",

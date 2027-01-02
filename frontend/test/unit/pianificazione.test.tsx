@@ -339,6 +339,26 @@ describe("anteprima e conferma", () => {
     expect(new Set(chiavi).size).toBe(1);
   });
 
+  test("dopo un invio incerto, «risorse occupate» non dice che nessuna visita è stata creata", async () => {
+    const errori = [problema(503, "servizio_non_disponibile"), problema(409, "conflitto_concorrente")];
+    const url = `POST /api/v1/tenants/${TENANT}/sites/${sedeA.id}/planning/proposals/`;
+    const s = await apri({ forza: new Proxy({}, { get: (_t, k: string) => (k.startsWith(url) && k.endsWith("/confirm") && errori.length > 0 ? () => errori.shift()! : undefined) }) as never });
+    await cerca();
+    clic("Anteprima e conferma dello slot 1");
+    await screen.findByRole("heading", { name: /^Anteprima e conferma/ });
+    compila("21/12/2026");
+    clic("Conferma le visite");
+    await screen.findByText(/Non sappiamo se la conferma è arrivata/);
+    clic("Conferma le visite");
+    await waitFor(() => expect(s.chiamate.filter((c) => c.percorso.endsWith("/confirm"))).toHaveLength(2));
+    await screen.findByText(/Non sappiamo se la conferma è arrivata/);
+    expect(screen.queryByText(/Nessuna visita è stata creata/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Aggiorna proposta" })).toBeNull();
+    clic("Conferma le visite");
+    await screen.findByRole("heading", { name: "Esito del server" });
+    expect(new Set(s.chiamate.filter((c) => c.percorso.endsWith("/confirm")).map((c) => c.chiave)).size).toBe(1);
+  });
+
   test("412: «Aggiorna proposta» rilegge, la chiave cambia, la selezione resta e la conferma riesce", async () => {
     const s = await anteprimaSerie();
     compila("21/12/2026");
