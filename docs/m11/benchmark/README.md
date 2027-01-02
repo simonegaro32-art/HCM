@@ -9,10 +9,10 @@ Macchina: container cloud con 4 processori e 16 GB, PostgreSQL 16 sulla stessa m
 | Misura | Aziende × sedi | Operatori per sede | Visite | Righe in tutto | A che serve |
 |---|---|---|---|---|---|
 | piccola | 2 × 2 | 4 | 1.659 | 41 mila | prove automatiche, a ogni PR |
-| media | 2 × 3 | 15 | 76.587 | 1,9 milioni | confronti rapidi |
-| grande | 2 × 6 | 30 | 236.544 | 7,1 milioni | le misure qui sotto: un anno di lavoro, tre di messaggi |
+| media | 2 × 3 | 15 | 74.639 | 1,8 milioni | confronti rapidi |
+| grande | 2 × 6 | 30 | 235.969 | 6,9 milioni | le misure qui sotto: un anno di lavoro, tre di messaggi |
 
-Stesso seme, stessi dati. I manifesti stanno in `tests/fixtures/misure/`; i dati si rigenerano, non si consegnano.
+Stesso seme, stessi dati. Le prove con più persone ne aggiungono: in tutto 248 visite nella misura grande, che non cambiano i tempi. I manifesti stanno in `tests/fixtures/misure/`; i dati si rigenerano, non si consegnano.
 
 ## Una richiesta alla volta, misura grande
 

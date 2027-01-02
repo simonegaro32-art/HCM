@@ -27,7 +27,16 @@ I tempi si misurano a mano: in CI cambierebbero con la macchina. La CI conta le 
 
 ## Revisioni
 
-REVISIONI
+- `domain-architect` (DEC-26) su letture, accessi e migrazione: nessun difetto; due rilievi sulle prove MT-22, corretti (durata oltre un giorno rifiutata dall'API, costi passati dal solver). L'uguaglianza delle risposte, che aveva solo dedotto dal codice, è stata poi confrontata su 76 letture con il programma di prima.
+- `/code-review high`: un rilievo, i numeri dei dati scritti nei documenti erano di una versione precedente del generatore: corretti. Le misure erano già fatte sui dati di oggi, riga per riga.
+- `pr-test-analyzer`: nessun vuoto importante; due facoltativi non aggiunti (un turno a cavallo della mezzanotte, che il programma non ammette, e la velocità della ricerca, che si misura a mano).
+- `/security-review`: fatta dall'autore senza altri agenti, nessun rilievo. Cambiano solo query con parametri legati; le parole cercate diventano lettere e cifre prima di entrare nella ricerca. `silent-failure-hunter` non eseguito: nessuna gestione di errori cambia.
+
+Eseguiti in locale: 227 prove del server sulle parti toccate, 203 su dati, motore, migrazione e struttura, prove RLS e harness, ruff, mypy, integrità della baseline. NOT_RUN in locale: suite completa del server, hub, app, emulatore e container: li esegue la CI.
+
+## Firma dei gate
+
+Il 2027-01-02 il titolare ha firmato G-M06, G-M07, G-M08, G-M09 e G-M10, tutti PASS con residui: parole e limiti nei cinque report. Provando la demo ha trovato diverse cose da sistemare, non ancora elencate, che vuole vedere a sviluppo finito: le prove guidate L13 non risultano superate.
 
 ## Residui
 
