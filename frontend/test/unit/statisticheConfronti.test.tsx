@@ -44,6 +44,8 @@ test("l'altro periodo: mese intero prima, stessi giorni prima, anno prima, febbr
   expect(p("2028-02-01", "2028-03-01", "anno_prima")).toEqual(["2027-02-01", "2027-03-01"]);
   expect(p("2028-02-29", "2028-03-01", "anno_prima")).toEqual(["2027-02-28", "2027-03-01"]);
   expect(p("2028-02-28", "2028-02-29", "anno_prima")).toEqual(["2027-02-28", "2027-03-01"]); // un giorno resta un giorno
+  expect(p("2028-02-22", "2028-02-29", "anno_prima")).toEqual(["2027-02-22", "2027-03-01"]); // il 28 febbraio resta dentro
+  expect(p("2029-02-01", "2029-03-01", "anno_prima")).toEqual(["2028-02-01", "2028-03-01"]); // il mese intero resta intero
 });
 
 test("le differenze hanno il segno e l'unità, e dicono perché mancano", () => {
@@ -72,6 +74,9 @@ test("una vista torna com'era; se una sede o la prestazione non c'è più lo dic
   expect(scelteDa(v, ["s1"], ["p1"])).toMatchObject({ manca: true, scelte: { sedi: ["s1"], prestazione: "p1" } });
   expect(scelteDa(v, ["s1", "s2"], [])).toMatchObject({ manca: true, scelte: { prestazione: "" } });
   expect(scelteDa(v, ["s1", "s2"], null)).toMatchObject({ manca: false, scelte: { prestazione: "p1" } }); // elenco non caricato
+  // con le sedi tutte tolte, o con una sede sola, la pagina resta usabile
+  expect(scelteDa(v, ["s9"], ["p1"])).toMatchObject({ manca: true, scelte: { sedi: null } });
+  expect(scelteDa(vistaDa({ ...PARTENZA, mostra: "sedi" }, "Sedi", false), ["s1"], [])).toMatchObject({ manca: true, scelte: { mostra: "numeri" } });
 });
 
 test("confronto fra due periodi: domanda, due colonne, differenza a parole, durata diversa", async () => {

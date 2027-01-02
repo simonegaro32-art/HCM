@@ -2,7 +2,7 @@
 // menu si vede a quel ruolo, il server decide (403). Ogni numero dice su quanti fatti è calcolato e che cosa vuol dire; un dato che manca si
 // dice a parole. Nessun calcolo qui: periodo, sedi e filtri mostrati sopra le tabelle sono quelli della risposta, non quelli del modulo.
 // Che cosa vedere, in che ordine e le viste salvate sono di chi guarda (DEC-204).
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Profilo } from "../api/accesso";
 import type { Client } from "../api/client";
 import { elencoPrestazioni, type Prestazione } from "../cataloghi/api";
@@ -74,13 +74,14 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
   useEffect(() => { if (risposta) titolo.current?.focus(); }, [risposta]);
 
   const pannelli = disposizione?.panels ?? TUTTI;
-  const pronta = useMemo(() => (registro ? componi(scelte, registro, pannelli, fuso) : null), [scelte, registro, pannelli, fuso]);
+  const pronta = registro ? componi(scelte, registro, pannelli, fuso) : null;
 
   async function invia(e: FormEvent) {
     e.preventDefault();
-    if (!pronta || inCorso) return;
-    if ("errore" in pronta) return setErrore(pronta.errore);
-    const { domanda } = pronta;
+    if (!registro || inCorso) return;
+    const ora = componi(scelte, registro, pannelli, fuso); // rifatta adesso: dopo mezzanotte «mese scorso» può essere un altro
+    if ("errore" in ora) return setErrore(ora.errore);
+    const { domanda } = ora;
     const c = new AbortController();
     invio.current = c;
     setInCorso(true);
@@ -136,6 +137,7 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
   const giorni = giorniScelti(scelte, fuso);
   const spunta = (id: string, si: boolean) => { const n = tutte.filter((x) => (x === id ? si : sedi.includes(x))); metti({ sedi: n.length === tutte.length ? null : n }); };
   const apriVista = (nome: string) => {
+    if (salvo) return; // al termine del salvataggio il nome scelto sarebbe di una vista e le scelte di un'altra
     const v = disposizione?.views.find((x) => x.label === nome);
     setVista(nome);
     setFatto(undefined);

@@ -48,8 +48,8 @@ export const quantiGiorni = (da: string, dopo: string) => Math.round((Date.parse
 /** L'altro periodo, con la fine esclusa. Prima di un mese intero viene il mese intero prima; prima di dieci giorni, i dieci giorni prima. */
 export function altroPeriodo(da: string, dopo: string, come: Exclude<Confronta, "date">): { period_start: string; period_end: string } {
   if (come === "anno_prima") {
-    const inizio = mesiPrima(da, 12), fine = mesiPrima(dopo, 12);
-    return { period_start: inizio, period_end: fine > inizio ? fine : piuGiorni(inizio, 1) };
+    // si sposta l'ultimo giorno compreso, così il 28 febbraio resta dentro; un periodo che arriva a fine mese resta a fine mese
+    return { period_start: mesiPrima(da, 12), period_end: dopo.endsWith("-01") ? mesiPrima(dopo, 12) : piuGiorni(mesiPrima(piuGiorni(dopo, -1), 12), 1) };
   }
   if (!meseIntero(da, dopo)) return { period_start: piuGiorni(da, -quantiGiorni(da, dopo)), period_end: da };
   const mesi = (Number(dopo.slice(0, 4)) - Number(da.slice(0, 4))) * 12 + Number(dopo.slice(5, 7)) - Number(da.slice(5, 7));
@@ -104,17 +104,19 @@ export function vistaDa(s: Scelte, label: string, predefinita: boolean): Vista {
   };
 }
 
-/** Le scelte di una vista. `manca`: una sede o la prestazione che ricordava non c'è più, quindi i numeri non sarebbero quelli di prima. */
+/** Le scelte di una vista. Se delle sue sedi non ne resta nessuna valgono tutte, e con una sede sola non c'è confronto: senza, la pagina non
+ *  avrebbe i comandi per uscirne. `manca`: una sede o la prestazione che ricordava non c'è più, quindi i numeri non sarebbero quelli di prima. */
 export function scelteDa(v: Vista, sedi: string[], prestazioni: string[] | null): { scelte: Scelte; manca: boolean } {
   const restano = v.site_ids?.filter((x) => sedi.includes(x)) ?? null;
+  const sola = v.show === "sedi" && sedi.length < 2;
   const servizio = v.filters?.service_id ?? "";
   const tolta = servizio !== "" && prestazioni !== null && !prestazioni.includes(servizio);
   return {
-    manca: tolta || (restano !== null && restano.length !== v.site_ids?.length),
+    manca: tolta || sola || (restano !== null && restano.length !== v.site_ids?.length),
     scelte: {
-      ...PARTENZA, mostra: v.show, periodo: v.period, da: v.period_start ?? "", a: v.period_end ? piuGiorni(v.period_end, -1) : "",
+      ...PARTENZA, mostra: sola ? "numeri" : v.show, periodo: v.period, da: v.period_start ?? "", a: v.period_end ? piuGiorni(v.period_end, -1) : "",
       confronta: v.compare ?? PARTENZA.confronta, altroDa: v.compare_start ?? "", altroA: v.compare_end ? piuGiorni(v.compare_end, -1) : "",
-      passo: v.step ?? PARTENZA.passo, indicatore: v.metric ?? "", sedi: restano, prestazione: tolta ? "" : servizio, priorita: v.filters?.priority ?? "", tipo: v.filters?.kind ?? "",
+      passo: v.step ?? PARTENZA.passo, indicatore: v.metric ?? "", sedi: restano?.length === 0 ? null : restano, prestazione: tolta ? "" : servizio, priorita: v.filters?.priority ?? "", tipo: v.filters?.kind ?? "",
     },
   };
 }
