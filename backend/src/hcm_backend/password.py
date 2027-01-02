@@ -17,11 +17,13 @@ arbitraria: la password cambia solo per reset, primo accesso o necessita di sicu
 from __future__ import annotations
 
 import re
+import threading
 import unicodedata
 from itertools import pairwise
 
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from argon2.low_level import error_to_str
 
 from hcm_backend.password_comuni import PASSWORD_COMUNI
 
@@ -29,6 +31,9 @@ LUNGHEZZA_MINIMA = 12
 LUNGHEZZA_TEMPORANEA = 8  # solo password temporanee generate dal sistema (DEC-53)
 LUNGHEZZA_MASSIMA = 1024  # oltre, il calcolo diventa un vettore di negazione del servizio
 _HASHER = PasswordHasher(type=Type.ID)
+# Ogni calcolo chiede 64 MB e 4 thread: piu accessi insieme aspettano, non esauriscono la memoria (DEC-217).
+_POSTI = threading.BoundedSemaphore(2)
+_GUASTI = frozenset(error_to_str(codice) for codice in (-22, -33))  # memoria o thread mancanti
 _NON_ALFANUMERICI = re.compile(r"[\W_]+")
 _CIFRE_FINALI = re.compile(r"\d+$")
 # Righe di tastiera QWERTY, AZERTY e QWERTZ concatenate (le cifre sono gia nelle sequenze).
@@ -63,7 +68,8 @@ def calcola_hash(password: str, hasher: PasswordHasher = _HASHER) -> str:
     normale = normalizza(password)
     if not LUNGHEZZA_MINIMA <= len(normale) <= LUNGHEZZA_MASSIMA:
         raise PasswordNonAmmessa(f"lunghezza ammessa {LUNGHEZZA_MINIMA}-{LUNGHEZZA_MASSIMA} caratteri")
-    return hasher.hash(normale)
+    with _POSTI:
+        return hasher.hash(normale)
 
 
 def calcola_hash_temporanea(password: str, hasher: PasswordHasher = _HASHER) -> str:
@@ -73,7 +79,8 @@ def calcola_hash_temporanea(password: str, hasher: PasswordHasher = _HASHER) -> 
     normale = normalizza(password)
     if not LUNGHEZZA_TEMPORANEA <= len(normale) <= LUNGHEZZA_MASSIMA:
         raise PasswordNonAmmessa(f"lunghezza ammessa {LUNGHEZZA_TEMPORANEA}-{LUNGHEZZA_MASSIMA} caratteri")
-    return hasher.hash(normale)
+    with _POSTI:
+        return hasher.hash(normale)
 
 
 def verifica(hash_salvato: str, password: str, hasher: PasswordHasher = _HASHER) -> bool:
@@ -83,8 +90,13 @@ def verifica(hash_salvato: str, password: str, hasher: PasswordHasher = _HASHER)
     if len(normale) > LUNGHEZZA_MASSIMA:
         return False
     try:
-        return hasher.verify(hash_salvato, normale)
-    except (VerifyMismatchError, VerificationError, InvalidHashError):
+        with _POSTI:
+            return hasher.verify(hash_salvato, normale)
+    except (VerifyMismatchError, InvalidHashError):
+        return False
+    except VerificationError as exc:
+        if str(exc) in _GUASTI:  # il calcolo non e partito: non e una password sbagliata
+            raise
         return False
 
 

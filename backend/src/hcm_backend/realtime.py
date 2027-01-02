@@ -360,6 +360,7 @@ class Hub:
         account_id: uuid.UUID,
         consentito: Callable[[str], bool] | None,
         revisione: int | None = None,
+        sessione_id: str | None = None,
     ) -> int:
         """Rivaluta gli ambiti delle connessioni di un account dopo una riduzione dei permessi (W-SEC-001).
 
@@ -370,13 +371,15 @@ class Hub:
         Una connessione il cui ticket ha una `auth_revision` diversa da `revisione` (l'attuale dell'account:
         e avanzata, quindi il ticket non vale piu) si chiude, come `revoca_account`. Vale per le connessioni
         di questo processo; le altre le raggiunge lo scambio `hcm.revoche`. Restituisce quante connessioni
-        sono state toccate.
+        sono state toccate. `sessione_id`: solo le connessioni di quella sessione.
         """
         toccate = 0
         connessioni = [
             c
             for c in list(self.connessioni)
-            if c.sessione.account_id == account_id and c.sessione.tenant_id == tenant_id
+            if c.sessione.account_id == account_id
+            and c.sessione.tenant_id == tenant_id
+            and (sessione_id is None or c.sessione.id == sessione_id)
         ]
         for c in connessioni:
             if consentito is None or (revisione is not None and c.sessione.auth_revision != revisione):

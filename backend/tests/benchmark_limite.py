@@ -24,6 +24,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from collections import Counter, defaultdict
@@ -265,7 +266,7 @@ def doppioni(admin: str, telefoni: list[Telefono]) -> dict[str, int]:
 
 
 async def _picco(
-    base: str, telefoni: int, accessi: int, durata: float
+    base: str, telefoni: int, accessi: int, durata: float, urgenze: Callable[[], None]
 ) -> tuple[dict[str, Any], list[Telefono]]:
     rnd, registro = random.Random(f"{ms.SEME}/picco"), bc.Registro()
     async with _client(base) as client:
@@ -278,6 +279,7 @@ async def _picco(
         lavoro = asyncio.gather(*(bc._persona(p, registro, fine, False) for p in gente))
         await asyncio.sleep(durata / 3)
         picco, suoi = time.monotonic(), bc.Registro()
+        mandate = asyncio.create_task(asyncio.to_thread(urgenze))
 
         async def entra(n: int) -> None:
             p = _posto(client, n, "operatore", rnd)
@@ -297,6 +299,7 @@ async def _picco(
             *(t.torna(suoi, n % 2 == 0) for n, t in enumerate(flotta)), *(entra(n) for n in range(accessi))
         )
         smaltito = time.monotonic()
+        await mandate
         await lavoro
     return {
         "telefoni": telefoni, "accessi": accessi, "smaltito_in_s": round(smaltito - picco, 1), "picco": riassunto(suoi.righe),
@@ -308,12 +311,51 @@ async def _picco(
 
 
 def picco(admin: str, telefoni: int, accessi: int, durata: float) -> dict[str, Any]:
-    with bc.acceso(admin, MISURA.nome, PROCESSI) as (base, _):
-        esito, flotta = asyncio.run(_picco(base, telefoni, accessi, durata))
-    return {**esito, "controllo": doppioni(admin, flotta)}
+    """Tutto nello stesso momento: code lente gia piene, telefoni che tornano in rete, accessi, 50 urgenze, avvisi."""
+    dsn, tenant = app_dsn(admin), uuid.UUID(ms.Chiavi(ms.SEME, MISURA.nome, 0).t)
+    inviati: dict[str, list[uuid.UUID]] = defaultdict(list)
+    finito = threading.Event()
+    fermi = "SELECT count(*) FROM tec_outbox WHERE pubblicato_il IS NULL AND creato_il > now() - interval '1 hour'"
+    in_attesa: list[int] = []
 
+    def avvisi() -> None:  # come il programmatore, ma senza pause lunghe
+        while not finito.wait(1):
+            in_attesa.append(uno(admin, fermi))
+            for a in range(MISURA.aziende):
+                realtime.relay(dsn, uuid.UUID(ms.Chiavi(ms.SEME, MISURA.nome, a).t), BROKER)
 
-# --- Lavori in sottofondo (LD-06, LD-08, ARCH-VAL-002) ------------------------------------------------------------------
+    with (
+        tempfile.TemporaryDirectory() as d,
+        lavoratori(admin, SEPARATI),
+        bc.acceso(admin, MISURA.nome, PROCESSI, HCM_BROKER_URL=BROKER) as (base, _),
+    ):
+
+        def manda(coda: str, tipo: str, secondi: float) -> None:
+            par = {"traccia": f"{d}/{coda}", "secondi": secondi}
+            invio = jobs.invia(dsn, tenant, tipo, jobs.Priorita[coda], f"picco-{uuid.uuid4()}", par)
+            inviati[coda].append(invio.job_id)
+
+        def urgenze() -> None:
+            for _ in range(20):
+                manda("P4", "prova.calcolo", 2.0)
+            for _ in range(50):
+                manda("P1", "prova.attesa", 0.05)
+                time.sleep(0.2)
+
+        filo = threading.Thread(target=avvisi)
+        filo.start()
+        try:
+            esito, flotta = asyncio.run(_picco(base, telefoni, accessi, durata, urgenze))
+            _aspetta(admin, [i for v in inviati.values() for i in v], 300)
+        finally:
+            finito.set()
+            filo.join()
+    attese = {
+        k: {"lavori": len(t), "p95_s": round(percentile(t, 0.95), 2), "max_s": round(max(t), 2)}
+        for k, t in ((k, _attese(admin, v)) for k, v in inviati.items())
+    }
+    eventi = {"massimo_in_attesa": max(in_attesa), "rimasti": in_attesa[-1]}
+    return {**esito, "code": attese, "eventi_da_pubblicare": eventi, "controllo": doppioni(admin, flotta)}
 
 
 def _attese(admin: str, ids: list[uuid.UUID]) -> list[float]:
@@ -779,7 +821,7 @@ def main(argv: list[str] | None = None) -> int:
         x.add_argument("--minuti", type=int, default=120)
         x.add_argument("--pgdata", type=Path, required=che == "guasti")
     a = p.parse_args(argv)
-    if a.che in ("lavori", "guasti", "durata") and not BROKER:
+    if a.che in ("picco", "lavori", "guasti", "durata") and not BROKER:
         raise SystemExit("serve HCM_BROKER_URL")
     fai: dict[str, Callable[[], dict[str, Any]]] = {
         "limite": lambda: limite(a.admin, a.persone, a.durata),

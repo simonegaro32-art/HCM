@@ -8,6 +8,7 @@ di log JSON e una misura di durata. Le metriche dell'API si espongono su una por
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import os
 import time
@@ -4941,8 +4942,8 @@ def create_app(
         return servizio_trasferimenti
 
     async def dopo_trasferimento(sessione: realtime.Sessione, effetti: trasferimenti.Effetti) -> None:
-        for conto in effetti.account_ids:
-            await rivaluta_ws(sessione, conto)
+        # insieme, non in fila: a code ferme ogni avviso puo aspettare fino a 4 s
+        await asyncio.gather(*(rivaluta_ws(sessione, conto) for conto in effetti.account_ids))
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/site-assignments",
@@ -5234,10 +5235,7 @@ def create_app(
         esito = await servizio.cambia_stato(sessione, account_id, azione, versione, motivo)
         con_etag(response, esito.account)
         if azione is not account.Azione.RIATTIVA:  # dopo il commit: i WebSocket dell'account si chiudono
-            try:
-                await hub.revoca_account(sessione.tenant_id, account_id)
-            except Exception as exc:  # lo stato e gia committato: la risposta non deve fallire
-                osservabilita.log().warning("account.revoca_ws_fallita", errore=exc.__class__.__name__)
+            await revoca_account_dopo_commit(sessione.tenant_id, account_id)
         return esito
 
     @app.post(
@@ -6174,13 +6172,18 @@ def create_app(
     identita_me = Depends(sessione_me)
 
     async def chiudi_ws(sessione: realtime.Sessione) -> None:
-        """Dopo il commit: la revisione e avanzata, le connessioni aperte dell'account si chiudono."""
+        """Dopo il commit: la revisione e avanzata, le connessioni aperte dell'account si chiudono. Gli altri
+        processi chiudono quelle con la revisione vecchia: chi si ricollega subito non si interrompe."""
         if sessione.account_id is None:
             return
         try:
             await hub.revoca_account(sessione.tenant_id, sessione.account_id)
         except Exception as exc:  # lo stato e gia committato: la risposta non deve fallire
             osservabilita.log().warning("account.revoca_ws_fallita", errore=exc.__class__.__name__)
+        await diffondi(
+            {"t": str(sessione.tenant_id), "k": "permessi", "a": str(sessione.account_id)},
+            "account.revoca_non_diffusa",
+        )
 
     def sessioni_o_503() -> sessioni.ServizioSessioni:
         if servizio_sessioni is None:
@@ -7098,12 +7101,16 @@ def create_app(
                 await hub.revoca_sessione(sessione.tenant_id, sessione.id)
                 return
             if attore is not None:
-                await hub.rivaluta_account(
-                    sessione.tenant_id,
-                    attore.account_id,
-                    functools.partial(permessi.ambito_consentito, attore),
-                    attore.revisione,
-                )
+                # solo i socket di questa sessione, e con un tempo: chi legge piano non ferma il ricontrollo
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout(10):
+                        await hub.rivaluta_account(
+                            sessione.tenant_id,
+                            attore.account_id,
+                            functools.partial(permessi.ambito_consentito, attore),
+                            attore.revisione,
+                            sessione.id,
+                        )
 
     @app.websocket("/api/v1/ws")
     async def ws(websocket: WebSocket) -> None:

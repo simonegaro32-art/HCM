@@ -25,7 +25,13 @@ from hcm_backend import osservabilita
 
 CHIAMATE = Counter("hcm_provider_chiamate", "Chiamate ai provider esterni", ["servizio", "esito"])
 COSTO = Counter("hcm_provider_unita_costo", "Unità di costo consumate dai provider", ["servizio"])
-DISPONIBILE = Gauge("hcm_provider_disponibile", "1 se il circuito del provider è chiuso", ["servizio"])
+# Con piu processi vale il peggiore fra quelli vivi (DEC-217).
+DISPONIBILE = Gauge(
+    "hcm_provider_disponibile",
+    "1 se il circuito del provider è chiuso",
+    ["servizio"],
+    multiprocess_mode="livemin",
+)
 
 
 class ErroreProvider(Exception):

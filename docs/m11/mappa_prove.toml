@@ -2085,6 +2085,7 @@ prove = [
 copertura = "completa"
 prove = [
   "backend/tests/benchmark_limite.py::def picco",
+  "backend/tests/benchmark_limite.py::def lavori",
 ]
 
 [scenari.LD-05]
@@ -2094,12 +2095,14 @@ prove = [
 ]
 
 [scenari.LD-06]
-copertura = "completa"
+copertura = "parziale"
 prove = [
   "backend/tests/benchmark_limite.py::def lavori",
   "backend/tests/test_jobs.py::test_p1_served_while_p4_saturated_and_p4_not_starved",
   "backend/tests/test_statistiche_api.py::test_ca_rep_009_mentre_si_calcola_le_urgenze_passano_e_la_coda_ha_un_limite",
 ]
+manca = "Misurato con calcoli finti della durata di un report: report, lettura dei file e import veri insieme restano da misurare sulla macchina vera"
+quando = ["M12"]
 
 [scenari.LD-07]
 copertura = "completa"
@@ -2108,15 +2111,18 @@ prove = [
 ]
 
 [scenari.LD-08]
-copertura = "completa"
+copertura = "parziale"
 prove = [
   "backend/tests/benchmark_limite.py::def lavori",
 ]
+manca = "Confronto fatto su una macchina sola: capacità, costi e margine con macchine separate richiedono lo staging"
+quando = ["M12"]
 
 [scenari.LD-09]
 copertura = "completa"
 prove = [
   "backend/tests/benchmark_limite.py::def guasti",
+  "scripts/ci/compose_smoke.sh::PASS: coda bloccata e backup fallito arrivano ad Alertmanager",
   "backend/tests/test_jobs.py::test_transient_errors_retried_then_completed",
   "backend/tests/test_stime_api.py::test_opt_016_dopo_troppi_errori_non_si_insiste",
 ]
@@ -2294,10 +2300,12 @@ prove = [
 ]
 
 [scenari.ARCH-VAL-001]
-copertura = "completa"
+copertura = "parziale"
 prove = [
   "backend/tests/test_piu_processi.py::test_un_avviso_arriva_una_volta_a_chiunque_qualunque_processo_lo_tenga",
   "backend/tests/test_piu_processi.py::test_chi_perde_un_ambito_lo_perde_su_ogni_processo",
+  "backend/tests/test_piu_processi.py::test_una_sospensione_chiude_su_ogni_processo",
+  "backend/tests/test_piu_processi.py::test_un_cambio_password_chiude_le_connessioni_vecchie_su_ogni_processo_e_non_le_nuove",
   "backend/tests/test_piu_processi.py::test_le_misure_sommano_i_processi_e_sopravvivono_a_chi_le_espone",
   "backend/tests/test_piu_processi.py::test_un_posto_per_azienda_e_due_in_tutto_anche_fra_processi",
   "backend/tests/benchmark_carico.py::def insieme",
@@ -2305,6 +2313,8 @@ prove = [
   "backend/tests/test_statistiche_api.py::test_ca_rep_009_mentre_si_calcola_le_urgenze_passano_e_la_coda_ha_un_limite",
   "backend/tests/test_architettura.py::test_heavy_work_in_workers_does_not_block_api",
 ]
+manca = "La ricerca degli orari si calcola ancora dentro il server: con tre processi non blocca gli altri, ma a 60 persone le pagine sono appena oltre l'obiettivo. Tempi da verificare sulla macchina vera"
+quando = ["M12"]
 
 [scenari.ARCH-VAL-002]
 copertura = "completa"

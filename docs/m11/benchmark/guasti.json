@@ -5,7 +5,7 @@
  "ambiente": {
   "commit": "ace38096ce906cb10a0c72553bc5ff26e784dd68",
   "modifiche_locali": true,
-  "quando": "2027-01-02T11:17:19+00:00",
+  "quando": "2027-01-02T11:30:05+00:00",
   "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
   "architettura": "x86_64",
   "cpu_disponibili": 4,
@@ -37,25 +37,77 @@
  },
  "processi_del_server": 3,
  "servizio delle strade lento": {
-  "fermo_s": 15.0,
+  "fermo_s": 18.2,
   "richieste_fallite": {},
   "ultimo_errore_dopo_la_ripresa_s": 0,
   "dopo": {
-   "misure": 325,
-   "p50_s": 0.27,
-   "p95_s": 0.78,
-   "max_s": 1.284,
+   "misure": 287,
+   "p50_s": 0.244,
+   "p95_s": 0.941,
+   "max_s": 2.333,
    "esiti": {
-    "ok": 325
+    "ok": 287
    }
   },
   "prima": {
-   "misure": 149,
-   "p50_s": 0.248,
-   "p95_s": 0.718,
-   "max_s": 1.536,
+   "misure": 179,
+   "p50_s": 0.243,
+   "p95_s": 0.708,
+   "max_s": 1.064,
    "esiti": {
-    "ok": 149
+    "ok": 179
+   }
+  },
+  "conferme": {
+   "conferme_riuscite": 43,
+   "ripetute_perche_incerte": 0,
+   "riuscite_senza_visita": 0,
+   "rifiutate": {},
+   "rifiutate_con_visita": 0,
+   "visite_incomplete": 0
+  },
+  "telefoni": {
+   "messaggi_mandati": 192,
+   "messaggi_persi": 0,
+   "messaggi_doppi": 0,
+   "arrivi_mandati": 24,
+   "arrivi_registrati": 24,
+   "arrivi_doppi": 0
+  },
+  "regole": {
+   "controllate": 43
+  },
+  "lavori": {
+   "mandati": 30,
+   "stati": {
+    "completato": 30
+   },
+   "volte_eseguiti": {
+    "1": 30
+   }
+  },
+  "eventi_non_pubblicati": 0
+ },
+ "processo dei lavori ucciso": {
+  "fermo_s": 18.2,
+  "richieste_fallite": {},
+  "ultimo_errore_dopo_la_ripresa_s": 0,
+  "dopo": {
+   "misure": 270,
+   "p50_s": 0.083,
+   "p95_s": 0.804,
+   "max_s": 3.291,
+   "esiti": {
+    "ok": 270
+   }
+  },
+  "prima": {
+   "misure": 154,
+   "p50_s": 0.101,
+   "p95_s": 0.412,
+   "max_s": 2.232,
+   "esiti": {
+    "ok": 154
    }
   },
   "conferme": {
@@ -88,82 +140,30 @@
   },
   "eventi_non_pubblicati": 0
  },
- "processo dei lavori ucciso": {
-  "fermo_s": 15.0,
-  "richieste_fallite": {},
-  "ultimo_errore_dopo_la_ripresa_s": 0,
-  "dopo": {
-   "misure": 363,
-   "p50_s": 0.196,
-   "p95_s": 0.725,
-   "max_s": 1.845,
-   "esiti": {
-    "ok": 363
-   }
-  },
-  "prima": {
-   "misure": 186,
-   "p50_s": 0.176,
-   "p95_s": 0.844,
-   "max_s": 2.016,
-   "esiti": {
-    "ok": 186
-   }
-  },
-  "conferme": {
-   "conferme_riuscite": 75,
-   "ripetute_perche_incerte": 0,
-   "riuscite_senza_visita": 0,
-   "rifiutate": {},
-   "rifiutate_con_visita": 0,
-   "visite_incomplete": 0
-  },
-  "telefoni": {
-   "messaggi_mandati": 192,
-   "messaggi_persi": 0,
-   "messaggi_doppi": 0,
-   "arrivi_mandati": 24,
-   "arrivi_registrati": 24,
-   "arrivi_doppi": 0
-  },
-  "regole": {
-   "controllate": 75
-  },
-  "lavori": {
-   "mandati": 30,
-   "stati": {
-    "completato": 30
-   },
-   "volte_eseguiti": {
-    "1": 30
-   }
-  },
-  "eventi_non_pubblicati": 0
- },
  "code ferme": {
-  "fermo_s": 17.7,
+  "fermo_s": 23.9,
   "richieste_fallite": {},
   "ultimo_errore_dopo_la_ripresa_s": 0,
   "dopo": {
-   "misure": 303,
-   "p50_s": 0.157,
-   "p95_s": 0.952,
-   "max_s": 2.144,
+   "misure": 255,
+   "p50_s": 0.18,
+   "p95_s": 0.753,
+   "max_s": 2.068,
    "esiti": {
-    "ok": 303
+    "ok": 255
    }
   },
   "prima": {
-   "misure": 179,
-   "p50_s": 0.099,
-   "p95_s": 0.518,
-   "max_s": 1.124,
+   "misure": 151,
+   "p50_s": 0.181,
+   "p95_s": 0.552,
+   "max_s": 1.042,
    "esiti": {
-    "ok": 179
+    "ok": 151
    }
   },
   "conferme": {
-   "conferme_riuscite": 70,
+   "conferme_riuscite": 63,
    "ripetute_perche_incerte": 0,
    "riuscite_senza_visita": 0,
    "rifiutate": {},
@@ -179,46 +179,46 @@
    "arrivi_doppi": 0
   },
   "regole": {
-   "controllate": 70
+   "controllate": 63
   },
   "lavori": {
-   "mandati": 30,
+   "mandati": 35,
    "stati": {
-    "completato": 30
+    "completato": 35
    },
    "volte_eseguiti": {
-    "1": 30
+    "1": 35
    }
   },
   "eventi_non_pubblicati": 0
  },
  "database spento di colpo": {
-  "fermo_s": 16.4,
+  "fermo_s": 19.5,
   "richieste_fallite": {
    "500": 213,
-   "503": 91
+   "503": 83
   },
   "ultimo_errore_dopo_la_ripresa_s": -0.3,
   "dopo": {
-   "misure": 303,
-   "p50_s": 0.23,
-   "p95_s": 1.044,
-   "max_s": 2.978,
+   "misure": 285,
+   "p50_s": 0.305,
+   "p95_s": 1.277,
+   "max_s": 3.977,
    "esiti": {
-    "ok": 303
+    "ok": 285
    }
   },
   "prima": {
-   "misure": 141,
-   "p50_s": 0.199,
-   "p95_s": 1.058,
-   "max_s": 1.73,
+   "misure": 150,
+   "p50_s": 0.113,
+   "p95_s": 1.527,
+   "max_s": 3.984,
    "esiti": {
-    "ok": 141
+    "ok": 150
    }
   },
   "conferme": {
-   "conferme_riuscite": 46,
+   "conferme_riuscite": 41,
    "ripetute_perche_incerte": 0,
    "riuscite_senza_visita": 0,
    "rifiutate": {},
@@ -234,7 +234,7 @@
    "arrivi_doppi": 0
   },
   "regole": {
-   "controllate": 46
+   "controllate": 41
   },
   "lavori": {
    "mandati": 30,
@@ -242,7 +242,8 @@
     "completato": 30
    },
    "volte_eseguiti": {
-    "1": 30
+    "1": 28,
+    "2": 2
    }
   },
   "eventi_non_pubblicati": 0

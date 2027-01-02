@@ -28,7 +28,7 @@ from typing import Any
 
 from prometheus_client import REGISTRY, CollectorRegistry, Counter, Histogram, start_http_server
 from prometheus_client.core import GaugeMetricFamily
-from prometheus_client.multiprocess import MultiProcessCollector
+from prometheus_client.multiprocess import MultiProcessCollector, mark_process_dead
 from prometheus_client.registry import Collector
 
 from hcm_backend import osservabilita
@@ -137,14 +137,20 @@ class StatoCode(Collector):
 
 def avvia_server(porta: int) -> bool:
     """Espone le misure. Con piu processi dell'API lo fa il primo che arriva; gli altri danno False."""
-    insieme = bool(os.environ.get("PROMETHEUS_MULTIPROC_DIR"))
-    registro = CollectorRegistry() if insieme else REGISTRY
-    if insieme:
+    cartella = os.environ.get("PROMETHEUS_MULTIPROC_DIR")
+    registro = CollectorRegistry() if cartella else REGISTRY
+    if cartella:
         MultiProcessCollector(registro)
+        for f in Path(cartella).glob(
+            "gauge_live*.db"
+        ):  # lo stato di chi e morto non vale piu; i conti restano
+            pid = int(f.stem.rpartition("_")[2])
+            if not Path(f"/proc/{pid}").exists():
+                mark_process_dead(pid)
     try:
         start_http_server(porta, addr="0.0.0.0", registry=registro)  # noqa: S104 (rete interna del container)
     except OSError as exc:
-        if insieme and exc.errno == errno.EADDRINUSE:
+        if cartella and exc.errno == errno.EADDRINUSE:
             return False
         raise
     return True

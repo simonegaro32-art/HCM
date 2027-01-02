@@ -161,7 +161,18 @@ Separarli costa 165 MB e nessuna urgenza aspetta. Anche sotto un flusso continuo
 
 30 persone, 6 che confermano visite senza sosta, 24 telefoni che tornano in rete durante il guasto, 30 lavori in coda. Ogni guasto dura circa 15 secondi. Alla fine si contano visite, messaggi, arrivi, lavori ed eventi.
 
-@@GUASTI@@
+| Guasto | Secondi | Richieste non riuscite durante | Conferme riuscite | Lavori completati | Pagine p95 prima / dopo |
+|---|---|---|---|---|---|
+| servizio delle strade che non risponde | 18 | 0 | 43 | 30 su 30 | 0,71 / 0,94 |
+| processo dei lavori ordinari ucciso | 18 | 0 | 51 | 30 su 30 | 0,41 / 0,80 |
+| code ferme (RabbitMQ) | 24 | 0 | 63 | 35 su 35, cinque chiesti a code ferme | 0,55 / 0,75 |
+| database spento di colpo | 20 | 296 | 41 | 30 su 30, due ripresi da capo | 1,53 / 1,28 |
+
+- In tutti e quattro i casi: ogni conferma riuscita è una visita sola, completa e fattibile; 192 messaggi e 24 arrivi mandati, 192 e 24 registrati, senza doppioni; nessun evento rimasto da pubblicare.
+- Solo il database spento si vede da fuori, e solo finché è spento: l'ultimo errore precede il riavvio. Con le altre parti ferme le pagine vanno avanti.
+- Con le strade che non rispondono la ricerca degli orari dice che mancano i tempi di viaggio; le visite già pronte si confermano.
+- Un lavoro interrotto dal guasto si ripete da capo: lo riprende il programmatore quando scade il suo posto, dopo cinque minuti. Nella prova il posto si fa scadere subito.
+- Gli allarmi non si provano qui: coda bloccata e strade ferme hanno già le loro regole, provate nella CI. Arrivano a qualcuno solo in M12.
 
 Il caso stretto, il database che cade proprio a metà di una conferma, non si lascia al caso: lo prova la CI in tre momenti (`test_database_cade.py`, FT-08).
 

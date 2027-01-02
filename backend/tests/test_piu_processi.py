@@ -156,6 +156,27 @@ def test_chi_perde_un_ambito_lo_perde_su_ogni_processo(amb: SimpleNamespace, sce
     assert [ricevi(ws) for ws in scena.ws] == [{"kind": "session_revoked"}] * SOCKET
 
 
+def test_una_sospensione_chiude_su_ogni_processo(amb: SimpleNamespace, scena: SimpleNamespace) -> None:
+    conto = f"http://{amb.base}/api/v1/tenants/{scena.az.id}/accounts/{scena.a_id}"
+    etag = httpx.get(conto, headers=scena.d, timeout=20).headers["etag"]
+    r = httpx.post(f"{conto}/suspend", headers={**scena.d, "If-Match": etag}, json={"reason_code": "prova"}, timeout=20)  # fmt: skip
+    assert r.status_code == 200, r.text
+    assert [ricevi(ws) for ws in scena.ws] == [{"kind": "session_revoked"}] * SOCKET
+
+
+def test_un_cambio_password_chiude_le_connessioni_vecchie_su_ogni_processo_e_non_le_nuove(amb: SimpleNamespace, scena: SimpleNamespace) -> None:  # fmt: skip
+    nuova = "trattore-9-lilla-Ponte"
+    r = httpx.post(f"http://{amb.base}/api/v1/me/password/change", headers=scena.a, json={"current_password": PWD, "new_password": nuova}, timeout=20)  # fmt: skip
+    assert r.status_code == 200, r.text
+    with connect(f"ws://{amb.base}/api/v1/ws", additional_headers={"Authorization": f"Bearer {r.json()['ticket']}"}) as ws:  # fmt: skip
+        ws.send(json.dumps({"tipo": "subscribe", "ambito": "tenant"}))
+        assert ricevi(ws)["kind"] == "subscribed"
+        assert [ricevi(x) for x in scena.ws] == [{"kind": "session_revoked"}] * SOCKET
+        conferma(amb.app, scena.az.id, ore=3)
+        realtime.relay(amb.app, scena.az.id, str(BROKER_URL))
+        assert ricevi(ws)["kind"] == "event", "chi si e ricollegato col ticket nuovo resta collegato"
+
+
 def conti(a: SimpleNamespace) -> Counter[str]:
     """Le richieste contate per rotta, da chi espone le misure."""
     c: Counter[str] = Counter()

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 import pytest
 from argon2 import PasswordHasher, Type
+from argon2.exceptions import VerificationError
 
 from hcm_backend import password as pw
 
@@ -48,3 +51,13 @@ def test_temporanea_di_8_caratteri_solo_col_suo_hash() -> None:
         pw.calcola_hash_temporanea(temporanea[:7])
     with pytest.raises(pw.PasswordNonAmmessa):
         pw.calcola_hash(temporanea)
+
+
+@pytest.mark.parametrize("guasto", ["Memory allocation error", "Threading failure"])
+def test_un_calcolo_non_partito_non_e_una_password_sbagliata(guasto: str) -> None:
+    class Guasto(PasswordHasher):
+        def verify(self, hash: str | bytes, password: str | bytes) -> Literal[True]:
+            raise VerificationError(guasto)
+
+    with pytest.raises(VerificationError):
+        pw.verifica("hash", PROVA, Guasto())
