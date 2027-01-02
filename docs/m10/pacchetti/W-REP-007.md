@@ -18,7 +18,7 @@ Una domanda lunga va in coda: la pagina lo dice e si può smettere di aspettare.
 | Stessi numeri, unità, basi e conteggi nei tre formati; come li mostra Excel; formule, nomi strani, numeri nascosti, totali parziali | `backend/tests/test_statistiche_file.py` |
 | Coda, limiti, richieste insieme, fotografia unica, guasti, scadenza; permessi, sede o ruolo tolti, account sospeso; un modello per due periodi; registro di sicurezza | `backend/tests/test_statistiche_report_api.py` |
 | Tabelle, permessi del database, RLS, ritorno indietro; cancellazione con l'account | `backend/tests/test_migrazione_0072.py`, `backend/tests/test_isolamento_inventario.py`, `backend/tests/test_hub_personale_api.py` |
-| La coda P4 piena non ferma le urgenze | `backend/tests/test_jobs.py` (solo in CI, serve RabbitMQ) |
+| La coda P4 piena non ferma le urgenze; con tutti i posti ordinari e delle statistiche occupati il server risponde come prima | `backend/tests/test_jobs.py`, `backend/tests/test_architettura.py` (serve RabbitMQ) |
 | Pagina, attese, errori, modelli, approfondimento | `frontend/test/unit/statisticheReport.test.tsx` |
 | Approfondire, salvare un modello, preparare un report con il processo vero e leggerne il CSV | `frontend/test/reale/hub.spec.ts` (solo in CI) |
 
