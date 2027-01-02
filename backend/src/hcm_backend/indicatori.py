@@ -1,7 +1,7 @@
 """Registro degli indicatori statistici e loro calcolo dai conteggi (W-REP-002; REQ-REP-002, REQ-REP-008; HCM-11 §2, §4, §5;
 STAT-003...007, STAT-017...019; DEC-192, DEC-193; DoR M10 §4) e su operatori, mezzi e viaggi (W-REP-003, W-REP-004; HCM-11 §6, §7;
 STAT-008...010; DEC-195...197; DoR M10 §5) e su costi, ricavi e margini stimati (W-REP-005; HCM-11 §8; STAT-011; DEC-198...200;
-DoR M10 §6).
+DoR M10 §6); differenze fra due periodi (W-REP-006; HCM-11 §9 STAT-014; DEC-203; DoR M10 §7).
 
 Parte pura: nessun accesso al database. `statistiche.py` conta i fatti e passa qui i numeri; qui si divide, si
 dice quanto e completo il dato e non si arrotonda. Regole:
@@ -21,7 +21,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-VERSIONE = "1.2.0"
+VERSIONE = "1.3.0"
 
 Misura = Literal[
     "count", "satisfied", "rate", "mean", "total", "planned", "actual", "buffer", "planned_rate", "actual_rate",
@@ -83,6 +83,8 @@ class RepDefinizione(BaseModel):
     # `estimated`: quantita del piano confermato per le tariffe inserite (STAT-005, STAT-011)
     basis: Literal["actual", "planned", "estimated"]
     filters: list[Filtro]
+    # falso per gli elenchi e per cio che il programma non puo dare in nessun periodo: niente confronti e niente andamento
+    comparable: bool
 
 
 class RepQualita(BaseModel):
@@ -104,6 +106,17 @@ class RepMisura(BaseModel):
     numerator: float | None
     denominator: float | None
     quality: RepQualita
+
+
+class RepDifferenza(BaseModel):
+    """Il periodo scelto meno l'altro, nella stessa unita; per le percentuali sono punti percentuali. `relative`: quanto vale sull'altro
+    periodo, in percento. Nulli = non si confrontano, e `reason` dice perche. Nessun giudizio: non dice se e meglio o peggio."""
+
+    metric_key: str
+    measure: Misura
+    absolute: float | None
+    relative: float | None
+    reason: Literal["missing_value", "partial_total", "period_not_finished"] | None
 
 
 Nascosto = Literal["available_hours", "saturation", "planned_service_hours", "actual_service_hours"]
@@ -234,13 +247,18 @@ ELENCHI = {MOTIVI: REGISTRO_MOTIVI, QUALIFICHE: REGISTRO_QUALIFICHE, PRESTAZIONI
 # quali indicatori chiedono la lettura su costi e ricavi, e quali quella su operatori, mezzi e viaggi
 ECONOMIA = frozenset(k for k in (*REGISTRO, *ELENCHI) if k.startswith("KPI-ECO") or k == "KPI-LOG-10")
 RISORSE = frozenset(k for k in (*REGISTRO, *ELENCHI) if not k.startswith("KPI-VIS")) - ECONOMIA
+# senza un valore in nessun periodo: nessuna misura per strada (TBD-STAT-03), nessun orario dei mezzi (TBD-STAT-04)
+SENZA_VALORE = frozenset(
+    f"KPI-{k}" for k in ("RIS-06", "RIS-09", "RIS-10", "RIS-12", "LOG-07", "LOG-08", "LOG-09")
+)
+CONFRONTABILI = frozenset(REGISTRO) - SENZA_VALORE
 
 
 def definizioni() -> list[RepDefinizione]:
     return [
         RepDefinizione(
             metric_key=chiave, version=VERSIONE, group=v.gruppo, label=v.nome, definition=v.definizione, cohort=v.coorte,
-            basis=v.base, filters=list(v.filtri),
+            basis=v.base, filters=list(v.filtri), comparable=chiave in CONFRONTABILI,
         )
         for chiave, v in {**REGISTRO, **ELENCHI}.items()
     ]  # fmt: skip
@@ -542,4 +560,34 @@ def prestazioni(righe: Sequence[Mapping[str, Any]]) -> list[RepPrestazione]:
                 unproductive_count=r["improduttive_con_costo"],
             )
         )
+    return esito
+
+
+# --- confronto fra due periodi ---
+
+
+def differenze(questo: Sequence[RepMisura], altro: Sequence[RepMisura], finiti: bool) -> list[RepDifferenza]:
+    """Una riga per misura, nell'ordine di `questo`. I due elenchi vengono dalle stesse domande, quindi hanno le stesse misure.
+    Un totale si confronta solo se e intero in tutti e due i periodi e se sono finiti (`finiti`): altrimenti la differenza direbbe quanto
+    manca, non quanto e cambiato (STAT-014). Medie e percentuali si confrontano anche parziali: la qualita resta accanto al numero."""
+    prima = {(m.metric_key, m.measure): m for m in altro}
+    esito = []
+    for m in questo:
+        p = prima[m.metric_key, m.measure]
+        totale = m.denominator is None
+        perche: Literal["missing_value", "partial_total", "period_not_finished"] | None = None
+        if m.value is None or p.value is None:
+            perche = "missing_value"
+        elif totale and not finiti:
+            perche = "period_not_finished"
+        elif totale and "partial" in (m.quality.status, p.quality.status):
+            perche = "partial_total"
+        assoluta = relativa = None
+        if perche is None and m.value is not None and p.value is not None:
+            assoluta = m.value - p.value
+            # su una base nulla o negativa (un margine) la percentuale non vorrebbe dire niente
+            relativa = 100 * assoluta / p.value if m.unit != "percento" and p.value > 0 else None
+        esito.append(
+            RepDifferenza(metric_key=m.metric_key, measure=m.measure, absolute=assoluta, relative=relativa, reason=perche)
+        )  # fmt: skip
     return esito

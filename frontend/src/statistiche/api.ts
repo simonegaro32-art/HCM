@@ -166,6 +166,25 @@ export function testoErroreStatistiche(p: Problema): string {
   if (p.code === "statistiche_occupate") return "Errore: un'altra statistica è in corso. Riprova tra poco.";
   if (p.stato === 403) return "Errore: le statistiche le vede solo la Direzione.";
   if (p.stato === 404) return "Errore: una delle sedi o la prestazione scelta non è più disponibile. Ricarica la pagina.";
+  if (p.campi.some((c) => c.codice === "confronto_troppo_lungo")) return "Errore: sono troppe parti da confrontare. Scegli meno sedi, un periodo più breve, oppure un punto ogni settimana o ogni mese.";
   if (p.stato === 422) return "Errore: periodo o filtri non validi. Controllali e riprova.";
   return "Errore: il calcolo non è riuscito. Riprova tra poco.";
 }
+
+// --- Confronti (DEC-202, DEC-203) -------------------------------------------------------------------------------------------
+
+type Differenza = NonNullable<NonNullable<EsitoStatistiche["parts"]>[number]["differences"]>[number];
+const PERCHE_NO: Record<NonNullable<Differenza["reason"]>, string> = {
+  missing_value: "Non calcolabile", partial_total: "Non si confronta: uno dei due totali è parziale", period_not_finished: "Non si confronta: uno dei due periodi non è finito",
+};
+/** Quanto è cambiato, con il segno. Di una percentuale si dicono i punti, non la percentuale della percentuale. */
+export function testoDifferenza(d: Differenza, m: Misura): string {
+  if (d.absolute === null) return PERCHE_NO[d.reason ?? "missing_value"];
+  const cifre = INTERI.includes(m.unit) ? 0 : SOLDI.includes(m.unit) ? 2 : 1;
+  const conSegno = (x: number, c: number) => { const t = n(x, c); return Number(x.toFixed(c)) === 0 ? n(0, c) : x > 0 ? `+${t}` : t; };
+  if (Number(d.absolute.toFixed(cifre)) === 0) return "Uguale";
+  const quanto = `${conSegno(d.absolute, cifre)}${m.unit === "percento" ? " punti" : UNITA[m.unit]}`;
+  return d.relative === null ? quanto : `${quanto} (${conSegno(d.relative, 1)}%)`;
+}
+/** Il numero accanto a una riga del grafico: corto, con l'unità. */
+export const valoreAsse = (v: number, m: Misura) => `${v.toLocaleString("it-IT", { maximumFractionDigits: 2 })}${UNITA[m.unit]}`;

@@ -198,4 +198,39 @@ summary { cursor: pointer; min-height: 2.5rem; padding: var(--spazio-2) 0; font-
 .tabella-statistiche.prestazioni th:first-child { width: 22%; }
 form + .titolo-statistiche { margin-top: var(--spazio-6); }
 .tabella-statistiche :is(th, td) { vertical-align: top; }
+.tabella-statistiche.confronto { max-width: none; }
+.tabella-statistiche.confronto table { width: auto; min-width: 40rem; table-layout: auto; }
+.tabella-statistiche.confronto th:first-child { width: auto; min-width: 16rem; }
+.tabella-statistiche.confronto :is(th, td).numero { min-width: 10rem; max-width: 16rem; }
+.tabella-statistiche.confronto td .aiuto { display: block; }
 .tabella-statistiche th[scope="row"] .aiuto { font-weight: var(--peso-normale); }
+
+/* Grafici delle statistiche (DEC-202): una serie, un colore solo; i numeri stanno sempre anche in tabella o accanto alla barra. */
+.grafico { margin: 0 0 var(--spazio-4); max-width: 60rem; background: var(--colore-superficie); border: var(--bordo); border-radius: var(--raggio); padding: var(--spazio-4); }
+.grafico figcaption { font-weight: var(--peso-forte); margin-bottom: var(--spazio-2); }
+.barre { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--spazio-2); }
+.barre li { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(6rem, 1fr) minmax(8rem, 16rem); gap: var(--spazio-3); align-items: center; }
+.barre li > span { overflow-wrap: anywhere; font-variant-numeric: var(--font-numeri); }
+.barre svg { display: block; width: 100%; height: 1rem; }
+.barra { fill: var(--colore-accento); }
+.grafico > svg { display: block; width: 100%; height: auto; }
+.grafico text { font: var(--peso-normale) 13px var(--font-testo); fill: var(--colore-testo-secondario); }
+.grafico .asse { stroke: var(--colore-testo-secondario); stroke-width: 1; }
+.grafico .griglia { stroke: var(--colore-bordo); stroke-width: 1; }
+.linea { fill: none; stroke: var(--colore-accento); stroke-width: 2; stroke-linejoin: round; }
+.punto { fill: var(--colore-accento); stroke: var(--colore-superficie); stroke-width: 2; }
+.punto-aperto { fill: var(--colore-superficie); stroke: var(--colore-accento); }
+.presa { fill: transparent; }
+@media (max-width: 48rem) {
+  .barre li { grid-template-columns: 1fr; gap: var(--spazio-1); }
+  .grafico { overflow-x: auto; }
+  .grafico > svg { min-width: 36rem; }
+  .tabella-statistiche.confronto table { width: 100%; min-width: 0; }
+  .tabella-statistiche.confronto th:first-child { min-width: 9rem; }
+  .tabella-statistiche.confronto :is(th, td).numero { min-width: 8rem; }
+}
+
+/* «Disponi la pagina»: un gruppo per riga, con i suoi pulsanti accanto. */
+.disponi { padding-left: var(--spazio-6); }
+.disponi li { padding: var(--spazio-1) 0; }
+.disponi .opzione { display: inline-flex; width: 22rem; max-width: 100%; }
