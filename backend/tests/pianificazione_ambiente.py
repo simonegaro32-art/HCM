@@ -48,6 +48,8 @@ TABELLE_IN_ORDINE = (
     "personal_draft",  # 0052: cita visite, sedi e account
     "saved_view",
     "dashboard_preference",
+    "report_run",  # 0072: citano account
+    "export_template",
     "edit_presence",
     "planning_check",  # 0058: citano visite, corse, proposte, fermi e operatori
     "visit_eta",

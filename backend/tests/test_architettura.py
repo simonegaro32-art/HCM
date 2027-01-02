@@ -85,7 +85,9 @@ def test_heavy_work_in_workers_does_not_block_api(ambiente: str, api: str, tmp_p
     tenant = nuovo_tenant()
     par = {"traccia": str(tmp_path / "t"), "secondi": 4}
     calcoli = [
-        jobs.invia(ambiente, tenant, "prova.calcolo", jobs.Priorita.P4, f"calcolo-{i}", par) for i in range(2)
+        # tutti i posti che non sono delle urgenze: due ordinari e quello delle statistiche (DEC-206)
+        jobs.invia(ambiente, tenant, "prova.calcolo", priorita, f"calcolo-{i}", par)
+        for i, priorita in enumerate((jobs.Priorita.P4, jobs.Priorita.P3, jobs.Priorita.P2))
     ]
     time.sleep(0.5)
     inizio_misura = time.time()

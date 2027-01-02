@@ -2,9 +2,9 @@
 
 - Stato autorevole in PostgreSQL (tec_job); RabbitMQ trasporta solo l'identificativo.
 - Quattro code: p1 urgenze, p2 ripianificazione, p3 controlli/import, p4 statistiche/export.
-- Capacità riservata: il pool "urgente" consuma solo p1; il pool "ordinario" consuma p2, p3, p4
-  insieme (nessuna coda resta ferma per sempre). Prefetch 1 e ack tardivo: un worker non accumula
-  lavoro e un job interrotto torna in coda.
+- Capacità riservata: il pool "urgente" consuma solo p1, il pool "ordinario" p2 e p3, il pool "statistiche"
+  solo p4, un lavoro alla volta (DEC-206): un report lungo non toglie posti al resto e non resta mai fermo.
+  Prefetch 1 e ack tardivo: un worker non accumula lavoro e un job interrotto torna in coda.
 - Deduplica per (tenant, tipo, chiave); esecuzione idempotente con "presa" atomica del job;
   errori transitori ritentati con backoff fino a max_tentativi; errori permanenti non ritentati.
 - Un job pubblicato ma non partito, o con lease scaduta, si ripubblica con riconcilia().
@@ -38,6 +38,7 @@ from celery import Celery, Task
 from celery.signals import worker_init
 from kombu.entity import Queue
 from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from hcm_backend import contesto, osservabilita
 from hcm_backend.db import sync_url
@@ -58,7 +59,9 @@ class Priorita(IntEnum):
 
 
 CODE_URGENTI = [Priorita.P1.coda]
-CODE_ORDINARIE = [Priorita.P2.coda, Priorita.P3.coda, Priorita.P4.coda]
+CODE_ORDINARIE = [Priorita.P2.coda, Priorita.P3.coda]
+CODE_STATISTICHE = [Priorita.P4.coda]
+CODE = CODE_URGENTI + CODE_ORDINARIE + CODE_STATISTICHE
 
 
 class AziendaNonAttiva(Exception):
@@ -78,7 +81,12 @@ class ErroreTransitorio(Exception):
 Handler = Callable[[dict[str, Any]], dict[str, Any]]
 HANDLERS: dict[str, Handler] = {}
 # Moduli che registrano gli handler di produzione: caricati alla prima esecuzione, mai dal processo API.
-MODULI_HANDLER = ("hcm_backend.riesame_job", "hcm_backend.controlli", "hcm_backend.previsioni_job")
+MODULI_HANDLER = (
+    "hcm_backend.riesame_job",
+    "hcm_backend.controlli",
+    "hcm_backend.previsioni_job",
+    "hcm_backend.statistiche_job",
+)
 
 
 @dataclass(frozen=True)
@@ -119,7 +127,7 @@ def registra(tipo: str) -> Callable[[Handler], Handler]:
 def crea_app(broker_url: str | None = None) -> Celery:
     app = Celery("hcm", broker=broker_url or os.environ.get("HCM_BROKER_URL", "amqp://localhost//"))
     app.conf.update(
-        task_queues=[Queue(q) for q in CODE_URGENTI + CODE_ORDINARIE],
+        task_queues=[Queue(q) for q in CODE],
         task_default_queue=Priorita.P3.coda,
         task_acks_late=True,
         task_reject_on_worker_lost=True,
@@ -237,6 +245,28 @@ def invia(
             raise RuntimeError("tec_job senza revisione di accesso dell'azienda")
     pubblica(tenant_id, row.id, priorita)
     return Invio(row.id, True)
+
+
+_ACCODA = text(
+    "INSERT INTO tec_job (id, tenant_id, tipo, priorita, chiave_dedup, parametri, max_tentativi, tenant_access_revision) "  # noqa: E501
+    "VALUES (:id, :t, :tipo, :p, :k, '{}', :m, (SELECT access_revision FROM tenant WHERE id = :t))"
+)
+
+
+async def accoda(
+    conn: AsyncConnection,
+    tenant_id: uuid.UUID,
+    job_id: uuid.UUID,
+    tipo: str,
+    priorita: Priorita,
+    chiave: str,
+    max_tentativi: int = 3,
+) -> None:
+    """Un job nella transazione di chi chiama: nasce solo se il resto si conferma. Poi va pubblicato con `pubblica`."""  # noqa: E501
+    await conn.execute(
+        _ACCODA,
+        {"id": job_id, "t": tenant_id, "tipo": tipo, "p": int(priorita), "k": chiave, "m": max_tentativi},
+    )
 
 
 def pubblica(tenant_id: uuid.UUID, job_id: uuid.UUID, priorita: Priorita, ritardo: float = 0) -> None:

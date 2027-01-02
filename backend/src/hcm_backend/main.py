@@ -63,6 +63,7 @@ from hcm_backend import (
     cruscotto,
     db,
     dispositivi_altrui,
+    documento,
     errori,
     formati_file,
     hub_personale,
@@ -106,6 +107,7 @@ from hcm_backend import (
     sincronizzazione,
     statistiche,
     statistiche_cruscotto,
+    statistiche_report,
     storico,
     tariffe,
     titolo_offline,
@@ -296,6 +298,14 @@ AZIONI_AUDIT = {
     "visite_storia": storico.A_CONSULTAZIONE,
     "statistiche_indicatori": statistiche.A_CONSULTA,
     "statistiche_interroga": statistiche.A_CONSULTA,
+    "statistiche_calcolo": statistiche.A_CONSULTA,
+    "statistiche_report_prepara": statistiche_report.A_ESPORTA,
+    "statistiche_report_elenco": statistiche_report.A_ESPORTA,
+    "statistiche_report_file": statistiche_report.A_ESPORTA,
+    "statistiche_modelli": statistiche_report.A_MODELLI,
+    "statistiche_modello_crea": statistiche_report.A_MODELLI,
+    "statistiche_modello_cambia": statistiche_report.A_MODELLI,
+    "statistiche_modello_elimina": statistiche_report.A_MODELLI,
     "statistiche_disposizione": statistiche_cruscotto.A_DISPOSIZIONE,
     "statistiche_disposizione_salva": statistiche_cruscotto.A_DISPOSIZIONE,
     "tariffe_elenco": tariffe.A_ELENCO,
@@ -493,6 +503,13 @@ def create_app(
     )
     servizio_statistiche = (
         statistiche.ServizioStatistiche(engine, registro, orologio) if engine is not None else None
+    )
+    servizio_report = (
+        statistiche_report.ServizioReport(
+            servizio_statistiche, jobs.pubblica if settings.broker_url else None
+        )
+        if servizio_statistiche is not None
+        else None
     )
     servizio_tariffe = tariffe.ServizioTariffe(engine, registro, orologio) if engine is not None else None
     servizio_cruscotto = (
@@ -5358,22 +5375,171 @@ def create_app(
         """Gli indicatori disponibili, come si calcolano, con quali filtri, e le sedi fra cui scegliere."""
         return await statistiche_o_503().definizioni(sessione)
 
+    def report_o_503() -> statistiche_report.ServizioReport:
+        if servizio_report is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_report
+
     @app.post(
         "/api/v1/tenants/{tenant_id}/reporting/queries",
-        response_model=statistiche.RepEsito,
+        response_model=statistiche_report.RepCalcolato,
         tags=["statistiche"],
         operation_id="statistiche_interroga",
         dependencies=[Depends(solo_direzione_statistiche)],
-        responses=ERRORI_LETTURA,
+        responses={
+            **ERRORI_LETTURA,
+            202: {
+                "model": statistiche_report.RepLavoro,
+                "description": "Calcolo lungo, messo in coda: si segue con `query_id`",
+            },
+        },
     )
     async def statistiche_interroga(
         dati: statistiche.RepDomanda, sessione: realtime.Sessione = identita_tenant
-    ) -> statistiche.RepEsito:
-        """Calcola gli indicatori adesso, per un periodo e una o piu sedi del proprio mandato, senza salvarli.
+    ) -> Any:
+        """Calcola gli indicatori adesso, per un periodo e una o piu sedi del proprio mandato.
         Un dato che non si puo calcolare ha `value` nullo e il motivo in `quality`, mai zero.
         Con `comparison` si aggiungono le `parts`: un altro periodo, le sedi una per una
-        o l'andamento nel tempo."""
-        return await statistiche_o_503().interroga(sessione, dati)
+        o l'andamento nel tempo. Una domanda lunga va in coda e risponde 202. Il risultato resta
+        a disposizione di chi l'ha chiesto per poco tempo; una domanda nuova si ricalcola sempre."""
+        esito = await report_o_503().chiedi(sessione, dati)
+        if isinstance(esito, statistiche_report.RepLavoro):
+            return JSONResponse(esito.model_dump(mode="json"), status.HTTP_202_ACCEPTED)
+        return esito
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/reporting/queries/{query_id}",
+        response_model=statistiche_report.RepLavoro,
+        tags=["statistiche"],
+        operation_id="statistiche_calcolo",
+        responses=ERRORI_LETTURA,
+    )
+    async def statistiche_calcolo(
+        query_id: uuid.UUID, sessione: realtime.Sessione = identita_tenant
+    ) -> statistiche_report.RepLavoro:
+        """A che punto e un calcolo di chi chiama e, se e pronto, il risultato.
+        404 se e scaduto o se una delle sue sedi non e piu nel mandato."""
+        return await report_o_503().leggi(sessione, query_id)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/reporting/exports",
+        response_model=statistiche_report.RepLavoro,
+        status_code=status.HTTP_202_ACCEPTED,
+        tags=["statistiche"],
+        operation_id="statistiche_report_prepara",
+        dependencies=[Depends(solo_direzione_statistiche)],
+        responses=ERRORI_LETTURA,
+    )
+    async def statistiche_report_prepara(
+        dati: statistiche_report.RepReport, sessione: realtime.Sessione = identita_tenant
+    ) -> Any:
+        """Prepara un report con un nome, in coda a bassa priorita. Solo a richiesta: nessun invio."""
+        return await report_o_503().chiedi(sessione, dati.query, dati.label)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/reporting/exports",
+        response_model=statistiche_report.RepElenco,
+        tags=["statistiche"],
+        operation_id="statistiche_report_elenco",
+        responses=ERRORI_LETTURA,
+    )
+    async def statistiche_report_elenco(
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> statistiche_report.RepElenco:
+        """I report chiesti da poco da chi chiama, pronti o in preparazione. Dopo si cancellano da soli."""
+        return await report_o_503().elenco(sessione)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/reporting/exports/{query_id}/file",
+        response_class=Response,
+        tags=["statistiche"],
+        operation_id="statistiche_report_file",
+        responses={
+            **ERRORI_LETTURA,
+            409: ERRORI_ACCOUNT[409],
+            200: {
+                "description": "Il file nel formato chiesto",
+                "content": {t: {"schema": BINARIO} for t in documento.TIPI.values()},
+            },
+        },
+    )
+    async def statistiche_report_file(
+        query_id: uuid.UUID, format: documento.Formato, sessione: realtime.Sessione = identita_tenant
+    ) -> Response:
+        """Il file di un calcolo pronto: PDF, Excel o CSV con gli stessi numeri. Vale anche per le domande
+        fatte dalla pagina. Ruolo e sedi si ricontrollano a ogni file."""
+        dati, tipo, nome = await report_o_503().file(sessione, query_id, format)
+        return Response(
+            dati,
+            media_type=tipo,
+            headers={
+                "Content-Disposition": f'attachment; filename="{nome}"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/reporting/templates",
+        response_model=statistiche_report.RepModelli,
+        tags=["statistiche"],
+        operation_id="statistiche_modelli",
+        responses=ERRORI_LETTURA,
+    )
+    async def statistiche_modelli(
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> statistiche_report.RepModelli:
+        """I modelli di report di chi chiama, in ordine di nome."""
+        return await report_o_503().modelli(sessione)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/reporting/templates",
+        response_model=statistiche_report.RepModello,
+        status_code=status.HTTP_201_CREATED,
+        tags=["statistiche"],
+        operation_id="statistiche_modello_crea",
+        dependencies=[Depends(solo_direzione_statistiche)],
+        responses={**ERRORI_LETTURA, 409: ERRORI_ACCOUNT[409]},
+    )
+    async def statistiche_modello_crea(
+        dati: statistiche_report.RepModelloScelte, sessione: realtime.Sessione = identita_tenant
+    ) -> statistiche_report.RepModello:
+        """Salva un modello personale: solo le scelte. Non prepara nessun report."""
+        return await report_o_503().crea_modello(sessione, dati)
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/reporting/templates/{template_id}",
+        response_model=statistiche_report.RepModello,
+        tags=["statistiche"],
+        operation_id="statistiche_modello_cambia",
+        dependencies=[Depends(solo_direzione_statistiche)],
+        responses=ERRORI_ACCOUNT,
+    )
+    async def statistiche_modello_cambia(
+        template_id: uuid.UUID,
+        dati: statistiche_report.RepModelloScelte,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> statistiche_report.RepModello:
+        """Sostituisce nome, scelte e formato di un proprio modello (`If-Match` = versione)."""
+        versione = account.versione_da_if_match(if_match)
+        return await report_o_503().cambia_modello(sessione, template_id, versione, dati)
+
+    @app.delete(
+        "/api/v1/tenants/{tenant_id}/reporting/templates/{template_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["statistiche"],
+        operation_id="statistiche_modello_elimina",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def statistiche_modello_elimina(
+        template_id: uuid.UUID,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> None:
+        """Elimina un proprio modello (`If-Match` = versione)."""
+        versione = account.versione_da_if_match(if_match)
+        await report_o_503().togli_modello(sessione, template_id, versione)
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/reporting/dashboard-preference",

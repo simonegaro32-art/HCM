@@ -519,6 +519,7 @@ QUERY = {
     "me_agenda": "?from=2030-06-03&to=2030-06-03",
     "me_turni": "?from=2030-06-03&to=2030-06-03",
     "me_file_carica": f"?client_file_id={uuid.uuid4()}",  # W-CHT-003
+    "statistiche_report_file": "?format=pdf",  # W-REP-007
 }
 
 

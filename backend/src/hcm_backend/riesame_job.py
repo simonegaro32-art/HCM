@@ -59,6 +59,7 @@ from hcm_backend import (
     scadenze,
     simulatore_mezzi,
     slot,
+    statistiche_report,
     stime,
     urgenze_chat,
     viaggi,
@@ -251,21 +252,31 @@ def programma_azienda(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:
             errore=exc.__class__.__name__,
             sqlstate=str(getattr(getattr(exc, "orig", None), "sqlstate", "") or ""),
         )
-    riesami, controlli_dovuti = asyncio.run(_da_accodare(dsn, tenant, adesso))
-    for sede, chiave in controlli_dovuti:
-        nuovi += _invia(dsn, tenant, controlli.TIPO, chiave, sede, True).nuovo
-    for d in riesami:
-        nuovi += accoda(dsn, tenant, d, adesso).nuovo
-    ultima = _ULTIMA_RIPUBBLICAZIONE.get(tenant)
-    if ultima is None or adesso - ultima >= RIPUBBLICA_OGNI:  # pubblicazioni perse, worker caduti
-        jobs.riconcilia(dsn, tenant, RIPUBBLICA_OGNI.total_seconds())
-        _ULTIMA_RIPUBBLICAZIONE[tenant] = adesso
-    for lavoro in asyncio.run(_mezzi(dsn, tenant, adesso)):
-        nuovi += 1
-        previsioni_job.pubblica(tenant, lavoro)
+    try:
+        riesami, controlli_dovuti = asyncio.run(_da_accodare(dsn, tenant, adesso))
+        for sede, chiave in controlli_dovuti:
+            nuovi += _invia(dsn, tenant, controlli.TIPO, chiave, sede, True).nuovo
+        for d in riesami:
+            nuovi += accoda(dsn, tenant, d, adesso).nuovo
+        ultima = _ULTIMA_RIPUBBLICAZIONE.get(tenant)
+        if ultima is None or adesso - ultima >= RIPUBBLICA_OGNI:  # pubblicazioni perse, worker caduti
+            jobs.riconcilia(dsn, tenant, RIPUBBLICA_OGNI.total_seconds())
+            _ULTIMA_RIPUBBLICAZIONE[tenant] = adesso
+        for lavoro in asyncio.run(_mezzi(dsn, tenant, adesso)):
+            nuovi += 1
+            previsioni_job.pubblica(tenant, lavoro)
+    finally:  # anche se un passo prima non riesce: i risultati scaduti non restano
+        _togli_scaduti(dsn, tenant)
     if guasto is not None:
         raise guasto  # fatto il resto, l'azienda conta fra gli errori del giro
     return nuovi
+
+
+def _togli_scaduti(dsn: str, tenant: uuid.UUID) -> None:
+    try:
+        asyncio.run(_report(dsn, tenant))
+    except Exception as exc:  # si riprova fra un minuto, e a ogni calcolo
+        osservabilita.log().error("statistiche.non_pulite", errore=exc.__class__.__name__)
 
 
 async def _urgenze(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:
@@ -273,6 +284,16 @@ async def _urgenze(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:
     engine = motore(dsn)
     try:
         return await urgenze_chat.programma(engine, tenant, adesso)
+    finally:
+        await engine.dispose()
+
+
+async def _report(dsn: str, tenant: uuid.UUID) -> None:
+    """I risultati delle statistiche durano poco: quelli scaduti si cancellano anche se nessuno apre piu la pagina (DEC-205)."""
+    engine = motore(dsn)
+    try:
+        async with contesto.transazione_async(engine, tenant) as conn:
+            await statistiche_report.pulisci(conn, tenant)
     finally:
         await engine.dispose()
 

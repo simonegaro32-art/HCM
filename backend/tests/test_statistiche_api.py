@@ -564,15 +564,15 @@ def test_ca_rep_009_mentre_si_calcola_le_urgenze_passano_e_la_coda_ha_un_limite(
     from tests.richieste_ambiente import corpo, riga
 
     dentro, via = threading.Event(), threading.Event()
-    vera = statistiche.ServizioStatistiche._interroga
+    vera = statistiche.calcola
 
-    async def lenta(self: Any, conn: Any, sessione: Any, domanda: Any) -> Any:
+    async def lenta(conn: Any, *altro: Any) -> Any:
         dentro.set()
         await conn.execute(text("SELECT 1"))  # transazione aperta
         assert await asyncio.to_thread(via.wait, 60)
-        return await vera(self, conn, sessione, domanda)
+        return await vera(conn, *altro)
 
-    monkeypatch.setattr(statistiche.ServizioStatistiche, "_interroga", lenta)
+    monkeypatch.setattr(statistiche, "calcola", lenta)
     monkeypatch.setattr(statistiche.ServizioStatistiche, "attesa_massima_s", 0.2)
     with ThreadPoolExecutor(1) as fuori:
         prima = fuori.submit(chiedi, amb, m.az, m.h)

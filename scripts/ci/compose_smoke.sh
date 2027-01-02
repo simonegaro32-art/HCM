@@ -51,7 +51,7 @@ wait_ready() {
 echo "== 1. avvio"
 dc up -d --wait db broker
 dc run --rm migrazioni
-dc up -d api worker worker-urgente
+dc up -d api worker worker-urgente worker-statistiche
 wait_ready 18000
 echo "PASS: API pronta con database"
 
@@ -65,7 +65,7 @@ psql_q "create table if not exists prova_persistenza (id int primary key, nota t
         insert into prova_persistenza values (1, 'dato sintetico') on conflict do nothing;"
 dc down                                # rimuove i container, non il volume
 dc up -d --wait db broker
-dc up -d api worker worker-urgente
+dc up -d api worker worker-urgente worker-statistiche
 wait_ready 18000
 [ "$(psql_q 'select nota from prova_persistenza where id = 1')" = "dato sintetico" ] \
   || { echo "FAIL: dato perso dopo la ricreazione"; exit 1; }
@@ -80,12 +80,12 @@ running="$(dc ps --status running --format '{{.Service}}' | grep -c '^worker$' |
 [ "$running" = "2" ] || { echo "FAIL: worker in esecuzione = $running, attesi 2"; dc logs worker; exit 1; }
 # Log letti prima del grep: con pipefail, grep -q chiude la pipe e "compose logs" fallirebbe per SIGPIPE.
 for _ in $(seq 1 30); do
-  worker_logs="$(dc logs worker worker-urgente)"
-  [ "$(grep -c "ready" <<<"$worker_logs" || true)" -ge 3 ] && break
+  worker_logs="$(dc logs worker worker-urgente worker-statistiche)"
+  [ "$(grep -c "ready" <<<"$worker_logs" || true)" -ge 4 ] && break
   sleep 2
 done
-[ "$(grep -c "ready" <<<"$worker_logs" || true)" -ge 3 ] || { echo "FAIL: worker Celery non pronti"; echo "$worker_logs" | tail -20; exit 1; }
-echo "PASS: 2 worker ordinari e 1 urgente collegati al broker"
+[ "$(grep -c "ready" <<<"$worker_logs" || true)" -ge 4 ] || { echo "FAIL: worker Celery non pronti"; echo "$worker_logs" | tail -20; exit 1; }
+echo "PASS: 2 worker ordinari, 1 urgente e 1 per le statistiche collegati al broker"
 [ "$(started api)" = "$api_prima" ] || { echo "FAIL: l'API è stata riavviata scalando il worker"; exit 1; }
 [ "$(started worker-urgente)" = "$urg_prima" ] || { echo "FAIL: il pool urgente è stato riavviato"; exit 1; }
 curl -fsS http://127.0.0.1:18000/health/ready >/dev/null || { echo "FAIL: API non pronta dopo la scala"; exit 1; }
@@ -154,7 +154,7 @@ sleep 1
 api_logs="$(dc logs --no-log-prefix api)"
 grep -q '"correlation_id": "prova-smoke-0001"' <<<"$api_logs" || { echo "FAIL: correlation ID assente nei log API"; exit 1; }
 if grep -q '0f0f0f0f-1111' <<<"$api_logs"; then echo "FAIL: percorso con ID nei log API"; exit 1; fi
-tutti_logs="$(dc logs --no-log-prefix api worker worker-urgente metriche prometheus alertmanager)$allarmi"
+tutti_logs="$(dc logs --no-log-prefix api worker worker-urgente worker-statistiche metriche prometheus alertmanager)$allarmi"
 for var in HCM_DB_PASSWORD HCM_DB_ADMIN_PASSWORD HCM_DB_MIGRATOR_PASSWORD HCM_DB_BACKUP_PASSWORD HCM_BROKER_PASSWORD \
            HCM_S3_SECRET_KEY HCM_FIRMA_ALLEGATI HCM_TICKET_CHIAVE HCM_TOTP_CHIAVE; do
   segreto="$(grep "^$var=" "$ENV_FILE" | cut -d= -f2)"
@@ -202,7 +202,7 @@ vecchia="$(grep '^HCM_DB_PASSWORD=' "$ENV_FILE" | cut -d= -f2)"
 nuova="$(rnd)"
 psql_q "alter role hcm_app password '$nuova'" >/dev/null
 sed -i "s/^HCM_DB_PASSWORD=.*/HCM_DB_PASSWORD=$nuova/" "$ENV_FILE"
-dc up -d api worker worker-urgente metriche   # tutti i servizi che usano hcm_app ricevono la nuova password
+dc up -d api worker worker-urgente worker-statistiche metriche   # tutti i servizi che usano hcm_app ricevono la nuova password
 wait_ready 18000
 [ "$(psql_q 'select count(*) from tec_allegato')" = "$prima" ] || { echo "FAIL: dati cambiati dopo la rotazione"; exit 1; }
 dc exec -T -e HCM_VECCHIA="$vecchia" api python -c '
@@ -241,7 +241,7 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 inizio="$(date +%s)"
-dc stop api worker worker-urgente metriche db
+dc stop api worker worker-urgente worker-statistiche metriche db
 dc rm -f db >/dev/null
 docker volume rm "hcm-ci_pgdata" >/dev/null
 dc run --rm --no-deps ripristino "$punto"
@@ -250,7 +250,7 @@ for _ in $(seq 1 60); do [ "$(psql_q 'select pg_is_in_recovery()')" = "f" ] && b
 [ "$(psql_q 'select pg_is_in_recovery()')" = "f" ] || { echo "FAIL: recupero non concluso"; dc logs --tail 40 db; exit 1; }
 for p in restore_command recovery_target_time recovery_target_action; do psql_q "alter system reset $p" >/dev/null; done
 psql_q "select pg_reload_conf()" >/dev/null
-dc up -d api worker worker-urgente metriche
+dc up -d api worker worker-urgente worker-statistiche metriche
 wait_ready 18000
 fine="$(date +%s)"
 [ "$(psql_q "select string_agg(id::text, ',' order by id) from prova_pitr")" = "1,2" ] \

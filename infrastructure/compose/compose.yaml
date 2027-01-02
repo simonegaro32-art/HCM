@@ -278,10 +278,22 @@ services:
     healthcheck:
       disable: true
 
-  # Pool ordinario, scalabile (--scale worker=N): consuma p2, p3, p4 insieme (nessuna coda affamata).
+  # Statistiche e report (W-REP-009, DEC-206): solo p4, un lavoro alla volta. Lungo quanto serve, non toglie posti agli altri.
+  worker-statistiche:
+    <<: *app
+    command: ["celery", "-A", "hcm_backend.jobs", "worker", "-Q", "p4", "-c", "1", "-P", "threads",
+              "-n", "statistiche@%h", "--without-gossip", "--without-mingle", "--loglevel", "INFO"]
+    # Limiti di risorse (INF-006): valori provvisori per dev/CI, il dimensionamento resta TBD-25.
+    cpus: ${HCM_WORKER_STATISTICHE_CPUS:-0.5}
+    mem_limit: ${HCM_WORKER_STATISTICHE_MEM:-512m}
+    pids_limit: 64
+    healthcheck:
+      disable: true
+
+  # Pool ordinario, scalabile (--scale worker=N): consuma p2 e p3 insieme (nessuna coda affamata).
   worker:
     <<: *app
-    command: ["celery", "-A", "hcm_backend.jobs", "worker", "-Q", "p2,p3,p4", "-c", "2", "-P", "threads",
+    command: ["celery", "-A", "hcm_backend.jobs", "worker", "-Q", "p2,p3", "-c", "2", "-P", "threads",
               "-n", "ordinario@%h", "--without-gossip", "--without-mingle", "--loglevel", "INFO"]
     # Limiti di risorse (INF-006): valori provvisori per dev/CI, il dimensionamento resta TBD-25.
     cpus: ${HCM_WORKER_CPUS:-1.0}

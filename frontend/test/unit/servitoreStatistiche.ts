@@ -3,7 +3,8 @@ import type { components } from "@hcm/api-types";
 import { json, TENANT } from "./servitore";
 
 type S = components["schemas"];
-type Esito = S["RepEsito"];
+type Esito = S["RepCalcolato"];
+export const CALCOLO = "dddddddd-0000-4000-8000-000000000001";
 export const SEDI_STAT = [{ id: "aaaaaaaa-0000-4000-8000-000000000001", name: "Sede A" }, { id: "aaaaaaaa-0000-4000-8000-000000000002", name: "Sede B" }];
 
 const voce = (metric_key: string, group: S["RepDefinizione"]["group"], label: string): S["RepDefinizione"] => ({
@@ -53,7 +54,7 @@ export const esitoStat = (sopra: Partial<Esito> = {}): Esito => ({
     { name: "Fisioterapista", people: 1, available_hours: null, saturation: null, planned_service_hours: 0, actual_service_hours: null, actual_quality: { status: "unavailable", reason: "insufficient_coverage", valid_count: 0, expected_count: 2 }, hidden: ["available_hours", "saturation"] },
   ],
   reasons: [{ outcome: "annullata", reason_code: "richiesta_paziente", count: 2, share: 66.666 }, { outcome: "annullata", reason_code: "ricorrenza_modificata", count: 1, share: 33.333 }, { outcome: "non_eseguita", reason_code: "paziente_assente", count: 1, share: 100 }],
-  parts: null,
+  parts: null, query_id: CALCOLO, available_until: "2027-01-01T10:30:00Z",
   ...sopra,
 });
 
@@ -73,11 +74,24 @@ export const TARIFFE: S["TarElenco"] = {
   ],
 };
 
-export function creaServitoreStatistiche(risposte: { registro?: () => Response; calcolo?: (corpo: S["RepDomanda"]) => Response | Promise<Response>; prestazioni?: () => Response; disposizione?: () => Response; scriviDisposizione?: (corpo: S["RepDisposizione"], versione: string | null) => Response; tariffe?: () => Response; salva?: (corpo: S["TarNuova"]) => Response } = {}) {
+export const lavoroStat = (sopra: Partial<S["RepLavoro"]> = {}): S["RepLavoro"] => ({
+  query_id: CALCOLO, state: "pronto", error: null, label: null, period_start: "2026-12-01", period_end: "2027-01-01", created_at: "2027-01-01T09:30:00Z", available_until: "2027-01-01T10:30:00Z", result: esitoStat(), ...sopra,
+});
+export const modelloStat = (sopra: Partial<S["RepModello"]> = {}): S["RepModello"] => ({
+  id: "eeeeeeee-0000-4000-8000-000000000001", version: 3, format: "xlsx", panels: ["esiti", "costi"],
+  view: { label: "Mensile", is_default: false, period: "mese_scorso", show: "numeri", period_start: null, period_end: null, compare: null, compare_start: null, compare_end: null, step: null, metric: null, site_ids: null, filters: { service_id: null, priority: null, kind: null } },
+  ...sopra,
+});
+
+export function creaServitoreStatistiche(risposte: { registro?: () => Response; calcolo?: (corpo: S["RepDomanda"]) => Response | Promise<Response>; prestazioni?: () => Response; disposizione?: () => Response; scriviDisposizione?: (corpo: S["RepDisposizione"], versione: string | null) => Response; tariffe?: () => Response; salva?: (corpo: S["TarNuova"]) => Response;
+  stato?: (id: string) => Response; file?: (id: string, formato: string | null) => Response; modelli?: () => Response; scriviModello?: (r: Request, corpo: S["RepModelloScelte"] | null) => Response; report?: () => Response; prepara?: (corpo: S["RepReport"]) => Response } = {}) {
   const base = `/api/v1/tenants/${TENANT}`;
   const domande: S["RepDomanda"][] = [];
   const tariffe: S["TarNuova"][] = [];
   const scritture: { corpo: S["RepDisposizione"]; versione: string | null }[] = [];
+  const preparati: S["RepReport"][] = [];
+  const modelli: { metodo: string; corpo: S["RepModelloScelte"] | null; versione: string | null }[] = [];
+  const scaricati: string[] = [];
   async function gestisci(r: Request): Promise<Response | undefined> {
     const percorso = new URL(r.url).pathname;
     if (r.method === "GET" && percorso === `${base}/reporting/metrics`) return risposte.registro?.() ?? json(200, REGISTRO_STAT);
@@ -100,7 +114,27 @@ export function creaServitoreStatistiche(risposte: { registro?: () => Response; 
       const voce = TARIFFE.items.find((v) => v.kind === corpo.kind && v.target_id === (corpo.target_id ?? null));
       return risposte.salva?.(corpo) ?? json(201, { ...voce, revisions: [revisione("r9", String(corpo.value), corpo.effective_from), ...(voce?.revisions ?? [])] });
     }
+    const calcolo = /\/reporting\/queries\/([^/]+)$/.exec(percorso)?.[1];
+    if (r.method === "GET" && calcolo) return risposte.stato?.(calcolo) ?? json(200, lavoroStat());
+    const file = /\/reporting\/exports\/([^/]+)\/file$/.exec(percorso)?.[1];
+    if (r.method === "GET" && file) {
+      const formato = new URL(r.url).searchParams.get("format");
+      scaricati.push(`${file} ${formato}`);
+      return risposte.file?.(file, formato) ?? new Response("contenuto", { status: 200, headers: { "content-type": "application/octet-stream" } });
+    }
+    if (r.method === "GET" && percorso === `${base}/reporting/exports`) return risposte.report?.() ?? json(200, { items: [] });
+    if (r.method === "POST" && percorso === `${base}/reporting/exports`) {
+      const corpo = (await r.clone().json()) as S["RepReport"];
+      preparati.push(corpo);
+      return risposte.prepara?.(corpo) ?? json(202, lavoroStat({ label: corpo.label, state: "in_attesa", result: null }));
+    }
+    if (r.method === "GET" && percorso === `${base}/reporting/templates`) return risposte.modelli?.() ?? json(200, { items: [] });
+    if (percorso.startsWith(`${base}/reporting/templates`)) {
+      const corpo = r.method === "DELETE" ? null : ((await r.clone().json()) as S["RepModelloScelte"]);
+      modelli.push({ metodo: r.method, corpo, versione: r.headers.get("if-match") });
+      return risposte.scriviModello?.(r, corpo) ?? (corpo ? json(r.method === "POST" ? 201 : 200, modelloStat({ ...corpo, version: 1 })) : new Response(null, { status: 204 }));
+    }
     return undefined;
   }
-  return { gestisci, domande, tariffe, scritture };
+  return { gestisci, domande, tariffe, scritture, preparati, modelli, scaricati };
 }

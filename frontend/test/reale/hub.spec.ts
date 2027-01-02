@@ -1,5 +1,6 @@
 // Scenari di accettazione del titolare (UA-01, UA-02, UA-05, UA-12) e pagine dell'hub, contro API e PostgreSQL veri.
 // Automatizzano i passi della guida L13: non sostituiscono la prova guidata, che resta del titolare.
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { apriVisita, codiceTotp, entra, pagina, password } from "./aiuti";
 
@@ -312,4 +313,55 @@ test("serie: la proposta dice chi ci va e quante volte", async ({ browser }) => 
   await page.getByRole("button", { name: "Proponi per la serie" }).click();
   await expect(page.getByText(/^Chi ci va: /)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Anteprima e conferma della serie" })).toBeVisible();
+});
+
+test("statistiche: un numero si approfondisce fino a una sede, un modello prepara in coda il report e il file ha gli stessi numeri", async ({ browser }) => {
+  const page = await entra(browser, "direzione");
+  await page.getByRole("button", { name: "Statistiche", exact: true }).click();
+  const oggi = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
+  const ultimo = new Date(Date.parse(oggi) + 13 * 86_400_000).toISOString().slice(0, 10);
+  await page.getByLabel("Che cosa vedere").selectOption({ label: "I numeri del periodo" });
+  await page.getByLabel("Periodo").selectOption("date");
+  await page.getByLabel("Primo giorno").fill(oggi);
+  await page.getByLabel("Ultimo giorno (compreso)").fill(ultimo);
+  await page.getByRole("button", { name: "Calcola", exact: true }).click();
+  const esiti = page.getByRole("table", { name: "Come sono andate le visite" }).getByRole("row", { name: /^Visite confermate/ }).getByRole("cell");
+  const tutte = Number((await esiti.first().innerText()).replace(/\./g, ""));
+  expect(tutte).toBeGreaterThan(0);
+  const scarica = async (nome: RegExp) => {
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: nome }).click()]);
+    return { nome: file.suggestedFilename(), dati: await readFile(await file.path()) };
+  };
+  const pdf = await scarica(/^Scarica PDF$/);
+  expect(pdf.nome).toBe(`statistiche_${oggi}_${ultimo}.pdf`);
+  expect(pdf.dati.subarray(0, 8).toString()).toBe("%PDF-1.4");
+
+  // dal totale alle sedi, da una sede ai suoi numeri, e indietro
+  await page.getByLabel("Numero", { exact: true }).selectOption({ label: "Come sono andate le visite: Visite confermate" });
+  await page.getByRole("button", { name: "Vedi sede per sede" }).click();
+  await expect(page.getByText(/^Una colonna per sede/)).toBeVisible();
+  const [ostia] = await esiti.allInnerTexts();
+  await page.getByLabel("Sede", { exact: true }).selectOption({ label: "Ostia" });
+  await page.getByRole("button", { name: "Vedi i numeri di questa sede" }).click();
+  await expect(page.getByText(/^Sede: Ostia\./)).toBeVisible();
+  await expect(esiti.first()).toHaveText(ostia!);
+  await page.getByRole("button", { name: "Torna ai numeri di prima" }).click();
+  await page.getByRole("button", { name: "Torna ai numeri di prima" }).click();
+  await expect(esiti.first()).toHaveText(tutte.toLocaleString("it-IT"));
+
+  // il modello ricorda le scelte; il report passa dalla coda a bassa priorità
+  await page.getByRole("button", { name: "Report", exact: true }).click();
+  await page.getByRole("button", { name: "Salva un modello" }).click();
+  await page.getByLabel("Nome del modello").fill("Due settimane");
+  await page.getByLabel("Formato").selectOption("csv");
+  await page.getByRole("button", { name: "Salva modello" }).click();
+  await expect(page.getByText("Fatto: modello «Due settimane» salvato.")).toBeVisible();
+  await page.getByRole("button", { name: "Prepara: Due settimane" }).click();
+  await page.getByRole("button", { name: "Prepara il report" }).click();
+  await expect(page.getByText(/^Dal .* Pronto, si può scaricare/)).toBeVisible({ timeout: 60_000 });
+  const csv = (await scarica(/^Scarica CSV: Due settimane/)).dati.toString("utf-8").split("\r\n").map((r) => r.split(";"));
+  const colonna = (nome: string) => csv[0]!.indexOf(nome);
+  const righe = csv.filter((r) => r[colonna("Codice")] === "KPI-VIS-03");
+  expect(righe).toHaveLength(1);
+  expect(Number(righe[0]![colonna("Valore")])).toBe(tutte);
 });

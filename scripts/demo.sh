@@ -134,10 +134,10 @@ avvia() {
   accendi_file
   # i lavori in sottofondo: orari ricalcolati, avvisi, mappa dei mezzi (M08)
   if grep -q '^HCM_DB_MAINT_PASSWORD=' "$ENV_FILE"; then
-    dc up -d hub worker worker-urgente programmatore
+    dc up -d hub worker worker-urgente worker-statistiche programmatore
     accendi_lettore
   else
-    dc up -d hub worker worker-urgente
+    dc up -d hub worker worker-urgente worker-statistiche
     echo "Questa demo è di prima di M08: la mappa dei mezzi resta vuota e la ricerca non guarda dentro i file. Per averle: bash scripts/demo.sh azzera, poi di nuovo avvia."
   fi
   if [ ! -f "$STATO/pronta" ]; then
@@ -162,7 +162,7 @@ avvia() {
   for _ in $(seq 1 30); do curl -fsS -o /dev/null "http://127.0.0.1:${PORTA}/" 2>/dev/null && break; sleep 1; done
   curl -fsS -o /dev/null "http://127.0.0.1:${PORTA}/" || { echo "L'hub non risponde. Mandami quello che vedi con: docker logs hcm-demo-hub-1"; exit 1; }
   local accesi s; accesi="$(dc ps --status running --services)"
-  for s in worker worker-urgente programmatore; do
+  for s in worker worker-urgente worker-statistiche programmatore; do
     [ "$s" != programmatore ] || grep -q '^HCM_DB_MAINT_PASSWORD=' "$ENV_FILE" || continue
     printf '%s\n' "$accesi" | grep -qx "$s" || { echo "Un lavoro in sottofondo non è partito. Mandami quello che vedi con: docker logs hcm-demo-$s-1"; exit 1; }
   done

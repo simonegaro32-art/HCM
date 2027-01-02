@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from hcm_backend import indicatori, statistiche
+from hcm_backend import indicatori, statistiche, statistiche_report
 from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import Amb, D
 from tests.pian_ambiente import mondo
@@ -31,6 +31,13 @@ OTTO = [("lavoro", 8.0, 16.0)]
 @pytest.fixture
 def m(amb: Amb, az: Azienda) -> SimpleNamespace:
     return mondo(amb, az, giorni=())
+
+
+@pytest.fixture(autouse=True)
+def subito(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Qui si provano i numeri: anche le domande lunghe rispondono subito. La coda e in `test_statistiche_report_api.py`."""
+    monkeypatch.setattr(statistiche_report.ServizioReport, "giorni_subito", 10_000)
+    monkeypatch.setattr(statistiche_report.ServizioReport, "parti_subito", 31)
 
 
 def esito(amb: Amb, m: Any, h: Any = None, **corpo: Any) -> dict[str, Any]:

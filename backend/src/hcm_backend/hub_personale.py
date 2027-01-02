@@ -383,7 +383,14 @@ _PRESENZA_ALTRI = text(
 # Anonimizzazione di un account (W-HIS-002): i dati personali dell'hub si cancellano con lui, in ogni sede.
 CANCELLA_ACCOUNT = tuple(
     text(f"DELETE FROM {t} WHERE tenant_id = :t AND account_id = :id")
-    for t in ("personal_draft", "saved_view", "dashboard_preference", "edit_presence")
+    for t in (
+        "personal_draft",
+        "saved_view",
+        "dashboard_preference",
+        "edit_presence",
+        "report_run",
+        "export_template",
+    )
 )
 
 

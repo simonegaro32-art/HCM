@@ -2,6 +2,8 @@
 // nessuna memoria persistente. PDF 1.4 con una pagina A4 di solo testo, font standard Helvetica e Courier
 // (nessun font incorporato), codifica WinAnsi per gli accenti italiani. Nessuna libreria esterna (DEC-16).
 
+import { salvaFile } from "../api/salvaFile";
+
 export interface CredenzialiPrimoAccesso {
   codiceAzienda: string;
   username: string;
@@ -134,13 +136,5 @@ export function nomeFilePdf(codiceAzienda: string): string {
 
 /** Avvia il download nel browser (solo lato client). L'URL temporaneo si revoca subito dopo. */
 export function scaricaPdf(byte: Uint8Array, nomeFile: string): void {
-  const url = URL.createObjectURL(new Blob([byte as BlobPart], { type: "application/pdf" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = nomeFile;
-  a.rel = "noopener";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  salvaFile(new Blob([byte as BlobPart], { type: "application/pdf" }), nomeFile);
 }

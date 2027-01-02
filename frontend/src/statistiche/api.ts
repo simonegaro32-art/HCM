@@ -2,21 +2,61 @@
 // il server; qui si scelgono periodo e sedi e si scrivono i valori. Un dato che manca si dice a parole, mai con uno zero.
 import type { components } from "@hcm/api-types";
 import type { Client } from "../api/client";
-import { prova, type Problema } from "../operatori/api";
+import { prova, type Esito, type Problema } from "../operatori/api";
 
 type S = components["schemas"];
 export type Registro = S["RepRegistro"];
 export type Definizione = S["RepDefinizione"];
 export type Domanda = S["RepDomanda"];
 export type EsitoStatistiche = S["RepEsito"];
+/** Con l'id e l'ora fino a cui se ne può scaricare il file. */
+export type Calcolato = S["RepCalcolato"];
+export type Lavoro = S["RepLavoro"];
 export type Misura = S["RepMisura"];
 export type Gruppo = Definizione["group"];
 
 const dove = (tenantId: string) => ({ tenant_id: tenantId });
 export const leggiRegistro = (client: Client, tenantId: string, segnale?: AbortSignal) =>
   prova<Registro>(() => client.GET("/api/v1/tenants/{tenant_id}/reporting/metrics", { params: { path: dove(tenantId) }, ...(segnale ? { signal: segnale } : {}) }));
-export const calcola = (client: Client, tenantId: string, corpo: Domanda, segnale?: AbortSignal) =>
-  prova<EsitoStatistiche>(() => client.POST("/api/v1/tenants/{tenant_id}/reporting/queries", { params: { path: dove(tenantId) }, body: corpo, ...(segnale ? { signal: segnale } : {}) }));
+const problema = (stato: number, code = ""): Esito<never> => ({ tipo: "problema", problema: { stato, code, campi: [] } });
+/** Perché un calcolo in coda non è riuscito, come se la risposta fosse arrivata subito. */
+const NON_RIUSCITO: Record<NonNullable<Lavoro["error"]>, Esito<never>> = { troppo_lento: problema(503, "statistiche_troppo_lente"), non_consentito: problema(404), non_valido: problema(422), non_riuscito: problema(500) };
+/** Ogni quanto si chiede se un calcolo in coda è pronto, e quante risposte mancate di fila si sopportano. */
+export const RITMO = { ms: 2000, mancate: 5 };
+const aspetta = (segnale: AbortSignal) => new Promise<void>((fatto) => {
+  if (segnale.aborted) return fatto();
+  const t = setTimeout(fatto, RITMO.ms);
+  segnale.addEventListener("abort", () => { clearTimeout(t); fatto(); }, { once: true });
+});
+const passeggera = (r: Esito<unknown>) => r.tipo === "rete" || (r.tipo === "problema" && r.problema.stato >= 500);
+
+/** Una domanda lunga va in coda (202): si chiede a che punto è finché è pronta. `suCoda` dà il suo id, con cui la si può
+ *  ritrovare (`ripresa`) se si è smesso di aspettare. Dopo `suCoda`, «rete» vuol dire che non si sa com'è andata: il calcolo va avanti. */
+export async function calcola(client: Client, tenantId: string, corpo: Domanda, segnale: AbortSignal, suCoda: (id: string) => void, ripresa?: string): Promise<Esito<Calcolato>> {
+  let id = ripresa;
+  if (!id) {
+    const r = await prova<Calcolato | Lavoro>(() => client.POST("/api/v1/tenants/{tenant_id}/reporting/queries", { params: { path: dove(tenantId) }, body: corpo, signal: segnale }));
+    if (r.tipo !== "ok") return r;
+    if (!("state" in r.dati)) return { tipo: "ok", dati: r.dati };
+    id = r.dati.query_id;
+  }
+  const query_id = id;
+  suCoda(query_id);
+  for (let mancate = 0; ;) {
+    await aspetta(segnale);
+    if (segnale.aborted) return { tipo: "rete" };
+    const x = await prova<Lavoro>(() => client.GET("/api/v1/tenants/{tenant_id}/reporting/queries/{query_id}", { params: { path: { ...dove(tenantId), query_id } }, signal: segnale }));
+    if (x.tipo !== "ok") {
+      if (ripresa && x.tipo === "problema" && x.problema.stato === 404) return calcola(client, tenantId, corpo, segnale, suCoda); // scaduta: si rifà
+      if (!passeggera(x)) return x;
+      if (++mancate >= RITMO.mancate) return { tipo: "rete" };
+      continue;
+    }
+    mancate = 0;
+    if (x.dati.state === "fallito") return NON_RIUSCITO[x.dati.error ?? "non_riuscito"];
+    if (x.dati.state === "pronto" && x.dati.result) return { tipo: "ok", dati: { ...x.dati.result, query_id, available_until: x.dati.available_until } };
+  }
+}
 
 // --- Periodi: giorni di calendario AAAA-MM-GG, senza ore né fusi ------------------------------------------------------------
 

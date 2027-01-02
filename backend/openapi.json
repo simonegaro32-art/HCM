@@ -14647,6 +14647,155 @@
         "title": "RepAndamento",
         "type": "object"
       },
+      "RepCalcolato": {
+        "description": "Il risultato di una domanda leggera. Con `query_id` si scarica il file con gli stessi numeri, fino ad `available_until`.",
+        "properties": {
+          "available_until": {
+            "format": "date-time",
+            "title": "Available Until",
+            "type": "string"
+          },
+          "data_as_of": {
+            "format": "date-time",
+            "title": "Data As Of",
+            "type": "string"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/RepFiltri"
+          },
+          "metric_version": {
+            "title": "Metric Version",
+            "type": "string"
+          },
+          "missing_rates": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RepTariffaMancante"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Rates"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RepParte"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "period_state": {
+            "enum": [
+              "concluso",
+              "in_corso",
+              "futuro"
+            ],
+            "title": "Period State",
+            "type": "string"
+          },
+          "qualifications": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RepQualifica"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qualifications"
+          },
+          "query_id": {
+            "format": "uuid",
+            "title": "Query Id",
+            "type": "string"
+          },
+          "reasons": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RepMotivo"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasons"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/RepMisura"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "services": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RepPrestazione"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Services"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/RepSede"
+            },
+            "title": "Sites",
+            "type": "array"
+          }
+        },
+        "required": [
+          "period_start",
+          "period_end",
+          "period_state",
+          "sites",
+          "filters",
+          "data_as_of",
+          "metric_version",
+          "results",
+          "reasons",
+          "qualifications",
+          "services",
+          "missing_rates",
+          "parts",
+          "query_id",
+          "available_until"
+        ],
+        "title": "RepCalcolato",
+        "type": "object"
+      },
       "RepConfrontoPeriodo": {
         "additionalProperties": false,
         "description": "Le stesse sedi e gli stessi filtri in un altro periodo; `period_end` escluso.",
@@ -15032,6 +15181,23 @@
         "title": "RepDomanda",
         "type": "object"
       },
+      "RepElenco": {
+        "description": "I report chiesti da poco da chi chiama, dal piu nuovo; senza i numeri.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RepLavoro"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RepElenco",
+        "type": "object"
+      },
       "RepEsito": {
         "properties": {
           "data_as_of": {
@@ -15217,6 +15383,96 @@
         "title": "RepFiltri",
         "type": "object"
       },
+      "RepLavoro": {
+        "description": "Un calcolo, pronto o no. `result` solo se e `pronto`; `error` solo se e `fallito`.",
+        "properties": {
+          "available_until": {
+            "format": "date-time",
+            "title": "Available Until",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "troppo_lento",
+                  "non_consentito",
+                  "non_valido",
+                  "non_riuscito"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "query_id": {
+            "format": "uuid",
+            "title": "Query Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepEsito"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "in_attesa",
+              "in_corso",
+              "pronto",
+              "fallito"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query_id",
+          "state",
+          "error",
+          "label",
+          "period_start",
+          "period_end",
+          "created_at",
+          "available_until"
+        ],
+        "title": "RepLavoro",
+        "type": "object"
+      },
       "RepMisura": {
         "description": "`numerator` nella stessa unita di `value`, tranne che per le percentuali (conteggio). Nessun arrotondamento.",
         "properties": {
@@ -15314,6 +15570,177 @@
           "quality"
         ],
         "title": "RepMisura",
+        "type": "object"
+      },
+      "RepModelli": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RepModello"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "unusable": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RepModelloInutile"
+            },
+            "title": "Unusable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RepModelli",
+        "type": "object"
+      },
+      "RepModello": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "enum": [
+              "pdf",
+              "xlsx",
+              "csv"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "panels": {
+            "items": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "domanda",
+                    "esiti",
+                    "puntualita",
+                    "durata",
+                    "attesa",
+                    "urgenze",
+                    "continuita",
+                    "operatori",
+                    "mezzi",
+                    "viaggi",
+                    "costi",
+                    "margini"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "motivi",
+                  "type": "string"
+                }
+              ]
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Panels",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "view": {
+            "$ref": "#/components/schemas/RepVista"
+          }
+        },
+        "required": [
+          "view",
+          "panels",
+          "format",
+          "id",
+          "version"
+        ],
+        "title": "RepModello",
+        "type": "object"
+      },
+      "RepModelloInutile": {
+        "description": "Ricorda qualcosa che il programma non ha piu: si puo solo eliminare.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "label"
+        ],
+        "title": "RepModelloInutile",
+        "type": "object"
+      },
+      "RepModelloScelte": {
+        "additionalProperties": false,
+        "description": "`view`: periodo proposto, sedi, filtri e confronto, come una vista salvata; il suo `label` e il nome del modello. `panels`: i gruppi di\nindicatori nel report.",
+        "properties": {
+          "format": {
+            "enum": [
+              "pdf",
+              "xlsx",
+              "csv"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "panels": {
+            "items": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "domanda",
+                    "esiti",
+                    "puntualita",
+                    "durata",
+                    "attesa",
+                    "urgenze",
+                    "continuita",
+                    "operatori",
+                    "mezzi",
+                    "viaggi",
+                    "costi",
+                    "margini"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "motivi",
+                  "type": "string"
+                }
+              ]
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Panels",
+            "type": "array"
+          },
+          "view": {
+            "$ref": "#/components/schemas/RepVista"
+          }
+        },
+        "required": [
+          "view",
+          "panels",
+          "format"
+        ],
+        "title": "RepModelloScelte",
         "type": "object"
       },
       "RepMotivo": {
@@ -15771,6 +16198,27 @@
           "items"
         ],
         "title": "RepRegistro",
+        "type": "object"
+      },
+      "RepReport": {
+        "additionalProperties": false,
+        "description": "Un report con un nome: si prepara sempre in coda.",
+        "properties": {
+          "label": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "query": {
+            "$ref": "#/components/schemas/RepDomanda"
+          }
+        },
+        "required": [
+          "label",
+          "query"
+        ],
+        "title": "RepReport",
         "type": "object"
       },
       "RepSede": {
@@ -36431,6 +36879,361 @@
         ]
       }
     },
+    "/api/v1/tenants/{tenant_id}/reporting/exports": {
+      "get": {
+        "description": "I report chiesti da poco da chi chiama, pronti o in preparazione. Dopo si cancellano da soli.",
+        "operationId": "statistiche_report_elenco",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepElenco"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Statistiche Report Elenco",
+        "tags": [
+          "statistiche"
+        ]
+      },
+      "post": {
+        "description": "Prepara un report con un nome, in coda a bassa priorita. Solo a richiesta: nessun invio.",
+        "operationId": "statistiche_report_prepara",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepLavoro"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Statistiche Report Prepara",
+        "tags": [
+          "statistiche"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/reporting/exports/{query_id}/file": {
+      "get": {
+        "description": "Il file di un calcolo pronto: PDF, Excel o CSV con gli stessi numeri. Vale anche per le domande\nfatte dalla pagina. Ruolo e sedi si ricontrollano a ogni file.",
+        "operationId": "statistiche_report_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "query_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Query Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "enum": [
+                "pdf",
+                "xlsx",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Il file nel formato chiesto"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Statistiche Report File",
+        "tags": [
+          "statistiche"
+        ]
+      }
+    },
     "/api/v1/tenants/{tenant_id}/reporting/metrics": {
       "get": {
         "description": "Gli indicatori disponibili, come si calcolano, con quali filtri, e le sedi fra cui scegliere.",
@@ -36533,7 +37336,7 @@
     },
     "/api/v1/tenants/{tenant_id}/reporting/queries": {
       "post": {
-        "description": "Calcola gli indicatori adesso, per un periodo e una o piu sedi del proprio mandato, senza salvarli.\nUn dato che non si puo calcolare ha `value` nullo e il motivo in `quality`, mai zero.\nCon `comparison` si aggiungono le `parts`: un altro periodo, le sedi una per una\no l'andamento nel tempo.",
+        "description": "Calcola gli indicatori adesso, per un periodo e una o piu sedi del proprio mandato.\nUn dato che non si puo calcolare ha `value` nullo e il motivo in `quality`, mai zero.\nCon `comparison` si aggiungono le `parts`: un altro periodo, le sedi una per una\no l'andamento nel tempo. Una domanda lunga va in coda e risponde 202. Il risultato resta\na disposizione di chi l'ha chiesto per poco tempo; una domanda nuova si ricalcola sempre.",
         "operationId": "statistiche_interroga",
         "parameters": [
           {
@@ -36578,7 +37381,127 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RepEsito"
+                  "$ref": "#/components/schemas/RepCalcolato"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepLavoro"
+                }
+              }
+            },
+            "description": "Calcolo lungo, messo in coda: si segue con `query_id`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Statistiche Interroga",
+        "tags": [
+          "statistiche"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/reporting/queries/{query_id}": {
+      "get": {
+        "description": "A che punto e un calcolo di chi chiama e, se e pronto, il risultato.\n404 se e scaduto o se una delle sue sedi non e piu nel mandato.",
+        "operationId": "statistiche_calcolo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "query_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Query Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepLavoro"
                 }
               }
             },
@@ -36635,7 +37558,7 @@
             "description": "Database non configurato o analisi impatti fallita"
           }
         },
-        "summary": "Statistiche Interroga",
+        "summary": "Statistiche Calcolo",
         "tags": [
           "statistiche"
         ]
@@ -36854,6 +37777,537 @@
           }
         },
         "summary": "Tariffe Imposta",
+        "tags": [
+          "statistiche"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/reporting/templates": {
+      "get": {
+        "description": "I modelli di report di chi chiama, in ordine di nome.",
+        "operationId": "statistiche_modelli",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepModelli"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Statistiche Modelli",
+        "tags": [
+          "statistiche"
+        ]
+      },
+      "post": {
+        "description": "Salva un modello personale: solo le scelte. Non prepara nessun report.",
+        "operationId": "statistiche_modello_crea",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepModelloScelte"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepModello"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Statistiche Modello Crea",
+        "tags": [
+          "statistiche"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/reporting/templates/{template_id}": {
+      "delete": {
+        "description": "Elimina un proprio modello (`If-Match` = versione).",
+        "operationId": "statistiche_modello_elimina",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Template Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Statistiche Modello Elimina",
+        "tags": [
+          "statistiche"
+        ]
+      },
+      "patch": {
+        "description": "Sostituisce nome, scelte e formato di un proprio modello (`If-Match` = versione).",
+        "operationId": "statistiche_modello_cambia",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Template Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepModelloScelte"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepModello"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Statistiche Modello Cambia",
         "tags": [
           "statistiche"
         ]
