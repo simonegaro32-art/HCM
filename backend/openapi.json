@@ -35904,7 +35904,7 @@
         ]
       },
       "post": {
-        "description": "Una tariffa da una data in poi; `value` nullo = da quel giorno nessuna tariffa.\nCon la stessa data di una tariffa in vigore la sostituisce, e `replaces` dice quale: se e cambiata,\n409. Una data passata chiede `correction_reason`.",
+        "description": "Una tariffa da una data in poi; `value` nullo = da quel giorno nessuna tariffa.\n`replaces` dice quale tariffa in vigore si sostituisce, con la stessa data o con un'altra (la data si\nsposta); se e cambiata, o se la data nuova e gia occupata, 409. Una data passata, nuova o vecchia,\nchiede `correction_reason`.",
         "operationId": "tariffe_imposta",
         "parameters": [
           {

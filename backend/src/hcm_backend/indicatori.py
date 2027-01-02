@@ -228,7 +228,7 @@ REGISTRO_QUALIFICHE = Voce("operatori", "Per qualifica", "Ore lavorabili di chi 
 
 # KPI-ECO-09 ha un valore per ogni prestazione: esce in un elenco a parte
 PRESTAZIONI = "KPI-ECO-09"
-REGISTRO_PRESTAZIONI = Voce("margini", "Per prestazione", "Costo, ricavo e margine delle visite completate di ogni prestazione. Il costo delle visite annullate, interrotte o non eseguite sta in una colonna sua e non entra nel margine.", "appuntamento", "estimated")  # fmt: skip
+REGISTRO_PRESTAZIONI = Voce("margini", "Per prestazione", "Costo, ricavo e margine delle visite completate di ogni prestazione. Il costo delle visite interrotte o non eseguite sta in una colonna sua e non entra nel margine. Se una visita è annullata a mezzo già partito, il costo di quel giro non si conosce: il giro risulta fra i dati mancanti.", "appuntamento", "estimated")  # fmt: skip
 
 ELENCHI = {MOTIVI: REGISTRO_MOTIVI, QUALIFICHE: REGISTRO_QUALIFICHE, PRESTAZIONI: REGISTRO_PRESTAZIONI}
 # quali indicatori chiedono la lettura su costi e ricavi, e quali quella su operatori, mezzi e viaggi

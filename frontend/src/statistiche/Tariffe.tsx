@@ -21,6 +21,7 @@ export default function Tariffe({ client, tenantId, sessioneScaduta, suCambiate,
   const [nessuna, setNessuna] = useState(false);
   const [dal, setDal] = useState("");
   const [motivo, setMotivo] = useState("");
+  const [sposta, setSposta] = useState("");
   const [inCorso, setInCorso] = useState(false);
   const titolo = useRef<HTMLHeadingElement>(null);
   const modulo = useRef<HTMLFormElement>(null);
@@ -41,10 +42,12 @@ export default function Tariffe({ client, tenantId, sessioneScaduta, suCambiate,
   const quale = TIPI.find((t) => t.valore === tipo) ?? TIPI[0]!;
   const voce = elenco?.items.find((v) => v.kind === tipo && (tipo === "chilometro" || v.target_id === chi));
   const stessaData = voce && inVigore(voce).find((r) => r.effective_from === dal);
-  const passato = !!elenco && !!dal && dal < elenco.today;
+  const spostabili = voce && !stessaData ? inVigore(voce) : [];
+  const spostata = spostabili.find((r) => r.id === sposta);
+  const passato = !!elenco && ((!!dal && dal < elenco.today) || (!!spostata && spostata.effective_from < elenco.today));
 
   const scegli = (v: Voce) => {
-    setTipo(v.kind); setChi(v.target_id ?? ""); setImporto(""); setNessuna(false); setMotivo(""); setErrore(undefined); setFatto(undefined);
+    setTipo(v.kind); setChi(v.target_id ?? ""); setImporto(""); setNessuna(false); setMotivo(""); setSposta(""); setErrore(undefined); setFatto(undefined);
     setDal(elenco?.today ?? "");
     modulo.current?.querySelector<HTMLInputElement>("#tar-importo")?.focus();
   };
@@ -57,11 +60,11 @@ export default function Tariffe({ client, tenantId, sessioneScaduta, suCambiate,
     const euro = nessuna ? null : leggiEuro(importo);
     if (euro === undefined) return setErrore("Errore: scrivi l'importo in euro, con la virgola per i centesimi e senza il punto delle migliaia. Per esempio 20,50.");
     if (!/^2[01]\d\d-\d\d-\d\d$/.test(dal)) return setErrore("Errore: scegli il giorno da cui vale la tariffa.");
-    if (passato && !motivo) return setErrore("Errore: questa data è passata. Scegli perché correggi il passato.");
+    if (passato && !motivo) return setErrore("Errore: così cambi il passato. Scegli perché lo correggi.");
     setInCorso(true);
     setErrore(undefined);
     const r = await salvaTariffa(client, tenantId, {
-      kind: tipo, target_id: voce.target_id, value: euro, effective_from: dal, replaces: stessaData?.id ?? null, correction_reason: passato ? (motivo as Motivo) : null,
+      kind: tipo, target_id: voce.target_id, value: euro, effective_from: dal, replaces: (stessaData ?? spostata)?.id ?? null, correction_reason: passato ? (motivo as Motivo) : null,
     });
     setInCorso(false);
     if (r.tipo === "scaduta") return sessioneScaduta();
@@ -72,7 +75,7 @@ export default function Tariffe({ client, tenantId, sessioneScaduta, suCambiate,
     }
     setElenco({ ...elenco, items: elenco.items.map((v) => (v.kind === r.dati.kind && v.target_id === r.dati.target_id ? r.dati : v)) });
     setFatto(`Fatto: ${voce.name ?? "costo al chilometro"}, ${euro === null ? "nessuna tariffa" : `${scriviEuro(euro)} ${quale.per}`} dal ${data(dal)}.`);
-    setImporto(""); setNessuna(false); setMotivo("");
+    setImporto(""); setNessuna(false); setMotivo(""); setSposta("");
     suCambiate();
   }
 
@@ -92,17 +95,19 @@ export default function Tariffe({ client, tenantId, sessioneScaduta, suCambiate,
               )}
               {!nessuna && <Campo id="tar-importo" etichetta={`Euro ${quale.per}`} valore={importo} suCambio={setImporto} aiuto="Per esempio 20,50" />}
               <div className="campo"><label htmlFor="tar-dal">Vale dal giorno</label><input id="tar-dal" type="date" value={dal} onChange={(e) => setDal(e.target.value)} /></div>
+              {spostabili.length > 0 && <Selezione id="tar-sposta" etichetta="Sostituisce" valore={spostata ? sposta : ""} suCambio={setSposta} vuota="Nessuna: aggiungo una data" opzioni={spostabili.map((r) => ({ valore: r.id, testo: `Dal ${data(r.effective_from)}: ${scriviEuro(r.value)}` }))} />}
               {passato && <Selezione id="tar-motivo" etichetta="Perché correggi il passato" valore={motivo} suCambio={setMotivo} vuota="Scegli" opzioni={MOTIVI} />}
             </div>
             <label className="opzione"><input type="checkbox" checked={nessuna} onChange={(e) => setNessuna(e.target.checked)} /> Da questo giorno nessuna tariffa</label>
             {tipo === "orario_operatore" && <p className="aiuto">Il costo di una persona vale al posto di quello della sua qualifica. È un dato riservato: lo vede solo la Direzione di tutte le sedi.</p>}
-            {passato && <Messaggio testo="Attenzione: questa data è passata, quindi cambieranno anche le statistiche di periodi già finiti." />}
+            {passato && <Messaggio testo="Attenzione: cambi il passato, quindi cambieranno anche le statistiche di periodi già finiti." />}
             {stessaData && <Messaggio testo={`Attenzione: dal ${data(dal)} c'è già una tariffa (${scriviEuro(stessaData.value)}). Salvando la sostituisci; quella vecchia resta nell'elenco delle date.`} />}
+            {spostata && <Messaggio testo={`Attenzione: la tariffa dal ${data(spostata.effective_from)} (${scriviEuro(spostata.value)}) non varrà più. Resta nell'elenco delle date.`} />}
             <Messaggio testo={errore} />
             <Messaggio testo={fatto} tipo="ok" />
             <div className="azioni"><button type="submit" className="primaria" disabled={inCorso}>{inCorso ? "Salvataggio…" : "Salva tariffa"}</button></div>
           </form>
-          {TIPI.map((t) => <Tabella key={t.valore} titolo={t.titolo} per={t.per} oggi={elenco.today} voci={elenco.items.filter((v) => v.kind === t.valore && (t.valore !== "orario_operatore" || v.revisions.length > 0))} suScegli={scegli} persone={t.valore === "orario_operatore"} />)}
+          {TIPI.map((t) => <Tabella key={t.valore} titolo={t.titolo} per={t.per} oggi={elenco.today} voci={elenco.items.filter((v) => v.kind === t.valore && (v.revisions.length > 0 || (v.active && t.valore !== "orario_operatore")))} suScegli={scegli} persone={t.valore === "orario_operatore"} />)}
         </>
       )}
     </section>

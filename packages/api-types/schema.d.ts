@@ -1925,8 +1925,9 @@ export interface paths {
         /**
          * Tariffe Imposta
          * @description Una tariffa da una data in poi; `value` nullo = da quel giorno nessuna tariffa.
-         *     Con la stessa data di una tariffa in vigore la sostituisce, e `replaces` dice quale: se e cambiata,
-         *     409. Una data passata chiede `correction_reason`.
+         *     `replaces` dice quale tariffa in vigore si sostituisce, con la stessa data o con un'altra (la data si
+         *     sposta); se e cambiata, o se la data nuova e gia occupata, 409. Una data passata, nuova o vecchia,
+         *     chiede `correction_reason`.
          */
         post: operations["tariffe_imposta"];
         delete?: never;

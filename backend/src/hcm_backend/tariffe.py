@@ -8,7 +8,8 @@ HCM-09 UI-REP-05; HCM-11 §8.1; DEC-198; DoR M10 §6).
 - Il passato si corregge solo dicendo perche (`correction_reason`): la riga vecchia resta, segnata come superata.
 - Solo la Direzione con la chiave su TUTTE le sedi, in lettura e in scrittura: una tariffa vale per tutta l'azienda e quella di una
   persona e un dato riservato (come DEC-64 per i parametri aziendali). Mai per delega.
-- `replaces`: chi sostituisce una tariffa dice quale ha visto. Se nel frattempo e cambiata, 409 e niente si scrive.
+- `replaces`: chi sostituisce una tariffa dice quale ha visto. Se nel frattempo e cambiata, 409 e niente si scrive. Puo essere anche una
+  tariffa con un'altra data: cosi si sposta una data sbagliata senza lasciare in vigore quella vecchia.
 - Audit con codici fissi: bersaglio la riga scritta, mai il valore.
 """
 
@@ -18,7 +19,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -84,7 +85,7 @@ class TarElenco(BaseModel):
 
 
 _FUSI = text("SELECT DISTINCT timezone FROM site WHERE tenant_id = :t")
-# chi non e piu attivo compare solo se ha gia una tariffa
+# anche chi non e piu attivo: le visite gia fatte hanno bisogno della sua tariffa
 _VOCI = text(
     """
 SELECT v.kind, v.id, v.name, v.active, COALESCE(r.righe, '[]') AS righe
@@ -100,13 +101,13 @@ LEFT JOIN LATERAL (
     FROM economic_rate_revision x
     WHERE x.tenant_id = :t AND x.rate_kind = v.kind AND COALESCE(x.qualification_id, x.operator_id, x.service_id) IS NOT DISTINCT FROM v.id
 ) r ON true
-WHERE (v.active OR r.righe IS NOT NULL) AND (CAST(:kind AS text) IS NULL OR (v.kind = :kind AND v.id IS NOT DISTINCT FROM CAST(:voce AS uuid)))
+WHERE CAST(:kind AS text) IS NULL OR (v.kind = :kind AND v.id IS NOT DISTINCT FROM CAST(:voce AS uuid))
 ORDER BY v.ordine, lower(v.name), v.id
 """
 )
 _IN_VIGORE = text(
-    "SELECT id FROM economic_rate_revision WHERE tenant_id = :t AND rate_kind = :kind AND superseded_at IS NULL "
-    "AND COALESCE(qualification_id, operator_id, service_id) IS NOT DISTINCT FROM CAST(:voce AS uuid) AND effective_from = :dal"
+    "SELECT id, effective_from FROM economic_rate_revision WHERE tenant_id = :t AND rate_kind = :kind AND superseded_at IS NULL "
+    "AND COALESCE(qualification_id, operator_id, service_id) IS NOT DISTINCT FROM CAST(:voce AS uuid) AND (effective_from = :dal OR id = CAST(:vista AS uuid))"
 )
 _SUPERA = text(
     "UPDATE economic_rate_revision SET superseded_at = clock_timestamp(), superseded_by = :chi WHERE tenant_id = :t AND id = :i"
@@ -177,13 +178,21 @@ class ServizioTariffe:
             if not await self._esiste(conn, t, d):
                 raise account.NonTrovato(M_VOCE, None, None, CH_TARIFFE)
             oggi = await self._oggi(conn, t)
-            if d.effective_from < oggi and d.correction_reason is None:
-                raise account.RichiestaNonValida(M_MOTIVO, oggetto=CH_TARIFFE, campo="correction_reason")
-            chiave = {"t": t, "kind": d.kind, "voce": d.target_id, "dal": d.effective_from}
-            vista: Any = (await conn.execute(_IN_VIGORE, chiave)).scalar_one_or_none()
-            if vista != d.replaces:
+            chiave = {
+                "t": t,
+                "kind": d.kind,
+                "voce": d.target_id,
+                "dal": d.effective_from,
+                "vista": d.replaces,
+            }
+            # quella con la stessa data e quella da sostituire devono essere la stessa, oppure la data nuova e libera
+            toccate = {r.id: r.effective_from for r in await conn.execute(_IN_VIGORE, chiave)}
+            if set(toccate) != ({d.replaces} if d.replaces else set()):
                 raise account.ConflittoRisorsa(M_CAMBIATA, None, None, CH_TARIFFE)
-            if vista is not None:
+            passato = min(d.effective_from, *toccate.values(), oggi) < oggi
+            if passato and d.correction_reason is None:
+                raise account.RichiestaNonValida(M_MOTIVO, oggetto=CH_TARIFFE, campo="correction_reason")
+            for vista in toccate:
                 await conn.execute(_SUPERA, {"t": t, "i": vista, "chi": attore.account_id})
             colonne = dict.fromkeys(_COLONNA.values()) | (
                 {_COLONNA[d.kind]: d.target_id} if d.target_id else {}
@@ -191,7 +200,7 @@ class ServizioTariffe:
             valori = {
                 "t": t, "kind": d.kind, "unita": UNITA[d.kind], "euro": d.value, "dal": d.effective_from, "chi": attore.account_id,
                 # una data da oggi in poi non corregge niente: il motivo non si salva
-                "motivo": d.correction_reason if d.effective_from < oggi else None, **colonne,
+                "motivo": d.correction_reason if passato else None, **colonne,
             }  # fmt: skip
             nuova = (await conn.execute(_SCRIVI, valori)).scalar_one()
             evento = account.evento_audit(

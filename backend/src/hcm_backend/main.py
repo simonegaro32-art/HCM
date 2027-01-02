@@ -5405,8 +5405,9 @@ def create_app(
         dati: tariffe.TarNuova, sessione: realtime.Sessione = identita_tenant
     ) -> tariffe.TarVoce:
         """Una tariffa da una data in poi; `value` nullo = da quel giorno nessuna tariffa.
-        Con la stessa data di una tariffa in vigore la sostituisce, e `replaces` dice quale: se e cambiata,
-        409. Una data passata chiede `correction_reason`."""
+        `replaces` dice quale tariffa in vigore si sostituisce, con la stessa data o con un'altra (la data si
+        sposta); se e cambiata, o se la data nuova e gia occupata, 409. Una data passata, nuova o vecchia,
+        chiede `correction_reason`."""
         return await tariffe_o_503().imposta(sessione, dati)
 
     # --- Registro di sicurezza e alert (W-SEC-009; HCM-08 API-024; solo la Direzione, PER-060) ---

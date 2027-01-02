@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import psycopg
 import pytest
 
 from hcm_backend import tariffe
@@ -17,6 +18,7 @@ from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import A, Amb, D, O
 from tests.pian_ambiente import mondo
 from tests.risorse_ambiente import Risorse, semina_risorse
+from tests.statistiche_ambiente import _superutente
 from tests.test_statistiche_economia_api import G, circa, e04, leggi
 from tests.variazioni_ambiente import amb, az  # noqa: F401
 
@@ -89,6 +91,44 @@ def test_chi_ha_visto_una_tariffa_vecchia_non_sovrascrive(amb: Amb, m: SimpleNam
     assert sorted(stati) == [201, 409, 409, 409]
     (km,) = [v for v in elenco(amb, m)["items"] if v["kind"] == "chilometro"]
     assert [x["superseded_at"] is None for x in km["revisions"]] == [True, True, False]
+
+
+def test_una_data_sbagliata_si_sposta(amb: Amb, m: SimpleNamespace) -> None:
+    """La tariffa scritta con la data sbagliata non resta in vigore nei giorni fra le due date."""
+    oggi = date.fromisoformat(elenco(amb, m)["today"])
+    giorni = [oggi + timedelta(days=k) for k in (-20, -10, -3, 5, 9)]
+    perche = {"correction_reason": "data_sbagliata"}
+    assert metti(amb, m, "chilometro", None, "0.20", giorni[0], **perche).status_code == 201
+    sbagliata = metti(amb, m, "chilometro", None, "0.24", giorni[1], **perche).json()["revisions"][0]["id"]
+    # la data vecchia e passata: serve il motivo anche se quella nuova e futura
+    r = metti(amb, m, "chilometro", None, "0.24", giorni[3], replaces=sbagliata)
+    assert r.status_code == 422 and tariffe.M_MOTIVO in r.text
+    assert metti(amb, m, "chilometro", None, "0.24", giorni[0], replaces=sbagliata, **perche).status_code == 409, "data occupata"  # fmt: skip
+    assert metti(amb, m, "orario_qualifica", m.q, "0.24", giorni[2], replaces=sbagliata, **perche).status_code == 409, "di un'altra voce"  # fmt: skip
+
+    def vigenti(r: Any) -> list[tuple[str, float]]:
+        assert r.status_code == 201, r.text
+        return [
+            (x["effective_from"], float(x["value"]))
+            for x in r.json()["revisions"]
+            if x["superseded_at"] is None
+        ]
+
+    r = metti(amb, m, "chilometro", None, "0.24", giorni[2], replaces=sbagliata, **perche)
+    assert vigenti(r) == [(str(giorni[2]), 0.24), (str(giorni[0]), 0.2)] and len(r.json()["revisions"]) == 3
+    # una data futura si sposta senza motivo
+    futura = metti(amb, m, "chilometro", None, "0.3", giorni[3]).json()["revisions"][0]["id"]
+    assert vigenti(metti(amb, m, "chilometro", None, "0.3", giorni[4], replaces=futura))[0] == (str(giorni[4]), 0.3)  # fmt: skip
+
+
+def test_una_voce_non_piu_attiva_resta_in_elenco(amb: Amb, m: SimpleNamespace) -> None:
+    """Le sue visite gia fatte chiedono una tariffa: senza la voce non si potrebbe scrivere."""
+    with psycopg.connect(_superutente(amb.owner)) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(m.az.id),))
+        c.execute("UPDATE service_catalog SET active = false WHERE tenant_id = %s AND id = %s", (m.az.id, m.svc))  # fmt: skip
+    (v,) = [x for x in elenco(amb, m)["items"] if x["target_id"] == str(m.svc)]
+    assert (v["active"], v["revisions"]) == (False, [])
+    assert metti(amb, m, "ricavo_prestazione", m.svc, "30", elenco(amb, m)["today"]).status_code == 201
 
 
 def test_valori_e_voci_non_validi(amb: Amb, m: SimpleNamespace) -> None:

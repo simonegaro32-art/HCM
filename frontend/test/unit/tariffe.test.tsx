@@ -64,12 +64,28 @@ test("una data passata chiede il motivo e dice quale tariffa sostituisce", async
   expect(screen.getByText(/cambieranno anche le statistiche di periodi già finiti/)).toBeTruthy();
   expect(screen.getByText(/c'è già una tariffa \(20,50 €\)/)).toBeTruthy();
   salva();
-  expect(screen.getByText(/Scegli perché correggi il passato/)).toBeTruthy();
+  expect(screen.getByText(/Scegli perché lo correggi/)).toBeTruthy();
   expect(st.tariffe).toHaveLength(0);
   campo("Perché correggi il passato", "valore_sbagliato");
   salva();
   await screen.findByText(/^Fatto:/);
   expect(st.tariffe[0]).toMatchObject({ replaces: "r2", correction_reason: "valore_sbagliato", value: "21" });
+});
+
+test("una data sbagliata si sposta: la tariffa vecchia si indica e non vale più", async () => {
+  const st = await monta();
+  await pronta();
+  fireEvent.click(screen.getByRole("button", { name: "Cambia: OSS" }));
+  expect(screen.queryByLabelText("Perché correggi il passato")).toBeNull();
+  campo("Sostituisce", "r2");
+  campo("Euro all'ora", "20,50");
+  expect(screen.getByText(/la tariffa dal 01\/12\/2026 \(20,50 €\) non varrà più/)).toBeTruthy();
+  salva();
+  expect(screen.getByText(/Scegli perché lo correggi/)).toBeTruthy();
+  campo("Perché correggi il passato", "data_sbagliata");
+  salva();
+  await screen.findByText(/^Fatto:/);
+  expect(st.tariffe).toEqual([expect.objectContaining({ replaces: "r2", effective_from: "2027-01-02", correction_reason: "data_sbagliata" })]);
 });
 
 test("il chilometro non ha una voce da scegliere; si può togliere la tariffa da un giorno", async () => {
