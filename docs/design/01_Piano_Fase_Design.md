@@ -2,11 +2,11 @@
 
 Data 2027-01-02, sopra `ace3809`. Richiesta del titolare (2027-01-02): «aggiungi una fase in cui Cambia il design dell'interfaccia, usa il plug in ad hoc che ti ho installato e poi rendi la user interface molto più semplice e intuitiva questo fallo prima del 12». Decisione: DEC-219. Fonti: HCM-09 §2, §3, §7; REQ-HUB-001, REQ-APP-001; skill `hcm-design` e `ui-ux-pro-max`.
 
-Questo è il **piano**: non autorizza codice finché il titolare non sceglie lo stile (DEC-22). Ogni ondata ripassa da `hcm-plan`.
+Stile approvato dal titolare il 2027-01-02 (DEC-220): il codice può partire. Ogni ondata ripassa da `hcm-plan`.
 
 ## 1. Quando
 
-Dopo l'ondata 5 di M11 e prima delle ondate 6 (accessibilità) e 7 (prove finali), così quelle controllano l'interfaccia nuova. È una fase a sé, senza un gate in più: l'esito entra nel report di G-M11.
+Prima delle ondate 6 (accessibilità) e 7 (prove finali) di M11, così quelle controllano l'interfaccia nuova. Può partire subito, accanto alle ondate 4 e 5, che lavorano sul server: questa fase tocca solo `frontend/`, `mobile/` e i loro documenti. È una fase a sé, senza un gate in più: l'esito entra nel report di G-M11.
 
 ## 2. Che cosa complica l'interfaccia di oggi
 
@@ -27,7 +27,7 @@ Guardato il 2027-01-02: l'hub in Chromium con dati finti (Direzione, una sede), 
 2. Risposta del titolare, stesso giorno: «Voglio sia lavagna che giornata, comunque riduci il numero di sezioni. Per quelle in cui è possibile mettere in un punto impostazioni metti l'icona e raggruppale lì, cerca di semplificare il più possibile così è troppo confusionaria»; poi «Fai una interfaccia ibrida dalle due».
 3. Seconda versione, **ibrida**: una pagina «Agenda» senza cambio di vista. A sinistra la lavagna, una riga per persona e le ore in alto; a destra «Da sistemare» e le prossime visite. Toccando una visita, la scheda prende il posto della colonna di destra. Colori e carattere della A. Copia in `design/index.html`.
 
-**Approvazione della versione ibrida: in attesa del titolare.** Quando arriva si registra con una DEC, insieme al menu e alla deroga del §4.
+4. Approvazione del titolare, stesso giorno: «Sì procedi , ma mi raccomanda semplifica anche l'interfaccia e il Software ha troppe sezioni» (DEC-220). Per questo Impostazioni è scesa da 13 voci a 6 e vale la regola del §4.
 
 Controllo del disegno con le regole di `ui-ux-pro-max` (`references/quick-reference.md`, 2027-01-02, solo sul disegno): corretti parola accanto a ogni icona (`nav-label-icon`), un solo pulsante principale per schermata (`primary-action`), «Esci» separato (`destructive-nav-separation`), pulsanti alti almeno 44 px (`touch-target-size`), numeri allineati (`number-tabular`). Contrasti calcolati sulle coppie principali di testo: da 7,3 a 16,5. Le stesse regole si ripassano a ogni ondata sulle pagine vere.
 
@@ -41,10 +41,27 @@ Da provare nella D2, perché il disegno mostra quattro persone e sette visite: m
 | Pazienti | Pazienti |
 | Squadra | Operatori, Turni, Veicoli, Mappa dei mezzi, Checklist |
 | Messaggi | Messaggi, urgenze, Annunci |
-| Ingranaggio, Impostazioni | Sedi, Logo e nome, Cataloghi, Parametri, Formati Excel, Account, Permessi e deleghe, Eventi, Il mio account, disponibilità per le urgenze, Esci; Statistiche (solo Direzione), Storico, Esporta; configurazione iniziale finché non è completata |
+| Impostazioni (ingranaggio con la parola) | sei voci, sotto |
 | Sempre in alto | azienda e sede, con il cambio di sede; Cerca |
 
-App: in basso Oggi e Messaggi; da Oggi si aprono mappa, materiale da controllare, altri giorni e turni; profilo e telefono stanno sotto l'ingranaggio. **È una deroga** a REQ-APP-001, CA-APP-001-01 e HCM-09 §3.3 (dock con cinque sezioni): vale solo se il titolare approva la versione ibrida.
+| Impostazioni | Pagine di oggi |
+|---|---|
+| Azienda | Sedi, Logo e nome, configurazione iniziale finché non è completata |
+| Prestazioni e regole | Cataloghi, Parametri, Formati Excel |
+| Persone e accessi | Account, Permessi e deleghe |
+| Statistiche | Statistiche (solo Direzione) |
+| Archivio | Storico, Eventi, Esporta |
+| Il mio profilo | Il mio account, disponibilità per le urgenze, Esci |
+
+App: in basso Oggi e Messaggi; da Oggi si aprono mappa, materiale da controllare, altri giorni e turni; profilo e telefono stanno sotto Impostazioni. **È una deroga** a REQ-APP-001, CA-APP-001-01 e HCM-09 §3.3 (dock con cinque sezioni), approvata con DEC-220.
+
+**Regola di semplicità, vale per ogni ondata:**
+
+1. Ogni sezione è **una pagina**, non un menu con altre pagine: spostare le 28 pagine di oggi sotto quattro nomi non basta, vanno unite.
+2. In vista solo ciò che serve ogni giorno; il resto si apre quando serve (filtri, colonne, viste salvate, storia).
+3. Un solo pulsante principale per schermata.
+4. Nessuna voce, riquadro o spiegazione nuova se non ne toglie un'altra.
+5. Il record dell'ondata conta voci, pulsanti e campi in vista prima e dopo: devono scendere.
 
 ## 5. Ondate (un thread nuovo ciascuna): 6
 
@@ -75,6 +92,6 @@ Dopo ogni ondata l'hub e l'app restano usabili: si uniscono solo pezzi finiti, c
 | Molte prove cercano pulsanti per nome o posizione e diventano rosse | Si aggiorna il percorso della prova, mai ciò che verifica; prove citate: `docs/m11/mappa_prove.toml` (DEC-213) |
 | Una funzione sparisce nel riordino | Il §4 è l'elenco di controllo: ogni pagina di oggi deve essere raggiungibile |
 | Un permesso negato lascia una voce vuota | Le regole che oggi nascondono le voci passano al menu nuovo, con le loro prove |
-| Due thread sugli stessi file | La fase parte dopo l'ondata 5 di M11 |
+| Due thread sugli stessi file | La fase tocca solo hub e app; prima di unire si riparte da `main` aggiornato. Se un'ondata di M11 tocca un file dell'hub o dell'app, ha la precedenza chi unisce per primo |
 
 Gli altri difetti che il titolare ha visto nella demo si raccolgono con lui a sviluppo finito (sua scelta). Se riguardano una pagina in corso, li dice nel thread dell'ondata.
