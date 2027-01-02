@@ -11135,6 +11135,11 @@ export interface components {
         RepModelli: {
             /** Items */
             items: components["schemas"]["RepModello"][];
+            /**
+             * Unusable
+             * @default []
+             */
+            unusable: components["schemas"]["RepModelloInutile"][];
         };
         /** RepModello */
         RepModello: {
@@ -11153,6 +11158,21 @@ export interface components {
             /** Version */
             version: number;
             view: components["schemas"]["RepVista"];
+        };
+        /**
+         * RepModelloInutile
+         * @description Ricorda qualcosa che il programma non ha piu: si puo solo eliminare.
+         */
+        RepModelloInutile: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Version */
+            version: number;
         };
         /**
          * RepModelloScelte

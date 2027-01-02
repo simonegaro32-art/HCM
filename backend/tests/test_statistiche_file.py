@@ -14,7 +14,7 @@ from hcm_backend import documento, indicatori, pdf
 from hcm_backend import statistiche_file as file
 from hcm_backend.documento import Numero, Tabella
 from hcm_backend.statistiche import RepEsito
-from tests.documenti_ambiente import leggi_csv, leggi_pdf, leggi_xlsx
+from tests.documenti_ambiente import formati_xlsx, leggi_csv, leggi_pdf, leggi_xlsx
 
 HUB = Path(__file__).resolve().parents[2] / "frontend" / "src"
 SEDE, SEDE_2 = ({"id": f"00000000-0000-0000-0000-00000000000{i}", "name": n, "timezone": "Europe/Rome"} for i, n in ((1, "=Roma; «Nord»"), (2, "Łódź")))  # fmt: skip
@@ -61,12 +61,18 @@ def test_st_t28_i_tre_formati_hanno_gli_stessi_numeri_e_gli_stessi_metadati() ->
         r, chiave = numeri[m["metric_key"], m["measure"]], (m["metric_key"], m["measure"])
         assert italiano(r["Valore"]) == (None if m["value"] is None else pytest.approx(m["value"], abs=0.05))
         assert (r["Fatti usati"], r["Fatti attesi"]) == tuple(str(m["quality"][k]) for k in ("valid_count", "expected_count"))  # fmt: skip
+        assert (italiano(r["Numeratore"]), italiano(r["Denominatore"])) == (m["numerator"], m["denominator"]), chiave  # fmt: skip
+        assert (r["Unità"], r["Base"]) == {"visite": ("visite", "effettivo"), "percento": ("percento", "effettivo"), "ore": ("ore", "effettivo"), "euro": ("euro", "stimato")}[m["unit"]], chiave  # fmt: skip
         assert (r["Dati aggiornati al"], r["Versione"]) == ("02/11/2026 09:30", indicatori.VERSIONE), chiave
         assert (r["Primo giorno"], r["Ultimo giorno"]) == ("01/10/2026", "31/10/2026")
+        assert (r["Stato del periodo"], r["Filtri"]) == ("concluso", "priorità urgente")
     assert (
         numeri["KPI-ECO-11", "total"]["Qualità"] == "parziale"
         and numeri["KPI-ECO-11", "total"]["Base"] == "stimato"
     )
+    # come li mostra Excel: il segno % non moltiplica per cento
+    formati = formati_xlsx(documento.scrivi(file.documento(esito(), "Mensile", None, "Europe/Rome"), "xlsx"))
+    assert [formati[k] for k in ("Visite completate", "Visite in ritardo, in percentuale", "Margine diretto stimato")] == [["#,##0"], ['#,##0.0"%"'], ['#,##0.00" €"']]  # fmt: skip
     # il foglio Dettaglio e il CSV sono la stessa tabella
     testa, *corpo = fogli["Dettaglio"]
     assert testa == list(righe[0]) and len(corpo) == len(righe)
@@ -91,10 +97,30 @@ def test_st_t28_i_tre_formati_hanno_gli_stessi_numeri_e_gli_stessi_metadati() ->
     assert not any("KPI-LOG-01" in r for r in fogli["Definizioni"]), "solo cio che c'e nel report"
 
 
+def test_il_csv_da_solo_dice_che_il_periodo_non_e_finito_e_perche_un_numero_manca() -> None:
+    def prestazione(**x: Any) -> dict[str, Any]:
+        vuoti = {
+            k: None for k in ("cost", "mean_cost", "revenue", "margin", "margin_rate", "unproductive_cost")
+        }
+        zeri = {k: 0 for k in ("cost_count", "revenue_count", "margin_count", "unproductive", "unproductive_count")}  # fmt: skip
+        return {"name": "Prelievo", "completed": 2, **vuoti, **zeri, **x}
+
+    gratis = prestazione(name="Gratis", cost=8, mean_cost=4, revenue=0, margin=-8, cost_count=2, revenue_count=2, margin_count=2)  # fmt: skip
+    futuro = parte(period_state="futuro")
+    righe = tre(esito(period_state="in_corso", filters={"service_id": None, "priority": None, "kind": None}, services=[prestazione(), gratis, prestazione(name="Mai", completed=0)], parts=[futuro, futuro]))[0]  # fmt: skip
+    assert {(r["Primo giorno"], r["Stato del periodo"]) for r in righe} == {("01/10/2026", "non finito"), ("01/09/2026", "non cominciato")}  # fmt: skip
+    assert {r["Filtri"] for r in righe} == {"nessuno"}
+    perche = {(r["Voce"], r["Misura"]): r["Motivo"] for r in righe if r["Voce"]}
+    assert perche["Prelievo", "revenue"] == "mancano delle tariffe"
+    assert "i tempi o i chilometri" in perche["Prelievo", "mean_cost"]
+    assert perche["Gratis", "margin_rate"] == "il ricavo è zero" and perche["Gratis", "cost"] == ""
+    assert perche["Mai", "mean_cost"] == "nel periodo non c'è niente su cui calcolarlo"
+
+
 def test_un_nome_scritto_da_una_persona_non_diventa_una_formula() -> None:
-    d = documento.Documento("t", [], [], [], Tabella("d", ["a"], [["=1+1"], ["+1"], ["-1"], ["@x"], ["\t=1"], ["\r=1"], ["a;b\n\"c"], [Numero(-1.5, 1)], [None]]), Tabella("d", ["a"], []), datetime.now(UTC))  # fmt: skip
+    d = documento.Documento("t", [], [], [], Tabella("d", ["a"], [["=1+1"], ["+1"], ["-1"], ["@x"], ["\t=1"], ["\r=1"], ["a;b\n\"c"], [Numero(-1.5, 1)], [Numero(-1e-9)], [None]]), Tabella("d", ["a"], []), datetime.now(UTC))  # fmt: skip
     righe = [r["a"] for r in leggi_csv(documento.scrivi(d, "csv"))]
-    assert righe[:8] == ["'=1+1", "'+1", "'-1", "'@x", "'\t=1", "'\r=1", 'a;b\n"c', "-1,5"]  # fmt: skip
+    assert righe[:8] == ["'=1+1", "'+1", "'-1", "'@x", "'\t=1", "'\r=1", 'a;b\n"c', "-1,5"] and righe[8] == "0"  # fmt: skip
     assert [r[0] for r in leggi_xlsx(documento.scrivi(d, "xlsx"))["Dettaglio"][1:5]] == ["=1+1", "+1", "-1", "@x"], "testo, non formula"  # fmt: skip
 
 
@@ -135,7 +161,14 @@ def test_confronti_altro_periodo_sedi_e_andamento() -> None:
     ]
     assert [(x["Valore"], x["Unità"], x["Qualità"]) for x in differenze] == [("-3", "visite", "completo"), ("", "punti percentuali", "non disponibile")]  # fmt: skip
 
-    righe, fogli, _ = tre(esito(parts=[parte(site=SEDE), parte(site=SEDE_2, results=MISURE[:1])]))
+    righe, fogli, _ = tre(
+        esito(
+            parts=[
+                parte(site=SEDE),
+                parte(site=SEDE_2, results=[MISURE[0], misura("KPI-VIS-14", None, **RITARDO)]),
+            ]
+        )
+    )
     testa = next(r for r in fogli["Report"] if r and r[0] == "Indicatore")
     assert testa == ["Indicatore", SEDE["name"], SEDE_2["name"], "Tutte insieme"]
     r = next(r for r in fogli["Report"] if r and r[0] == "Visite in ritardo, in percentuale")

@@ -15580,6 +15580,14 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "unusable": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RepModelloInutile"
+            },
+            "title": "Unusable",
+            "type": "array"
           }
         },
         "required": [
@@ -15652,6 +15660,31 @@
           "version"
         ],
         "title": "RepModello",
+        "type": "object"
+      },
+      "RepModelloInutile": {
+        "description": "Ricorda qualcosa che il programma non ha piu: si puo solo eliminare.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "label"
+        ],
+        "title": "RepModelloInutile",
         "type": "object"
       },
       "RepModelloScelte": {

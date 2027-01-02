@@ -40,6 +40,10 @@ _FALLITO = text(
 )
 
 
+class DomandaVecchia(Exception):
+    """Salvata da un'altra versione del programma: adesso non si legge piu."""
+
+
 async def _calcola(conn: AsyncConnection, t: uuid.UUID, i: uuid.UUID) -> str:
     r = (await conn.execute(_DOMANDA, {"t": t, "i": i})).one_or_none()
     if r is None:  # scaduto, cancellato con l'account, o gia fatto da una consegna precedente
@@ -49,11 +53,13 @@ async def _calcola(conn: AsyncConnection, t: uuid.UUID, i: uuid.UUID) -> str:
     attore = await identita.carica_attore_corrente(conn, chi, r.account_id, adesso)
     if attore is None:
         raise account.NonConsentito("account_non_attivo")
-    p = await statistiche.prepara(
-        conn, t, statistiche.mandato(attore), statistiche.RepDomanda.model_validate(r.question)
-    )
+    try:
+        domanda = statistiche.RepDomanda.model_validate(r.question)
+    except ValueError as exc:
+        raise DomandaVecchia from exc
+    p = await statistiche.prepara(conn, t, statistiche.mandato(attore), domanda)
     e = await statistiche.calcola(conn, t, p, adesso, LETTURA_MS, TOTALE_MS)
-    await conn.execute(
+    scritto = await conn.execute(
         _PRONTO,
         {
             "t": t,
@@ -64,7 +70,7 @@ async def _calcola(conn: AsyncConnection, t: uuid.UUID, i: uuid.UUID) -> str:
             "durata": statistiche_report.DURATA,
         },
     )
-    return "pronto"
+    return "pronto" if scritto.rowcount else "niente_da_fare"  # scaduto o cancellato mentre si calcolava
 
 
 async def esegui(engine: AsyncEngine, t: uuid.UUID, i: uuid.UUID) -> dict[str, Any]:
@@ -79,7 +85,7 @@ async def esegui(engine: AsyncEngine, t: uuid.UUID, i: uuid.UUID) -> dict[str, A
         errore = "troppo_lento"
     except (account.NonConsentito, account.NonTrovato):  # ruolo o sede tolti dopo la richiesta
         errore = "non_consentito"
-    except (account.RichiestaNonValida, ValueError):  # il programma e cambiato mentre aspettava
+    except (account.RichiestaNonValida, DomandaVecchia):  # il programma e cambiato mentre aspettava
         errore = "non_valido"
     async with contesto.transazione_async(engine, t) as conn:
         await conn.execute(_FALLITO, {"t": t, "i": i, "e": errore, "durata": statistiche_report.DURATA})

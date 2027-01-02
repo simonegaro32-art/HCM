@@ -30,24 +30,31 @@ const aspetta = (segnale: AbortSignal) => new Promise<void>((fatto) => {
 });
 const passeggera = (r: Esito<unknown>) => r.tipo === "rete" || (r.tipo === "problema" && r.problema.stato >= 500);
 
-/** Una domanda lunga va in coda (202): si chiede a che punto è finché è pronta. `suCoda` dice a chi guarda che ci vorrà un po'. */
-export async function calcola(client: Client, tenantId: string, corpo: Domanda, segnale: AbortSignal, suCoda: () => void): Promise<Esito<Calcolato>> {
-  const r = await prova<Calcolato | Lavoro>(() => client.POST("/api/v1/tenants/{tenant_id}/reporting/queries", { params: { path: dove(tenantId) }, body: corpo, signal: segnale }));
-  if (r.tipo !== "ok") return r;
-  if (!("state" in r.dati)) return { tipo: "ok", dati: r.dati };
-  const id = r.dati.query_id;
-  suCoda();
+/** Una domanda lunga va in coda (202): si chiede a che punto è finché è pronta. `suCoda` dà il suo id, con cui la si può
+ *  ritrovare (`ripresa`) se si è smesso di aspettare. Dopo `suCoda`, «rete» vuol dire che non si sa com'è andata: il calcolo va avanti. */
+export async function calcola(client: Client, tenantId: string, corpo: Domanda, segnale: AbortSignal, suCoda: (id: string) => void, ripresa?: string): Promise<Esito<Calcolato>> {
+  let id = ripresa;
+  if (!id) {
+    const r = await prova<Calcolato | Lavoro>(() => client.POST("/api/v1/tenants/{tenant_id}/reporting/queries", { params: { path: dove(tenantId) }, body: corpo, signal: segnale }));
+    if (r.tipo !== "ok") return r;
+    if (!("state" in r.dati)) return { tipo: "ok", dati: r.dati };
+    id = r.dati.query_id;
+  }
+  const query_id = id;
+  suCoda(query_id);
   for (let mancate = 0; ;) {
     await aspetta(segnale);
     if (segnale.aborted) return { tipo: "rete" };
-    const x = await prova<Lavoro>(() => client.GET("/api/v1/tenants/{tenant_id}/reporting/queries/{query_id}", { params: { path: { ...dove(tenantId), query_id: id } }, signal: segnale }));
+    const x = await prova<Lavoro>(() => client.GET("/api/v1/tenants/{tenant_id}/reporting/queries/{query_id}", { params: { path: { ...dove(tenantId), query_id } }, signal: segnale }));
     if (x.tipo !== "ok") {
-      if (!passeggera(x) || ++mancate >= RITMO.mancate) return x;
+      if (ripresa && x.tipo === "problema" && x.problema.stato === 404) return calcola(client, tenantId, corpo, segnale, suCoda); // scaduta: si rifà
+      if (!passeggera(x)) return x;
+      if (++mancate >= RITMO.mancate) return { tipo: "rete" };
       continue;
     }
     mancate = 0;
     if (x.dati.state === "fallito") return NON_RIUSCITO[x.dati.error ?? "non_riuscito"];
-    if (x.dati.state === "pronto" && x.dati.result) return { tipo: "ok", dati: { ...x.dati.result, query_id: id, available_until: x.dati.available_until } };
+    if (x.dati.state === "pronto" && x.dati.result) return { tipo: "ok", dati: { ...x.dati.result, query_id, available_until: x.dati.available_until } };
   }
 }
 

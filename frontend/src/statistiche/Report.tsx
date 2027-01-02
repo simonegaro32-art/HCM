@@ -8,7 +8,7 @@ import { Campo, Messaggio, Selezione } from "../componenti/moduli";
 import type { Esito } from "../operatori/api";
 import { TESTO_RETE } from "../richieste/testi";
 import { data, PERIODI, piuGiorni, RITMO, testoErroreStatistiche, type Lavoro, type Periodo, type Registro } from "./api";
-import { cambiaModello, creaModello, FORMATI, leggiModelli, leggiReport, nomeFormato, oraFino, preparaReport, riassunto, togliModello, type Formato, type Modello } from "./reportApi";
+import { cambiaModello, creaModello, FORMATI, leggiModelli, leggiReport, nomeFormato, oraFino, preparaReport, riassunto, togliModello, type Formato, type Modello, type ModelloInutile } from "./reportApi";
 import Scarica from "./Scarica";
 import { componi, giorniScelti, scelteDa, type Pannello, type Scelte, type Vista } from "./scelte";
 
@@ -25,6 +25,7 @@ const pulito = (t: string) => t.replace(/\s+/g, " ").trim();
 
 export default function Report({ client, tenantId, sessioneScaduta, registro, prestazioni, pannelli, fuso, daSalvare, suTorna }: Props) {
   const [modelli, setModelli] = useState<Modello[] | null>(null);
+  const [inutili, setInutili] = useState<ModelloInutile[]>([]);
   const [report, setReport] = useState<Lavoro[] | null>(null);
   const [errModelli, setErrModelli] = useState<string | undefined>();
   const [errReport, setErrReport] = useState<string | undefined>();
@@ -41,12 +42,12 @@ export default function Report({ client, tenantId, sessioneScaduta, registro, pr
       if (!viva.current) return;
       if (r.tipo === "scaduta") return sessioneScaduta();
       setErrModelli(r.tipo === "ok" ? undefined : r.tipo === "problema" && r.problema.stato === 403 ? testoErroreStatistiche(r.problema) : "Errore: i modelli non si sono caricati. Controlla la connessione e riprova.");
-      if (r.tipo === "ok") setModelli(r.dati.items);
+      if (r.tipo === "ok") { setModelli(r.dati.items); setInutili(r.dati.unusable ?? []); }
     } else {
       const r = await leggiReport(client, tenantId);
       if (!viva.current) return;
       if (r.tipo === "scaduta") return sessioneScaduta();
-      setErrReport(r.tipo === "ok" ? undefined : "Attenzione: l'elenco dei report non si è aggiornato. Controlla la connessione e premi «Aggiorna».");
+      setErrReport(r.tipo === "ok" ? undefined : r.tipo === "rete" ? "Attenzione: l'elenco dei report non si è aggiornato. Controlla la connessione e premi «Aggiorna»." : r.problema.stato === 403 ? testoErroreStatistiche(r.problema) : "Attenzione: l'elenco dei report non si è aggiornato per un problema del server. Tra poco premi «Aggiorna».");
       if (r.tipo === "ok") setReport(r.dati.items);
     }
   }, [client, tenantId, sessioneScaduta]);
@@ -64,6 +65,7 @@ export default function Report({ client, tenantId, sessioneScaduta, registro, pr
   const perche = (r: Exclude<Esito<unknown>, { tipo: "ok" }>, cosa: string): string | undefined => {
     if (r.tipo === "scaduta") { sessioneScaduta(); return undefined; }
     if (r.tipo === "rete") return TESTO_RETE(cosa);
+    if (r.problema.code === "troppi_modelli") return `Errore: hai già ${MASSIMI} modelli, il massimo. Eliminane uno per salvarne un altro.`;
     return r.problema.stato === 409 ? "Errore: hai già un modello con questo nome. Scegline un altro." : r.problema.stato === 403 || r.problema.code === "statistiche_occupate" ? testoErroreStatistiche(r.problema) : undefined;
   };
 
@@ -83,20 +85,20 @@ export default function Report({ client, tenantId, sessioneScaduta, registro, pr
     setSalvo(false);
     if (r.tipo === "ok") { apri(null); setFatto(`Fatto: modello «${nome}» salvato.`); return void aggiorna("modelli"); }
     if (r.tipo === "problema" && (r.problema.stato === 412 || r.problema.stato === 404)) return cambiato();
-    setErrore(perche(r, "Il salvataggio") ?? "Errore: il modello non si è salvato. Usa lettere e numeri normali nel nome e riprova.");
+    setErrore(perche(r, "Il salvataggio") ?? (r.tipo === "problema" && r.problema.stato === 422 ? "Errore: il modello non si è salvato. Usa lettere e numeri normali nel nome e riprova." : "Errore: il modello non si è salvato. Riprova tra poco."));
   }
   function cambiato() {
     apri(null);
-    setErrModelli("Attenzione: questo modello è cambiato o non c'è più, forse in un'altra finestra. Qui sotto vedi come sono adesso.");
-    void leggiModelli(client, tenantId).then((r) => { if (viva.current && r.tipo === "ok") setModelli(r.dati.items); });
+    setModelli(null); // quelli di prima non valgono più: se la rilettura non riesce resta «Riprova»
+    void aggiorna("modelli").then(() => { if (viva.current) setErrModelli((e) => e ?? "Attenzione: questo modello è cambiato o non c'è più, forse in un'altra finestra. Qui sotto vedi come sono adesso."); });
   }
-  async function elimina(m: Modello) {
+  async function elimina(m: { id: string; version: number }, nome: string) {
     if (salvo) return;
     setSalvo(true);
     const r = await togliModello(client, tenantId, m);
     if (!viva.current) return;
     setSalvo(false);
-    if (r.tipo === "ok") { apri(null); setFatto(`Fatto: modello «${m.view.label}» eliminato.`); return void aggiorna("modelli"); }
+    if (r.tipo === "ok") { apri(null); setFatto(`Fatto: modello «${nome}» eliminato.`); return void aggiorna("modelli"); }
     if (r.tipo === "problema" && (r.problema.stato === 412 || r.problema.stato === 404)) return cambiato();
     setErrore(perche(r, "L'eliminazione") ?? "Errore: il modello non si è eliminato. Riprova tra poco.");
   }
@@ -133,7 +135,7 @@ export default function Report({ client, tenantId, sessioneScaduta, registro, pr
       <Messaggio testo={errModelli} />
       {!modelli ? (errModelli ? <button type="button" onClick={() => { setErrModelli(undefined); void aggiorna("modelli"); }}>Riprova</button> : <p role="status">Caricamento…</p>) : (
         <>
-          {modelli.length === 0 && <p>Non hai ancora modelli. Scegli periodo, sedi e che cosa vedere nella pagina Statistiche, poi torna qui e salva quelle scelte.</p>}
+          {modelli.length + inutili.length === 0 && <p>Non hai ancora modelli. Scegli periodo, sedi e che cosa vedere nella pagina Statistiche, poi torna qui e salva quelle scelte.</p>}
           {modelli.length > 0 && (
             <ul className="voci">
               {modelli.map((m) => (
@@ -165,15 +167,27 @@ export default function Report({ client, tenantId, sessioneScaduta, registro, pr
                     <div className="conferma" role="group" aria-label={`Elimina il modello ${m.view.label}`}>
                       <p>Eliminare il modello «{m.view.label}»? I report già pronti restano.</p>
                       <Messaggio testo={errore} />
-                      <div className="azioni"><button type="button" className="pericolo" disabled={salvo} onClick={() => void elimina(m)}>Elimina</button><button type="button" disabled={salvo} onClick={() => apri(null)}>Annulla</button></div>
+                      <div className="azioni"><button type="button" className="pericolo" disabled={salvo} onClick={() => void elimina(m, m.view.label)}>Elimina</button><button type="button" disabled={salvo} onClick={() => apri(null)}>Annulla</button></div>
                     </div>
                   )}
                 </li>
               ))}
             </ul>
           )}
+          {inutili.length > 0 && (
+            <ul className="voci">
+              {inutili.map((m) => (
+                <li key={m.id} className="voce">
+                  <h3>{m.label}</h3>
+                  <p>Non si può più usare: ricorda numeri che il programma non ha più.</p>
+                  <div className="azioni"><button type="button" disabled={salvo} aria-label={`Elimina: ${m.label}`} onClick={() => void elimina(m, m.label)}>Elimina</button></div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!modulo && <Messaggio testo={errore} />}
           {modulo?.t === "nuovo" ? <ModuloModello modulo={modulo} suCambio={setModulo} suInvia={(e) => void salva(e)} salvo={salvo} errore={errore} suAnnulla={() => apri(null)} riga={typeof attuali === "string" ? undefined : riassunto(attuali, registro.sites, nomeIndicatore(attuali.metric))} />
-            : modelli.length >= MASSIMI ? <p>Hai {MASSIMI} modelli, il massimo. Eliminane uno per salvarne un altro.</p>
+            : modelli.length + inutili.length >= MASSIMI ? <p>Hai {MASSIMI} modelli, il massimo. Eliminane uno per salvarne un altro.</p>
               : <div className="azioni"><button type="button" disabled={salvo} onClick={() => apri({ t: "nuovo", nome: "", formato: "pdf" })}>Salva un modello</button></div>}
         </>
       )}

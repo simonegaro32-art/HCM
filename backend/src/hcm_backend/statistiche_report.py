@@ -3,8 +3,8 @@ HCM-04 PER-057, PER-059; HCM-08 API-015; HCM-11 STAT-020...023; DEC-205...208; D
 
 - Una domanda leggera si calcola subito (200). Una pesante diventa un lavoro P4 (202), che legge una fotografia sola dei fatti e non
   occupa posti di urgenze e pianificazione (DEC-206). La domanda si controlla prima di accettarla.
-- Ogni risultato resta per poco tempo, solo per chi l'ha chiesto: i tre formati escono dallo stesso risultato e chi chiude la pagina lo
-  ritrova. E la sola cache (DEC-205): una domanda nuova si ricalcola sempre dai fatti di adesso, mai da un risultato di prima.
+- Ogni risultato resta per poco tempo, solo per chi l'ha chiesto: i tre formati escono dallo stesso risultato, e un report con un nome
+  si ritrova nell'elenco. E la sola cache (DEC-205): una domanda nuova si ricalcola sempre dai fatti di adesso, mai da un risultato di prima.
 - A ogni lettura e a ogni file si ricontrollano ruolo e mandato: con una sede tolta, o senza piu la Direzione, il risultato non si apre
   (ST-T29). Lo stesso fa il lavoro, prima di leggere.
 - Un modello ricorda le scelte, mai i numeri. Salvarlo non avvia niente: nessun calcolo da solo, nessun invio (REQ-REP-007, ST-T32).
@@ -38,6 +38,7 @@ A_MODELLI = "statistiche.modelli"
 TIPO = "statistiche.calcolo"
 M_CALCOLO = "calcolo_non_disponibile"
 M_MODELLO = "modello_non_disponibile"
+M_TROPPI = "troppi_modelli"
 # VALORI PROVVISORI (TBD-STAT-06, TBD-STAT-08)
 DURATA = timedelta(hours=1)  # da quando l'esito e pronto
 ATTESA = timedelta(hours=12)  # una domanda in coda: con DURATA fa meno del giorno che la tabella ammette
@@ -46,6 +47,7 @@ PARTI_SUBITO = 12
 IN_CODA_MASSIMI = 5  # per azienda
 TENUTI = 20  # risposte della pagina per persona; i report con un nome restano tutta la loro ora
 MODELLI_MASSIMI = 20
+FILE_INSIEME = 2  # per processo: scrivere un file usa il processore anche delle altre rotte
 
 Stato = Literal["in_attesa", "in_corso", "pronto", "fallito"]
 Errore = Literal["troppo_lento", "non_consentito", "non_valido", "non_riuscito"]
@@ -120,8 +122,21 @@ class RepModello(RepModelloScelte):
     version: int
 
 
+class RepModelloInutile(BaseModel):
+    """Ricorda qualcosa che il programma non ha piu: si puo solo eliminare."""
+
+    id: uuid.UUID
+    version: int
+    label: str
+
+
 class RepModelli(BaseModel):
     items: list[RepModello]
+    unusable: list[RepModelloInutile] = []
+
+
+class TroppiModelli(account.ConflittoRisorsa):
+    voce = (M_TROPPI, "Ci sono gia tutti i modelli ammessi: eliminarne uno per crearne un altro")
 
 
 _COLONNE = (
@@ -155,7 +170,7 @@ _VECCHI = text(
 )
 _FUSO = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = ANY(:sedi) ORDER BY name, id LIMIT 1")
 _MODELLI = text(
-    "SELECT id, spec, format, version FROM export_template WHERE tenant_id = :t AND account_id = :a "
+    "SELECT id, label, spec, format, version FROM export_template WHERE tenant_id = :t AND account_id = :a "
     "AND template_kind = 'direzionale' ORDER BY lower(label), id"
 )
 _CREA = text(
@@ -190,6 +205,11 @@ def _lavoro(r: Any, esito: RepEsito | None = None) -> RepLavoro:
     )  # fmt: skip
 
 
+def _vecchio(r: Any) -> bool:
+    """Un risultato di una versione di prima del programma avrebbe indicatori diversi da quelli di adesso."""
+    return r.metric_version not in (None, indicatori.VERSIONE)
+
+
 class ServizioReport:
     """`pubblica`: mette il lavoro nella coda vera; senza, resta nel database finche il programmatore lo ripubblica."""
 
@@ -201,6 +221,7 @@ class ServizioReport:
         pubblica: Callable[[uuid.UUID, uuid.UUID, jobs.Priorita], None] | None = None,
     ) -> None:
         self.s, self.pubblica = statistiche_, pubblica
+        self._scrittori = asyncio.Semaphore(FILE_INSIEME)
 
     @asynccontextmanager
     async def _transazione(
@@ -280,7 +301,15 @@ class ServizioReport:
                 raise statistiche.LettureInCoda(statistiche.M_OCCUPATE)
             i, _ = await self._metti(conn, attore, p, label, None)
             await jobs.accoda(conn, t, i, TIPO, jobs.Priorita.P4, f"statistiche:{i}")
+            if label is not None:  # il file lo registra chi lo scarica
+                await self._registra(conn, attore, i, frozenset(s[0] for s in p.sedi), "creato")
         return _lavoro((await conn.execute(_UNO, {"t": t, "a": a, "i": i})).one()), nuovo
+
+    async def _registra(self, conn: AsyncConnection, attore: identita.Attore, i: uuid.UUID, sedi: frozenset[uuid.UUID], che: str) -> None:  # fmt: skip
+        """Registro di sicurezza: report chiesto o file concesso, con id e sedi; mai il nome del report o i numeri."""
+        evento = account.evento_audit(attore, A_ESPORTA, "consentito", i, sedi, che, oggetto=CH_ESPORTA, tipo="report")  # fmt: skip
+        if evento is not None:
+            await self.s.registro.registra(evento, conn)
 
     async def _manda(self, t: uuid.UUID, i: uuid.UUID) -> None:
         if self.pubblica is None:
@@ -294,9 +323,7 @@ class ServizioReport:
     async def _trova(conn: AsyncConnection, attore: identita.Attore, mandato: frozenset[uuid.UUID], i: uuid.UUID) -> tuple[Any, RepEsito | None]:  # fmt: skip
         """Il calcolo di chi chiama, se puo ancora vedere tutte le sue sedi; altrimenti 404, senza dire perche."""
         r = (await conn.execute(_UNO, {"t": attore.tenant_id, "a": attore.account_id, "i": i})).one_or_none()
-        # un risultato di una versione di prima del programma avrebbe indicatori diversi da quelli di adesso
-        vecchio = r is not None and r.metric_version not in (None, indicatori.VERSIONE)
-        if r is None or vecchio or not frozenset(r.site_ids) <= mandato:
+        if r is None or _vecchio(r) or not frozenset(r.site_ids) <= mandato:
             raise account.NonTrovato(M_CALCOLO, None, None, statistiche.CH_STATISTICHE)
         return r, None if r.result is None else RepEsito.model_validate(r.result)
 
@@ -308,27 +335,35 @@ class ServizioReport:
         async with self._transazione(sessione, A_ESPORTA) as (conn, attore, _):
             mandato = statistiche.mandato(attore, CH_ESPORTA)
             righe = (await conn.execute(_ELENCO, {"t": attore.tenant_id, "a": attore.account_id})).all()
-            return RepElenco(items=[_lavoro(r) for r in righe if frozenset(r.site_ids) <= mandato])
+            return RepElenco(
+                items=[_lavoro(r) for r in righe if frozenset(r.site_ids) <= mandato and not _vecchio(r)]
+            )
 
     async def file(
         self, sessione: Sessione, i: uuid.UUID, formato: documento.Formato
     ) -> tuple[bytes, str, str]:
         """Byte, tipo e nome del file. Chi lo scarica resta nel registro di sicurezza, con il formato ma senza numeri."""
-        async with self._transazione(sessione, A_ESPORTA) as (conn, attore, _):
-            r, e = await self._trova(conn, attore, statistiche.mandato(attore, CH_ESPORTA), i)
-            if e is None:
-                raise account.ConflittoRisorsa("calcolo_non_pronto", i)
-            servizio = e.filters.service_id
-            nome = await statistiche.nome_prestazione(conn, attore.tenant_id, servizio) if servizio else None
-            fuso = (await conn.execute(_FUSO, {"t": attore.tenant_id, "sedi": r.site_ids})).scalar_one()
-            evento = account.evento_audit(
-                attore, A_ESPORTA, "consentito", i, frozenset(r.site_ids), formato, oggetto=CH_ESPORTA, tipo="report"
-            )  # fmt: skip
-            if evento is not None:
-                await self.s.registro.registra(evento, conn)
-        dati = await asyncio.to_thread(
-            lambda: documento.scrivi(file.documento(e, r.label, nome, fuso), formato)
-        )
+        try:  # prima il posto: il registro non deve dire di un file negato perche altri erano in corso
+            async with asyncio.timeout(self.s.attesa_massima_s):
+                await self._scrittori.acquire()
+        except TimeoutError as exc:
+            raise statistiche.LettureInCoda(statistiche.M_OCCUPATE) from exc
+        try:
+            async with self._transazione(sessione, A_ESPORTA) as (conn, attore, _):
+                r, e = await self._trova(conn, attore, statistiche.mandato(attore, CH_ESPORTA), i)
+                if e is None:
+                    raise account.ConflittoRisorsa("calcolo_non_pronto", i)
+                servizio = e.filters.service_id
+                nome = (
+                    await statistiche.nome_prestazione(conn, attore.tenant_id, servizio) if servizio else None
+                )
+                fuso = (await conn.execute(_FUSO, {"t": attore.tenant_id, "sedi": r.site_ids})).scalar_one()
+                await self._registra(conn, attore, i, frozenset(r.site_ids), formato)
+            dati = await asyncio.to_thread(
+                lambda: documento.scrivi(file.documento(e, r.label, nome, fuso), formato)
+            )
+        finally:
+            self._scrittori.release()
         ultimo = e.period_end - timedelta(days=1)
         return dati, documento.TIPI[formato], f"statistiche_{e.period_start}_{ultimo}.{formato}"
 
@@ -338,13 +373,14 @@ class ServizioReport:
         async with self._transazione(sessione, A_MODELLI) as (conn, attore, _):
             statistiche.mandato(attore, CH_ESPORTA)
             righe = (await conn.execute(_MODELLI, {"t": attore.tenant_id, "a": attore.account_id})).all()
-        buoni = []
+        buoni, inutili = [], []
         for r in righe:
             try:
                 buoni.append(RepModello(**r.spec, format=r.format, id=r.id, version=r.version))
             except ValidationError as exc:  # un indicatore tolto: il modello non si puo aprire, gli altri si
-                osservabilita.log().warning("statistiche.modello_non_valido", errori=[x["type"] for x in exc.errors()])  # fmt: skip
-        return RepModelli(items=buoni)
+                inutili.append(RepModelloInutile(id=r.id, version=r.version, label=r.label))
+                osservabilita.log().warning("statistiche.modello_non_valido", modello=str(r.id), errori=[x["type"] for x in exc.errors()])  # fmt: skip
+        return RepModelli(items=buoni, unusable=inutili)
 
     async def crea_modello(self, sessione: Sessione, dati: RepModelloScelte) -> RepModello:
         async with self._transazione(sessione, A_MODELLI) as (conn, attore, _):
@@ -353,7 +389,7 @@ class ServizioReport:
             await conn.execute(_LOCK, {"k": f"statistiche:modelli:{attore.tenant_id}:{attore.account_id}"})
             quanti = (await conn.execute(_MODELLI, {"t": attore.tenant_id, "a": attore.account_id})).all()
             if len(quanti) >= MODELLI_MASSIMI:
-                raise account.ConflittoRisorsa("troppi_modelli", i)
+                raise TroppiModelli(M_TROPPI, i)
             await self._scrivi(conn, _CREA, attore, i, dati)
         return RepModello(**dict(dati), id=i, version=1)
 

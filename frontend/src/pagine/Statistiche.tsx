@@ -55,6 +55,9 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
   const [report, setReport] = useState(false);
   const [tariffe, setTariffe] = useState(false);
   const [cambiTariffe, setCambiTariffe] = useState(0);
+  // calcoli lunghi che non si è voluto o potuto aspettare: la stessa domanda li ritrova invece di metterne in coda un altro
+  const lasciati = useRef(new Map<string, string>());
+  const [nota, setNota] = useState<string | undefined>();
   const invio = useRef<AbortController | null>(null);
   const viva = useRef(true);
   const titolo = useRef<HTMLHeadingElement>(null);
@@ -97,12 +100,16 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
     setErroreStrada(undefined);
     setAvviso(undefined);
     setFatto(undefined);
-    const r = await calcola(client, tenant, domanda, c.signal, () => setInCoda(true)).catch((): { tipo: "rete" } => ({ tipo: "rete" }));
+    setNota(undefined);
+    const chiave = JSON.stringify([domanda, cambiTariffe]);
+    const r = await calcola(client, tenant, domanda, c.signal, (id) => { lasciati.current.set(chiave, id); setInCoda(true); }, lasciati.current.get(chiave)).catch((): { tipo: "rete" } => ({ tipo: "rete" }));
     if (c.signal.aborted) return { smesso: true };
     setInCorso(false);
     setInCoda(false);
     if (r.tipo === "scaduta") { sessioneScaduta(); return {}; }
-    if (r.tipo !== "ok") return { sbaglio: r.tipo === "rete" ? TESTO_RETE("Il calcolo") : testoErroreStatistiche(r.problema) };
+    const avanti = r.tipo === "rete" && lasciati.current.has(chiave);
+    if (!avanti) lasciati.current.delete(chiave);
+    if (r.tipo !== "ok") return { sbaglio: avanti ? "Attenzione: server non raggiungibile. Il calcolo va avanti lo stesso: tra poco chiedi di nuovo gli stessi numeri per ritrovarlo." : r.tipo === "rete" ? TESTO_RETE("Il calcolo") : testoErroreStatistiche(r.problema) };
     setStrada(prima);
     setRisposta({ esito: r.dati, domanda, scelte: s, tariffe: cambiTariffe });
     return {};
@@ -113,7 +120,7 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
     const ora = componi(scelte, registro, pannelli, fuso); // rifatta adesso: dopo mezzanotte «mese scorso» può essere un altro
     setErrore("errore" in ora ? ora.errore : (await chiedi(scelte, ora.domanda, [])).sbaglio);
   }
-  const smetti = () => { invio.current?.abort(); setInCorso(false); setInCoda(false); };
+  const smetti = () => { invio.current?.abort(); setInCorso(false); setInCoda(false); setNota("Il calcolo va avanti da solo. Se più tardi chiedi gli stessi numeri da questa pagina, lo ritrovi."); };
   async function approfondisci(parte: Partial<Scelte>) {
     if (!registro || !risposta || inCorso) return;
     const { esito } = risposta;
@@ -257,6 +264,7 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
           <button type="button" disabled={inCorso} onClick={() => setTariffe(true)}>Tariffe per costi e ricavi</button>
           <button type="button" disabled={inCorso} onClick={() => setReport(true)}>Report</button>
         </div>
+        <Messaggio testo={nota} tipo="ok" />
         {inCoda && (
           <div className="azioni">
             <p role="status">È un calcolo lungo: può servire qualche minuto. I numeri compaiono qui sotto appena sono pronti.</p>
@@ -296,7 +304,7 @@ function Numeri({ esito, domanda, scelte, registro, pannelli, prestazioni, fuso,
         {esito.sites.length === 1 ? "Sede" : "Sedi"}: {esito.sites.map((s) => s.name).join(", ")}. {filtri.length ? `Filtri: ${filtri.join(", ")}.` : "Nessun filtro."} Dati aggiornati alle {ora} del {data(oggiIn(fuso, letti))}.
       </p>
       {file}
-      <p className="aiuto">Nel file ci sono gli stessi numeri, con periodo, sedi, filtri e definizioni. Puoi scaricarlo fino alle {oraFino(esito.available_until, fuso)}.</p>
+      <p className="aiuto">Nel file ci sono gli stessi numeri, con periodo, sedi e filtri; in PDF ed Excel anche le definizioni. Puoi scaricarlo fino alle {oraFino(esito.available_until, fuso)}.</p>
       {strade}
       {!c ? <Risultato {...comuni} /> : c.kind === "periodo" ? <DuePeriodi {...comuni} /> : c.kind === "sedi" ? <FraSedi {...comuni} indicatore={scelte.indicatore} /> : <Andamento esito={esito} definizioni={registro.items} passo={c.step} />}
     </>

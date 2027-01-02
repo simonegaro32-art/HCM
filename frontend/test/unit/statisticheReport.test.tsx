@@ -40,15 +40,12 @@ const parte = (sopra: Partial<S["RepParte"]>): S["RepParte"] => ({ period_start:
 
 test("un calcolo lungo si aspetta, anche se una risposta va persa, e poi i numeri compaiono", async () => {
   const stati = [() => json(200, lavoroStat({ state: "in_corso", result: null })), () => problema(503, "servizio_non_disponibile"), () => json(200, lavoroStat())];
-  let libera = () => undefined as void;
-  const via = new Promise<void>((f) => { libera = () => f(); });
   monta({ calcolo: inCoda, stato: () => stati.shift()!() });
   RITMO.ms = 60;
   await apri();
   clic("Calcola");
   expect(await screen.findByText(/È un calcolo lungo/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Calcolo in corso…" }).hasAttribute("disabled")).toBe(true);
-  libera(); await via;
   expect(await screen.findByText("1.095", { selector: "td" })).toBeTruthy();
   expect(screen.queryByText(/È un calcolo lungo/)).toBeNull();
   expect(stati).toHaveLength(0);
@@ -170,6 +167,60 @@ test("smettere di aspettare un approfondimento lascia le scelte dei numeri che s
   clic("Non aspettare");
   await waitFor(() => expect((screen.getByLabelText("Che cosa vedere") as HTMLSelectElement).value).toBe("numeri"));
   expect(screen.queryByText(/hai cambiato le scelte/)).toBeNull();
+});
+
+test("il calcolo lasciato andare si ritrova chiedendo gli stessi numeri; una rete che manca non dice che non è stato fatto", async () => {
+  let stato = () => json(200, lavoroStat({ state: "in_attesa", result: null }));
+  const st = monta({ calcolo: inCoda, stato: () => stato() });
+  await apri();
+  clic("Calcola");
+  await screen.findByText(/È un calcolo lungo/);
+  clic("Non aspettare");
+  expect(screen.getByText(/va avanti da solo/)).toBeTruthy();
+  stato = () => problema(503, "servizio_non_disponibile");
+  clic("Calcola");
+  expect(await screen.findByText(/Il calcolo va avanti lo stesso/)).toBeTruthy();
+  stato = () => json(200, lavoroStat());
+  clic("Calcola");
+  expect(await screen.findByText("1.095", { selector: "td" })).toBeTruthy();
+  expect(st.domande).toHaveLength(1); // sempre lo stesso lavoro
+  clic("Calcola");
+  await waitFor(() => expect(st.domande).toHaveLength(2)); // finito quello, i numeri si rifanno dai dati di adesso
+  // lasciato e poi scaduto: si rifà, invece di dire che non c'è più
+  await waitFor(() => expect(screen.getByRole("button", { name: "Calcola" }).hasAttribute("disabled")).toBe(false));
+  stato = () => json(200, lavoroStat({ state: "in_attesa", result: null }));
+  clic("Calcola");
+  await screen.findByText(/È un calcolo lungo/);
+  clic("Non aspettare");
+  let letti = 0;
+  stato = () => (letti++ ? json(200, lavoroStat()) : problema(404, "calcolo_non_disponibile"));
+  clic("Calcola");
+  await waitFor(() => expect(st.domande).toHaveLength(4));
+  await waitFor(() => expect(letti).toBe(2));
+  expect(screen.queryByText(/non è più disponibile/)).toBeNull();
+});
+
+test("un modello che non si può più usare si può eliminare; gli altri errori dicono la causa vera", async () => {
+  let risposta = () => problema(500, "errore");
+  const rotto = { id: "eeeeeeee-0000-4000-8000-000000000009", version: 2, label: "Vecchio" };
+  const st = monta({ modelli: () => json(200, { items: [], unusable: [rotto] }), scriviModello: () => risposta() });
+  await apriReport();
+  expect(await screen.findByText(/Non si può più usare/)).toBeTruthy();
+  expect(screen.queryByText(/Non hai ancora modelli/)).toBeNull();
+  clic("Elimina: Vecchio");
+  expect(await screen.findByText(/non si è eliminato/)).toBeTruthy();
+  clic("Salva un modello");
+  campo("Nome del modello", "Nuovo");
+  clic("Salva modello");
+  expect(await screen.findByText("Errore: il modello non si è salvato. Riprova tra poco.")).toBeTruthy();
+  risposta = () => problema(409, "troppi_modelli");
+  clic("Salva modello");
+  expect(await screen.findByText(/hai già 20 modelli/)).toBeTruthy();
+  risposta = () => new Response(null, { status: 204 });
+  clic("Annulla");
+  clic("Elimina: Vecchio");
+  expect(await screen.findByText("Fatto: modello «Vecchio» eliminato.")).toBeTruthy();
+  expect(st.modelli.at(-1)).toMatchObject({ metodo: "DELETE", versione: '"2"' });
 });
 
 const apriReport = async () => { await apri(); clic("Report"); await screen.findByRole("heading", { name: "Modelli" }); };

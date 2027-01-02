@@ -252,22 +252,31 @@ def programma_azienda(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:
             errore=exc.__class__.__name__,
             sqlstate=str(getattr(getattr(exc, "orig", None), "sqlstate", "") or ""),
         )
-    riesami, controlli_dovuti = asyncio.run(_da_accodare(dsn, tenant, adesso))
-    for sede, chiave in controlli_dovuti:
-        nuovi += _invia(dsn, tenant, controlli.TIPO, chiave, sede, True).nuovo
-    for d in riesami:
-        nuovi += accoda(dsn, tenant, d, adesso).nuovo
-    ultima = _ULTIMA_RIPUBBLICAZIONE.get(tenant)
-    if ultima is None or adesso - ultima >= RIPUBBLICA_OGNI:  # pubblicazioni perse, worker caduti
-        jobs.riconcilia(dsn, tenant, RIPUBBLICA_OGNI.total_seconds())
-        _ULTIMA_RIPUBBLICAZIONE[tenant] = adesso
-    for lavoro in asyncio.run(_mezzi(dsn, tenant, adesso)):
-        nuovi += 1
-        previsioni_job.pubblica(tenant, lavoro)
-    asyncio.run(_report(dsn, tenant))  # ultimo: se non riesce, il lavoro delle visite e gia fatto
+    try:
+        riesami, controlli_dovuti = asyncio.run(_da_accodare(dsn, tenant, adesso))
+        for sede, chiave in controlli_dovuti:
+            nuovi += _invia(dsn, tenant, controlli.TIPO, chiave, sede, True).nuovo
+        for d in riesami:
+            nuovi += accoda(dsn, tenant, d, adesso).nuovo
+        ultima = _ULTIMA_RIPUBBLICAZIONE.get(tenant)
+        if ultima is None or adesso - ultima >= RIPUBBLICA_OGNI:  # pubblicazioni perse, worker caduti
+            jobs.riconcilia(dsn, tenant, RIPUBBLICA_OGNI.total_seconds())
+            _ULTIMA_RIPUBBLICAZIONE[tenant] = adesso
+        for lavoro in asyncio.run(_mezzi(dsn, tenant, adesso)):
+            nuovi += 1
+            previsioni_job.pubblica(tenant, lavoro)
+    finally:  # anche se un passo prima non riesce: i risultati scaduti non restano
+        _togli_scaduti(dsn, tenant)
     if guasto is not None:
         raise guasto  # fatto il resto, l'azienda conta fra gli errori del giro
     return nuovi
+
+
+def _togli_scaduti(dsn: str, tenant: uuid.UUID) -> None:
+    try:
+        asyncio.run(_report(dsn, tenant))
+    except Exception as exc:  # si riprova fra un minuto, e a ogni calcolo
+        osservabilita.log().error("statistiche.non_pulite", errore=exc.__class__.__name__)
 
 
 async def _urgenze(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:

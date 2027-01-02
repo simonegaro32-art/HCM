@@ -5,8 +5,10 @@ HCM-11 §14 ST-T26, ST-T28, ST-T29, ST-T32, ST-T34; DEC-205...208; DoR M10 §8).
 from __future__ import annotations
 
 import asyncio
+import threading
 import uuid
-from datetime import date, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,7 +16,7 @@ import psycopg
 import pytest
 from sqlalchemy.exc import OperationalError
 
-from hcm_backend import jobs, riesame_job, statistiche, statistiche_job, statistiche_report
+from hcm_backend import documento, jobs, riesame_job, statistiche, statistiche_job, statistiche_report
 from tests.account_ambiente import Azienda, azienda_nuova
 from tests.documenti_ambiente import leggi_csv, leggi_pdf, leggi_xlsx
 from tests.parametri_ambiente import A, Amb, D, O
@@ -155,7 +157,9 @@ def test_ca_rep_007_st_t28_due_periodi_tre_formati_gli_stessi_numeri(amb: Amb, m
     assert all(x in testo for x in ("Ottobre e settembre", "12,00 €", "4,80 €", "7,20 €"))
     # chi ha scaricato resta nel registro, con il formato ma senza numeri
     eventi = amb.eventi(m.az, "statistiche.esporta")
-    assert [(e[1], e[2], str(e[4])) for e in eventi] == [("consentito", f, i) for f in ("csv", "xlsx", "pdf")]
+    assert [(e[1], e[2], str(e[4])) for e in eventi] == [("consentito", f, i) for f in ("creato", "csv", "xlsx", "pdf")]  # fmt: skip
+    assert prepara(amb, m, "Altro").status_code == 202 and prepara(amb, m, "Altro").status_code == 202
+    assert len(amb.eventi(m.az, "statistiche.esporta")) == 5, "anche chiederlo resta nel registro, una volta"
 
 
 def test_ogni_risposta_subito_si_scarica_e_restano_solo_le_ultime(
@@ -206,7 +210,8 @@ def test_st_t26_solo_la_direzione_e_solo_i_propri(amb: Amb, m: SimpleNamespace) 
         return {x.status_code for x in r}
 
     assert tutte(collega) == {404}, "i risultati e i modelli sono personali, anche fra Direzioni"
-    assert prendi(amb, m, "exports", h=collega).json() == prendi(amb, m, "templates", h=collega).json() == {"items": []}  # fmt: skip
+    assert prendi(amb, m, "exports", h=collega).json() == {"items": []}
+    assert prendi(amb, m, "templates", h=collega).json() == {"items": [], "unusable": []}
     assert tutte(estranea) == {404}
     for ruolo in (A, O):
         chi, h = amb.utente(m.az, ruolo, [m.sede])
@@ -258,20 +263,19 @@ def test_un_calcolo_che_non_riesce_lo_dice(
         async def cade(*_: Any) -> None:
             raise OperationalError("x", {}, psycopg.OperationalError("giu"))
 
+        ripubblicati: list[Any] = []
         p.setattr(statistiche, "calcola", cade)
-        with pytest.raises(jobs.ErroreTransitorio):
-            _diretto(amb, m, caduto)
+        p.setattr(jobs, "pubblica", lambda t, i, priorita, ritardo=0: ripubblicati.append((str(i), priorita)))
+        assert lavora(amb, m) == ["in_coda"]
+    assert ripubblicati == [(caduto, jobs.Priorita.P4)]
+    assert "giu" not in amb.righe(m.az, "SELECT errore FROM tec_job WHERE id = %s", caduto)[0][0]
     assert prendi(amb, m, "queries", caduto).json()["state"] == "in_attesa"
+    assert lavora(amb, m) == ["completato"]
+    assert prendi(amb, m, "queries", caduto).json()["state"] == "pronto"
+    caduto = prepara(amb, m, "Terzo").json()["query_id"]
     # finiti i tentativi il lavoro e fallito senza aver scritto niente: chi guarda lo sa
     sql(amb, m, "UPDATE tec_job SET stato = 'fallito' WHERE id = %s", caduto)
     assert prendi(amb, m, "queries", caduto).json()["error"] == "non_riuscito"
-
-
-def _diretto(amb: Amb, m: SimpleNamespace, i: str) -> None:
-    try:
-        asyncio.run(_esegui(amb, m, i))
-    except Exception as exc:
-        raise jobs.ErroreTransitorio(exc.__class__.__name__) from None
 
 
 def test_la_coda_ha_un_limite_per_azienda_e_una_domanda_sbagliata_non_ci_entra(
@@ -332,9 +336,62 @@ def test_st_t32_un_modello_ricorda_le_scelte_e_non_avvia_niente(amb: Amb, m: Sim
         assert amb.righe(m.az, f"SELECT count(*) FROM {t}") == [(0,)]  # noqa: S608
     for n in range(statistiche_report.MODELLI_MASSIMI - 1):
         assert crea(view={**VISTA, "label": f"M{n}"}).status_code == 201
-    assert codici(crea(view={**VISTA, "label": "Troppi"})) == CONFLITTO
+    assert codici(crea(view={**VISTA, "label": "Troppi"})) == (409, "troppi_modelli")
+    # un modello che ricorda un indicatore tolto dal programma si vede ancora, per poterlo eliminare
+    sql(
+        amb,
+        m,
+        "UPDATE export_template SET spec = jsonb_set(spec, '{panels}', '[\"sparito\"]') WHERE label = 'M0'",
+    )
+    letti = prendi(amb, m, "templates").json()
+    [rotto] = letti["unusable"]
+    assert rotto["label"] == "M0" and len(letti["items"]) == statistiche_report.MODELLI_MASSIMI - 1
+    v = se(str(rotto["version"]))
+    assert amb.client.delete(f"{base}/{rotto['id']}", headers={**m.h, **v}).status_code == 204
     percorsi = " ".join(p for p in amb.client.get("/openapi.json").json()["paths"] if "/reporting/" in p)
     assert not any(x in percorsi for x in ("schedul", "send", "recipient", "email"))
+
+
+def test_ca_rep_007_un_modello_per_due_periodi(amb: Amb, m: SimpleNamespace) -> None:
+    """Le scelte salvate sono le stesse; cambia solo il periodo, e i numeri sono quelli di quel periodo."""
+    semina(amb.owner, m, [Fatto(G, [T("completata")]), Fatto(date(2026, 9, 7), [T("completata")]), Fatto(date(2026, 9, 8), [T("completata")])])  # fmt: skip
+    vista = {**VISTA, "site_ids": [str(m.sede)]}
+    amb.client.post(amb.t(m.az, "reporting", "templates"), headers=m.h, json={**MODELLO, "view": vista})
+    trovati = {}
+    for da, a in (("2026-09-01", "2026-10-01"), ("2026-10-01", "2026-11-01")):
+        [modello] = prendi(amb, m, "templates").json()["items"]
+        i = prepara(amb, m, modello["view"]["label"], period_start=da, period_end=a, site_ids=modello["view"]["site_ids"]).json()["query_id"]  # fmt: skip
+        assert lavora(amb, m) == ["completato"]
+        righe = leggi_csv(prendi(amb, m, "exports", i, "file", format="csv").content)
+        trovati[da] = next(r["Valore"] for r in righe if r["Codice"] == "KPI-VIS-04")
+    assert trovati == {"2026-09-01": "2", "2026-10-01": "1"}
+    assert len(prendi(amb, m, "exports").json()["items"]) == 2
+
+
+def test_un_account_sospeso_mentre_aspetta_non_ha_il_report(amb: Amb, m: SimpleNamespace) -> None:
+    chi, h = amb.utente(m.az, D, [m.sede, m.az.s2])
+    i = prepara(amb, m, h=h).json()["query_id"]
+    sql(amb, m, "UPDATE account SET status = 'sospeso' WHERE id = %s", chi)
+    assert lavora(amb, m) == ["completato"]
+    assert amb.righe(m.az, "SELECT error_code, result FROM report_run WHERE id = %s", i) == [("non_consentito", None)]  # fmt: skip
+
+
+def test_gli_scaduti_si_tolgono_anche_se_il_giro_del_programmatore_non_riesce(
+    amb: Amb, m: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chiedi(amb, m.az, m.h)
+    sql(amb, m, "UPDATE report_run SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 second'")  # fmt: skip
+
+    async def cade(*_: Any) -> None:
+        raise RuntimeError("giu")
+
+    monkeypatch.setattr(riesame_job, "_da_accodare", cade)
+    with pytest.raises(RuntimeError):
+        riesame_job.programma_azienda(amb.banco.app, m.az.id, datetime.now(UTC))
+    assert amb.righe(m.az, "SELECT count(*) FROM report_run") == [(0,)]
+    # e una pulizia che non riesce non ferma il giro
+    monkeypatch.setattr(riesame_job, "_report", cade)
+    riesame_job._togli_scaduti(amb.banco.app, m.az.id)
 
 
 def test_due_calcoli_nello_stesso_momento_non_si_ostacolano(amb: Amb, m: SimpleNamespace) -> None:
@@ -342,10 +399,9 @@ def test_due_calcoli_nello_stesso_momento_non_si_ostacolano(amb: Amb, m: SimpleN
     for _ in range(3):
         chiedi(amb, m.az, m.h)
     sql(amb, m, "UPDATE report_run SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 second'")  # fmt: skip
-    from concurrent.futures import ThreadPoolExecutor
-
     with ThreadPoolExecutor(2) as due:
-        assert {r.status_code for r in due.map(lambda _: chiedi(amb, m.az, m.h), range(4))} <= {200, 503}
+        esiti = {r.status_code for r in due.map(lambda _: chiedi(amb, m.az, m.h), range(4))}
+    assert 200 in esiti and esiti <= {200, 503}
     assert amb.righe(m.az, "SELECT count(*) FROM report_run WHERE expires_at < now()") == [(0,)]
 
 
@@ -358,6 +414,105 @@ def test_la_pulizia_che_non_riesce_non_toglie_i_numeri_a_chi_li_ha_chiesti(
     monkeypatch.setattr(statistiche_report, "pulisci", cade)
     r = chiedi(amb, m.az, m.h)
     assert r.status_code == 200 and prendi(amb, m, "queries", r.json()["query_id"]).status_code == 200
+
+
+@pytest.mark.parametrize("in_coda", [False, True])
+def test_stat_021_un_fatto_scritto_durante_il_calcolo_non_entra_a_meta(
+    amb: Amb, m: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, in_coda: bool
+) -> None:
+    semina(amb.owner, m, [Fatto(G, [T("completata")])])
+    letture: list[int] = []
+    vera = statistiche._Lettore.leggi
+
+    async def leggi(self: Any, *a: Any) -> Any:
+        letto = await vera(self, *a)
+        if not letture:  # dopo il totale, prima delle sedi
+            semina(amb.owner, m, [Fatto(G, [T("completata", ora=15)])])
+        letture.append(1)
+        return letto
+
+    monkeypatch.setattr(statistiche._Lettore, "leggi", leggi)
+    sedi = {"kind": "sedi"}
+    if in_coda:
+        i = prepara(amb, m, comparison=sedi).json()["query_id"]
+        assert lavora(amb, m) == ["completato"]
+        e = prendi(amb, m, "queries", i).json()["result"]
+    else:
+        e = chiedi(amb, m.az, m.h, comparison=sedi).json()
+    assert len(letture) == 3
+
+    def completate(x: Any) -> float:
+        return float(next(r["value"] for r in x["results"] if r["metric_key"] == "KPI-VIS-04"))
+
+    assert completate(e) == sum(map(completate, e["parts"])) == 1
+
+
+def test_la_coda_vera_riceve_un_messaggio_solo_e_se_manca_il_lavoro_resta(
+    amb: Amb, m: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    messaggi: list[Any] = []
+
+    def pubblica(t: uuid.UUID, i: uuid.UUID, priorita: jobs.Priorita) -> None:
+        messaggi.append((t, str(i), priorita))
+        raise ConnectionError("la coda non risponde")
+
+    vero = statistiche_report.ServizioReport._manda
+
+    async def manda(self: Any, t: uuid.UUID, i: uuid.UUID) -> None:
+        self.pubblica = pubblica
+        await vero(self, t, i)
+
+    monkeypatch.setattr(statistiche_report.ServizioReport, "_manda", manda)
+    with ThreadPoolExecutor(4) as pool:  # quattro clic insieme
+        r = list(pool.map(lambda _: prepara(amb, m), range(4)))
+    assert {x.status_code for x in r} == {202}
+    [i] = {x.json()["query_id"] for x in r}
+    assert messaggi == [(m.az.id, i, jobs.Priorita.P4)]
+    monkeypatch.setattr(jobs, "pubblica", lambda t, i, p: None)
+    assert jobs.riconcilia(amb.banco.app, m.az.id, -1) == [uuid.UUID(i)], "lo ripubblica il programmatore"
+    with ThreadPoolExecutor(8) as pool:
+        esiti = [x.status_code for x in pool.map(lambda n: prepara(amb, m, f"R{n}"), range(8))]
+    assert sorted(esiti) == [202] * 4 + [503] * 4, "con quello di prima sono cinque"
+
+
+def test_i_file_si_scrivono_due_alla_volta_e_un_errore_libera_il_posto(
+    amb: Amb, m: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    i = chiedi(amb, m.az, m.h).json()["query_id"]
+
+    def scarica(*_: Any) -> Any:
+        return prendi(amb, m, "exports", i, "file", format="csv")
+
+    vero, via, dentro = documento.scrivi, threading.Event(), threading.Semaphore(0)
+
+    def lento(*a: Any) -> bytes:
+        dentro.release()
+        assert via.wait(30)
+        return vero(*a)
+
+    with monkeypatch.context() as p, ThreadPoolExecutor(2) as pool:
+        p.setattr(statistiche.ServizioStatistiche, "attesa_massima_s", 0.3)
+        p.setattr(documento, "scrivi", lento)
+        primi = [pool.submit(scarica) for _ in range(2)]
+        try:
+            assert dentro.acquire(timeout=20) and dentro.acquire(timeout=20)
+            prima = len(amb.eventi(m.az, "statistiche.esporta"))
+            assert codici(scarica()) == (503, statistiche.M_OCCUPATE)
+            assert len(amb.eventi(m.az, "statistiche.esporta")) == prima, (
+                "un file negato non risulta concesso"
+            )
+        finally:
+            via.set()
+        assert [x.result().status_code for x in primi] == [200, 200]
+
+    def rotto(*_: Any) -> bytes:
+        raise RuntimeError("x")
+
+    with monkeypatch.context() as p:
+        p.setattr(documento, "scrivi", rotto)
+        for _ in range(statistiche_report.FILE_INSIEME):
+            assert scarica().status_code == 500
+    assert scarica().status_code == 200
 
 
 def test_la_domanda_pesante_si_riconosce_dai_giorni_letti_in_tutto(amb: Amb, m: SimpleNamespace) -> None:

@@ -1,8 +1,8 @@
 """Il risultato delle statistiche come documento da scaricare (W-REP-007; REQ-REP-007; HCM-11 STAT-017, STAT-020; DEC-207).
 
 Parte pura: dal risultato gia calcolato alle tabelle, senza rileggere i fatti. I tre formati vengono dallo stesso risultato, quindi hanno
-gli stessi numeri, basi e unita (ST-T28). Ogni file dice periodo, sedi, filtri, ora dei dati, versione del metodo, su quanti fatti e calcolato
-ogni numero e che cosa vuol dire. Nessun nome di persona: nel risultato non ce ne sono.
+gli stessi numeri, basi e unita (ST-T28). Ogni file dice periodo, se e finito, sedi, filtri, ora dei dati, versione del metodo, su quanti fatti e calcolato
+ogni numero; PDF ed Excel anche che cosa vuol dire. Nessun nome di persona: nel risultato non ce ne sono.
 
 Titoli, nomi delle righe e motivi sono gli stessi dell'hub (`frontend/src/statistiche`): lo prova `test_statistiche_file.py`.
 """
@@ -111,7 +111,8 @@ _TARIFFE = {
     "orario_qualifica": "costo orario", "orario_operatore": "costo orario di chi è salito su un mezzo senza una visita sua",
     "chilometro": "costo al chilometro", "ricavo_prestazione": "ricavo",
 }  # fmt: skip
-NON_CALCOLABILE, NON_MOSTRATO = "Non calcolabile", "Non mostrato"
+_STATO = {"concluso": "concluso", "in_corso": "non finito", "futuro": "non cominciato"}
+NON_CALCOLABILE, NON_MOSTRATO, NON_CONFRONTATO = "Non calcolabile", "Non mostrato", "Non si confronta"
 
 
 def gruppo(m: RepMisura) -> indicatori.Gruppo:
@@ -174,7 +175,7 @@ def _colonne(e: RepEsito) -> tuple[list[str], Callable[[RepMisura], list[Cella]]
 
     def di(i: int, m: RepMisura) -> Cella:
         x = misure[i].get(_chiave(m))
-        return _valore(x.value if x else None, m.unit)
+        return _valore(x.value, m.unit) if x else NON_CONFRONTATO
 
     diverse = e.parts[0].differences
     if diverse is not None:
@@ -182,8 +183,10 @@ def _colonne(e: RepEsito) -> tuple[list[str], Callable[[RepMisura], list[Cella]]
 
         def differenza(m: RepMisura) -> Cella:
             d = per_chiave.get(_chiave(m))
-            if d is None or d.absolute is None:
-                return _DIFFERENZE[(d.reason if d else None) or "missing_value"]
+            if d is None:
+                return NON_CONFRONTATO
+            if d.absolute is None:
+                return _DIFFERENZE[d.reason or "missing_value"]
             simbolo, cifre = _UNITA[m.unit]
             return Numero(d.absolute, cifre, "punti" if m.unit == "percento" else simbolo)
 
@@ -339,11 +342,19 @@ def _prestazioni(righe: Sequence[indicatori.RepPrestazione]) -> Tabella:
 
 DETTAGLIO = (
     "Primo giorno", "Ultimo giorno", "Sede", "Gruppo", "Codice", "Misura", "Indicatore", "Voce", "Valore", "Unità", "Numeratore", "Denominatore", "Base",
-    "Qualità", "Fatti usati", "Fatti attesi", "Motivo", "Dati aggiornati al", "Versione",
+    "Qualità", "Fatti usati", "Fatti attesi", "Motivo", "Dati aggiornati al", "Versione", "Stato del periodo", "Filtri",
 )  # fmt: skip
 
 
-def _dettaglio(e: RepEsito, letti: str) -> Tabella:
+def _perche_prestazione(campo: str, valore: float | None, usati: int, attesi: int) -> str:
+    if usati < attesi:
+        return "mancano delle tariffe" if campo == "revenue" else "mancano delle tariffe, o i tempi o i chilometri di alcuni giri"  # fmt: skip
+    if valore is not None:
+        return ""
+    return "il ricavo è zero" if campo == "margin_rate" and attesi else _PERCHE["zero_denominator"]
+
+
+def _dettaglio(e: RepEsito, letti: str, filtri: str) -> Tabella:
     """Una riga per ogni numero, comprese le parti di un confronto: i metadati stanno nelle colonne. Un valore che manca e vuoto."""
     righe: list[list[Cella]] = []
     tutte = ", ".join(s.name for s in e.sites)
@@ -351,14 +362,14 @@ def _dettaglio(e: RepEsito, letti: str) -> Tabella:
     def n(v: float | None, cifre: int = 2) -> Cella:
         return None if v is None else Numero(v, cifre)
 
-    def metti(da: date, a: date, sede: str, misure: Sequence[RepMisura]) -> None:
+    def metti(da: date, a: date, stato: str, sede: str, misure: Sequence[RepMisura]) -> None:
         for m in misure:
             v, q = indicatori.REGISTRO[m.metric_key], m.quality
             righe.append(
                 [
                     f"{da:%d/%m/%Y}", f"{a - timedelta(days=1):%d/%m/%Y}", sede, GRUPPI[gruppo(m)], m.metric_key, m.measure, nome(m), "",
                     n(m.value, _UNITA[m.unit][1]), _NOME_UNITA.get(m.unit, m.unit), n(m.numerator), n(m.denominator), _BASI[v.base],
-                    _QUALITA[q.status], n(q.valid_count, 0), n(q.expected_count, 0), _PERCHE[q.reason] if q.reason else "", letti, e.metric_version,
+                    _QUALITA[q.status], n(q.valid_count, 0), n(q.expected_count, 0), _PERCHE[q.reason] if q.reason else "", letti, e.metric_version, _STATO[stato], filtri,
                 ]
             )  # fmt: skip
 
@@ -368,11 +379,11 @@ def _dettaglio(e: RepEsito, letti: str) -> Tabella:
         righe.append(
             [
                 f"{e.period_start:%d/%m/%Y}", f"{e.period_end - timedelta(days=1):%d/%m/%Y}", tutte, GRUPPI[v.gruppo], chiave, misura, v.nome, voce,
-                n(valore), unita, None, None, _BASI[v.base], qualita, n(usati, 0), n(attesi, 0), perche, letti, e.metric_version,
+                n(valore), unita, None, None, _BASI[v.base], qualita, n(usati, 0), n(attesi, 0), perche, letti, e.metric_version, _STATO[e.period_state], filtri,
             ]
         )  # fmt: skip
 
-    metti(e.period_start, e.period_end, tutte, e.results)
+    metti(e.period_start, e.period_end, e.period_state, tutte, e.results)
     for r in e.reasons or []:
         voce = f"{ESITI[r.outcome]}: {motivo(r.outcome, r.reason_code)}"
         elenco(indicatori.MOTIVI, voce, "count", r.count, "visite")
@@ -385,7 +396,13 @@ def _dettaglio(e: RepEsito, letti: str) -> Tabella:
         for campo, unita in campi:
             sole = "non mostrato: riguarda una persona sola" if campo in q.hidden else ""
             k = q.actual_quality if campo == "actual_service_hours" else None
-            perche = sole or (_PERCHE[k.reason] if k and k.reason else "")
+            perche = sole or (
+                _PERCHE[k.reason]
+                if k and k.reason
+                else ""
+                if k or getattr(q, campo) is not None
+                else _PERCHE["zero_denominator"]
+            )
             elenco(indicatori.QUALIFICHE, q.name, campo, getattr(q, campo), unita, perche, k.valid_count if k else None, k.expected_count if k else None)  # fmt: skip
     for p in e.services or []:
         elenco(indicatori.PRESTAZIONI, p.name, "completed", p.completed, "visite")
@@ -394,9 +411,24 @@ def _dettaglio(e: RepEsito, letti: str) -> Tabella:
             ("margin", "euro", p.margin_count, p.completed), ("margin_rate", "percento", p.margin_count, p.completed),
             ("unproductive", "visite", p.unproductive, p.unproductive), ("unproductive_cost", "euro", p.unproductive_count, p.unproductive),
         ):  # fmt: skip
-            elenco(indicatori.PRESTAZIONI, p.name, campo_p, getattr(p, campo_p), unita, "", quanti, su)
+            elenco(
+                indicatori.PRESTAZIONI,
+                p.name,
+                campo_p,
+                getattr(p, campo_p),
+                unita,
+                _perche_prestazione(campo_p, getattr(p, campo_p), quanti, su),
+                quanti,
+                su,
+            )
     for parte in e.parts or []:
-        metti(parte.period_start, parte.period_end, parte.site.name if parte.site else tutte, parte.results)
+        metti(
+            parte.period_start,
+            parte.period_end,
+            parte.period_state,
+            parte.site.name if parte.site else tutte,
+            parte.results,
+        )
         for d in parte.differences or []:
             v = indicatori.REGISTRO[d.metric_key]
             m = next(x for x in e.results if _chiave(x) == (d.metric_key, d.measure))
@@ -405,7 +437,7 @@ def _dettaglio(e: RepEsito, letti: str) -> Tabella:
                 [
                     f"{e.period_start:%d/%m/%Y}", f"{e.period_end - timedelta(days=1):%d/%m/%Y}", tutte, GRUPPI[gruppo(m)], d.metric_key, d.measure, nome(m),
                     f"Differenza con il periodo {_giorni(parte.period_start, parte.period_end)}", n(d.absolute), unita, None, None, _BASI[v.base],
-                    "completo" if d.absolute is not None else "non disponibile", None, None, _DIFFERENZE[d.reason] if d.reason else "", letti, e.metric_version,
+                    "completo" if d.absolute is not None else "non disponibile", None, None, _DIFFERENZE[d.reason] if d.reason else "", letti, e.metric_version, _STATO[e.period_state], filtri,
                 ]
             )  # fmt: skip
     return Tabella("Dettaglio", DETTAGLIO, righe)
@@ -427,10 +459,11 @@ def documento(e: RepEsito, titolo: str | None, prestazione: str | None, fuso: st
         f"priorità {f.priority}" if f.priority else "",
         f"solo richieste {'singole' if f.kind == 'singola' else 'ricorrenti'}" if f.kind else "",
     ]
+    quali = ", ".join(x for x in filtri if x) or "nessuno"
     dati = [
         ("Periodo", _giorni(e.period_start, e.period_end)),
         ("Sede" if len(e.sites) == 1 else "Sedi", ", ".join(s.name for s in e.sites)),
-        ("Filtri", ", ".join(x for x in filtri if x) or "nessuno"),
+        ("Filtri", quali),
         ("Dati aggiornati al", letti),
         ("Versione del metodo di calcolo", e.metric_version),
     ]
@@ -464,7 +497,7 @@ def documento(e: RepEsito, titolo: str | None, prestazione: str | None, fuso: st
         dati,
         [a for a in avvisi if a],
         _tabelle(e),
-        _dettaglio(e, letti),
+        _dettaglio(e, letti, quali),
         definizioni,
         ora,
     )

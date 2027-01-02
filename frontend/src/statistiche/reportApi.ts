@@ -8,6 +8,7 @@ import { CONFRONTA, MOSTRA, PASSI, type Vista } from "./scelte";
 
 type S = components["schemas"];
 export type Modello = S["RepModello"];
+export type ModelloInutile = S["RepModelloInutile"];
 export type ScelteModello = S["RepModelloScelte"];
 export type Formato = ScelteModello["format"];
 
@@ -19,7 +20,7 @@ export const creaModello = (client: Client, tenantId: string, corpo: ScelteModel
   prova<Modello>(() => client.POST(`${RADICE}/templates`, { params: { path: dove(tenantId) }, body: corpo }));
 export const cambiaModello = (client: Client, tenantId: string, m: Modello, corpo: ScelteModello) =>
   prova<Modello>(() => client.PATCH(`${RADICE}/templates/{template_id}`, { params: { path: { ...dove(tenantId), template_id: m.id }, header: { "if-match": ifMatch(m.version) } }, body: corpo }));
-export const togliModello = (client: Client, tenantId: string, m: Modello) =>
+export const togliModello = (client: Client, tenantId: string, m: { id: string; version: number }) =>
   prova<true>(async () => {
     const r = await client.DELETE(`${RADICE}/templates/{template_id}`, { params: { path: { ...dove(tenantId), template_id: m.id }, header: { "if-match": ifMatch(m.version) } } });
     return { ...r, data: r.response.ok ? true : undefined };

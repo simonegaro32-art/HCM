@@ -43,6 +43,24 @@ def leggi_xlsx(dati: bytes) -> dict[str, list[list[str | float | None]]]:
         return fogli
 
 
+def formati_xlsx(dati: bytes, foglio: int = 1) -> dict[str, list[str]]:
+    """Prima cella della riga -> come Excel mostra i numeri di quella riga."""
+    with zipfile.ZipFile(io.BytesIO(dati)) as z:
+        stili = ET.fromstring(z.read("xl/styles.xml"))  # noqa: S314
+        radice = ET.fromstring(z.read(f"xl/worksheets/sheet{foglio}.xml"))  # noqa: S314
+    codici = {f.attrib["numFmtId"]: f.attrib["formatCode"] for f in stili.iter(f"{M}numFmt")}
+    usati = [x.attrib.get("numFmtId", "0") for x in stili.find(f"{M}cellXfs") or []]
+    righe = {}
+    for r in radice.iter(f"{M}row"):
+        celle = list(r.iter(f"{M}c"))
+        nome = celle[0].find(f".//{M}t") if celle else None
+        if nome is not None:
+            righe[nome.text or ""] = [
+                codici.get(usati[int(c.attrib["s"])], "") for c in celle if c.find(f"{M}v") is not None
+            ]
+    return righe
+
+
 def leggi_pdf(dati: bytes) -> list[str]:
     """Il testo di ogni pagina; gli indici degli oggetti devono essere giusti."""
     assert dati.startswith(b"%PDF-1.4") and dati.endswith(b"%%EOF\n")

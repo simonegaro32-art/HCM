@@ -69,6 +69,12 @@ def numero(v: float, cifre: int) -> str:
     return testo.translate(str.maketrans(",.", ".,"))
 
 
+def _semplice(v: float) -> str:
+    """1234.5 -> «1234,5»: come lo legge un foglio di calcolo, senza zeri in fondo e mai «-0»."""
+    testo = f"{v:.6f}".rstrip("0").rstrip(".").replace(".", ",")
+    return "0" if testo == "-0" else testo
+
+
 def scrivi(d: Documento, formato: Formato) -> bytes:
     return {"pdf": _pdf, "xlsx": _xlsx, "csv": _csv}[formato](d)
 
@@ -84,9 +90,7 @@ def _csv(d: Documento) -> bytes:
     w = csv.writer(uscita, delimiter=";", lineterminator="\r\n")
     w.writerow(d.dettaglio.colonne)
     for riga in d.dettaglio.righe:
-        w.writerow(
-            [f"{c.valore:.6f}".rstrip("0").rstrip(".").replace(".", ",") if isinstance(c, Numero) else _innocuo(c or "") for c in riga]
-        )  # fmt: skip
+        w.writerow([_semplice(c.valore) if isinstance(c, Numero) else _innocuo(c or "") for c in riga])
     return uscita.getvalue().encode("utf-8-sig")
 
 
