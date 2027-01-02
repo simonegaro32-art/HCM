@@ -199,7 +199,7 @@
   "tests/test_slot.py": 1,
   "tests/test_slot_oracolo.py": 1,
   "tests/test_statistiche_api.py": 125,
-  "tests/test_statistiche_confronti_api.py": 42,
+  "tests/test_statistiche_confronti_api.py": 52,
   "tests/test_statistiche_cruscotto_api.py": 32,
   "tests/test_statistiche_economia_api.py": 90,
   "tests/test_statistiche_risorse_api.py": 80,

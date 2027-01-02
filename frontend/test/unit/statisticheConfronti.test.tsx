@@ -193,6 +193,51 @@ test("prestazioni non caricate: il filtro della vista si vede e si può togliere
   expect(st.scritture[0]?.corpo.views[1]?.label).toBe("Mia nuova");
 });
 
+test("l'altro periodo scelto a mano comprende il suo ultimo giorno; l'anno prima si chiede dal modulo", async () => {
+  const st = monta({ calcolo: () => json(200, esitoStat({ parts: [parte({ differences: [] })] })) });
+  await apri();
+  campo("Che cosa vedere", "periodo");
+  campo("Periodo", "date");
+  campo("Primo giorno", "2026-12-01");
+  campo("Ultimo giorno (compreso)", "2026-12-31");
+  campo("Confronta con", "date");
+  campo("Primo giorno dell'altro periodo", "2026-11-01");
+  campo("Ultimo giorno dell'altro periodo (compreso)", "2026-11-30");
+  clic("Calcola");
+  await screen.findByRole("heading", { name: /^Dal / });
+  campo("Confronta con", "anno_prima");
+  clic("Calcola");
+  await waitFor(() => expect(st.domande).toHaveLength(2));
+  expect(st.domande.map((d) => d.comparison)).toEqual([{ kind: "periodo", period_start: "2026-11-01", period_end: "2026-12-01" }, { kind: "periodo", period_start: "2025-12-01", period_end: "2026-01-01" }]);
+});
+
+test("ogni salvataggio cambia solo ciò che si è cambiato: le altre viste e l'ordine restano", async () => {
+  const [a, b, c] = [vistaDa({ ...PARTENZA, tipo: "singola" }, "A", true), vistaDa(PARTENZA, "B", false), vistaDa({ ...PARTENZA, priorita: "urgente" }, "C", false)];
+  const panels = disposizioneStat().panels.slice().reverse();
+  const st = monta({ disposizione: () => json(200, disposizioneStat({ panels, views: [a!, b!, c!], version: 7 })) });
+  await apri();
+  clic("Disponi la pagina");
+  clic("Salva disposizione");
+  await screen.findByText(/^Fatto: disposizione salvata/);
+  expect(st.scritture[0]?.corpo).toEqual({ panels, views: [a, b, c] });
+  campo("Viste salvate", "B");
+  campo("Priorità", "ordinaria");
+  clic("Salva questa vista");
+  clic("Salva vista");
+  await screen.findByText("Fatto: vista «B» aggiornata.");
+  expect(st.scritture[1]?.corpo).toEqual({ panels, views: [a, { ...b, filters: { ...b!.filters, priority: "ordinaria" } }, c] });
+  clic("Elimina vista");
+  clic("Elimina");
+  await screen.findByText("Fatto: vista «B» eliminata.");
+  expect(st.scritture[2]?.corpo).toEqual({ panels, views: [a, c] });
+  campo("Viste salvate", "C");
+  clic("Salva questa vista");
+  fireEvent.click(screen.getByLabelText("Apri le statistiche con questa vista"));
+  clic("Salva vista");
+  await screen.findByText("Fatto: vista «C» aggiornata.");
+  expect(st.scritture[3]?.corpo).toEqual({ panels, views: [{ ...a, is_default: false }, { ...c, is_default: true }] });
+});
+
 test("troppe parti: il messaggio dice che cosa cambiare", async () => {
   monta({ calcolo: () => json(422, { type: "x", title: "x", status: 422, code: "richiesta_non_valida", field_errors: [{ field: "comparison", code: "confronto_troppo_lungo" }] }) });
   await apri();

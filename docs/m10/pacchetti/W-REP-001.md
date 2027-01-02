@@ -27,7 +27,12 @@ NOT_RUN: misura con molto carico insieme (ST-T31 completo, ondata 5); prova guid
 
 ## Revisioni
 
-@@REV@@
+- `/code-review high`: 5 rilievi, tutti corretti: viste con sedi tolte o con una sede sola, 28 febbraio nell'anno prima, pagina aperta dopo mezzanotte, vista cambiata durante un salvataggio.
+- `/security-review`, letta dall'autore senza sotto-revisori: nessun rilievo.
+- `domain-architect` (DEC-26): 5 rilievi, nessuno su isolamento, sedi o migrazione. Corretti tutti. Il più importante: con un periodo non finito ora non si confrontano nemmeno le percentuali. L'andamento disegna i giorni futuri solo per ciò che è già previsto.
+- `silent-failure-hunter`: 4 rilievi, tutti corretti: filtro di una vista che non si vedeva, visite senza esito, tariffe che mancano nell'altro periodo, nome di vista rifiutato.
+- `pr-test-analyzer`: 6 prove mancanti, tutte aggiunte; nessun difetto trovato. Resta debole la prova sul tempo massimo in tutto: si ferma alla prima lettura.
+- `type-design-analyzer` non eseguito a parte.
 
 ## Da confermare con la firma di G-M10
 

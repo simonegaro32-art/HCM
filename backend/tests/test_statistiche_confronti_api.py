@@ -20,6 +20,7 @@ from tests.pian_ambiente import mondo
 from tests.risorse_ambiente import Giro, Risorse, Visita, semina_risorse
 from tests.statistiche_ambiente import ROMA, Fatto, Tentativo, istante, semina
 from tests.test_statistiche_api import chiedi
+from tests.test_statistiche_economia_api import KM, ORA, RICAVO, e04, prezzi
 from tests.variazioni_ambiente import amb, az  # noqa: F401
 
 T = Tentativo
@@ -77,7 +78,8 @@ def ottobre_a_caso(m: Any) -> tuple[list[Fatto], Risorse]:
 def test_ogni_parte_e_uguale_alla_domanda_fatta_da_sola(amb: Amb, m: SimpleNamespace) -> None:
     fatti, risorse = ottobre_a_caso(m)
     semina(amb.owner, m, fatti)
-    semina_risorse(amb.owner, m, risorse)
+    ids = semina_risorse(amb.owner, m, risorse)
+    prezzi(amb, m, ids, (ORA, "oss", 20, date(2026, 1, 1)), (KM, None, 0.5, date(2026, 10, 12)), (RICAVO, None, 30, date(2026, 1, 1)))  # fmt: skip
     sola = esito(amb, m)
     assert sola["parts"] is None
     settembre = {"period_start": "2026-09-01", "period_end": "2026-10-01"}
@@ -97,7 +99,10 @@ def test_ogni_parte_e_uguale_alla_domanda_fatta_da_sola(amb: Amb, m: SimpleNames
             assert p["period_state"] == da_sola["period_state"]
             assert p["missing_rates"] == da_sola["missing_rates"]
             assert (p["differences"] is None) == (confronto["kind"] != "periodo")
-    assert valori(r["parts"][1])["VIS-03 count"] > 0, "la prova guarda davvero dei fatti"
+    v = valori(r["parts"][2])
+    assert min(v["VIS-03 count"], v["RIS-02 total"], v["ECO-07 total"]) > 0, (
+        "la prova guarda davvero dei fatti"
+    )
 
 
 @pytest.mark.db
@@ -261,6 +266,73 @@ def test_differenze_fra_due_mesi_e_con_un_periodo_non_finito(amb: Amb, m: Simple
 
 
 @pytest.mark.db
+def test_niente_differenze_se_e_l_altro_periodo_a_non_essere_finito(amb: Amb, m: SimpleNamespace) -> None:
+    oggi = adesso(amb, m)
+    semina(
+        amb.owner,
+        m,
+        [Fatto(g, [T("completata", ritardo=5)]) for g in (date(2026, 9, 7), oggi - timedelta(days=1))],
+    )
+    for da, a, stato in ((-3, 3, "in_corso"), (1, 5, "futuro")):
+        altro = {"kind": "periodo", "period_start": (oggi + timedelta(days=da)).isoformat(), "period_end": (oggi + timedelta(days=a)).isoformat()}  # fmt: skip
+        r = esito(amb, m, period_start="2026-09-01", period_end="2026-10-01", comparison=altro)
+        (p,) = r["parts"]
+        assert (r["period_state"], p["period_state"]) == ("concluso", stato)
+        assert all(x["absolute"] is x["relative"] is None for x in p["differences"])
+        assert ("KPI-VIS-04", "period_not_finished") in {
+            (x["metric_key"], x["reason"]) for x in p["differences"]
+        }
+
+
+@pytest.mark.db
+def test_l_altro_periodo_ha_le_stesse_sedi_e_gli_stessi_filtri(amb: Amb, m: SimpleNamespace) -> None:
+    prima = date(2026, 9, 7)
+    semina(
+        amb.owner, m,
+        [Fatto(G, [T("completata")]) for _ in range(5)] + [Fatto(prima, [T("completata")]) for _ in range(2)]
+        + [Fatto(prima, [T("completata")], priorita="urgente")] + [Fatto(G, [T("completata")], priorita="urgente") for _ in range(3)]
+        + [Fatto(prima, [T("completata")], sede=m.az.s2) for _ in range(7)] + [Fatto(G, [T("completata")], sede=m.az.s2)],
+    )  # fmt: skip
+    settembre = {"kind": "periodo", "period_start": "2026-09-01", "period_end": "2026-10-01"}
+    _, parziale = amb.utente(m.az, D, [m.sede])
+    una = {"site_ids": [str(m.sede)]}
+    for h, corpo, attesi in (
+        (m.h, {}, (9, 10, -1)),
+        (m.h, una, (8, 3, 5)),
+        (parziale, {}, (8, 3, 5)),
+        (m.h, {**una, "filters": {"priority": "urgente"}}, (3, 1, 2)),
+    ):
+        r = esito(amb, m, h, comparison=settembre, **corpo)
+        (p,) = r["parts"]
+        d = next(x["absolute"] for x in p["differences"] if x["metric_key"] == "KPI-VIS-04")
+        assert (valori(r)["VIS-04 count"], valori(p)["VIS-04 count"], d) == attesi, corpo
+    estranea = chiedi(amb, m.az, parziale, site_ids=[str(m.az.s2)], comparison=settembre)
+    assert estranea.status_code == 404
+
+
+@pytest.mark.db
+def test_differenza_in_euro_e_tariffa_che_manca_in_un_periodo_solo(amb: Amb, m: SimpleNamespace) -> None:
+    """Un giro uguale a settembre e a ottobre, con il costo orario che passa da 20 a 24 euro: 2 ore e un quarto costano 9 euro in piu. Il costo
+    al chilometro c'e solo da ottobre: i totali che lo comprendono a settembre non si conoscono."""
+    ids = semina_risorse(amb.owner, m, Risorse(giri=[e04(), e04(giorno=date(2026, 9, 7))]))
+    ottobre = date(2026, 10, 1)
+    prezzi(
+        amb, m, ids, (ORA, "oss", 20, date(2026, 1, 1)), (ORA, "oss", 24, ottobre), (KM, None, 0.4, ottobre)
+    )
+    r = esito(
+        amb, m, comparison={"kind": "periodo", "period_start": "2026-09-01", "period_end": "2026-10-01"}
+    )
+    (p,) = r["parts"]
+    d = {
+        (x["metric_key"], x["measure"]): (x["absolute"], x["relative"], x["reason"]) for x in p["differences"]
+    }
+    assert d["KPI-ECO-01", "total"] == (pytest.approx(9), pytest.approx(20), None)
+    assert d["KPI-ECO-05", "total"] == (None, None, "missing_value")
+    assert {"kind": "chilometro", "name": None} in p["missing_rates"]
+    assert {"kind": "chilometro", "name": None} not in r["missing_rates"]
+
+
+@pytest.mark.db
 def test_i_filtri_valgono_anche_per_le_parti(amb: Amb, m: SimpleNamespace) -> None:
     semina(
         amb.owner, m, [Fatto(G, [T("completata")], priorita=p) for p in ("urgente", "ordinaria", "ordinaria")]
@@ -278,7 +350,12 @@ def test_i_filtri_valgono_anche_per_le_parti(amb: Amb, m: SimpleNamespace) -> No
 @pytest.mark.db
 def test_di_un_periodo_futuro_si_sa_solo_cio_che_e_previsto(amb: Amb, m: SimpleNamespace) -> None:
     oggi = adesso(amb, m)
-    semina(amb.owner, m, [Fatto(oggi + timedelta(days=3), [T("confermata")])])
+    poi = oggi + timedelta(days=3)
+    semina(amb.owner, m, [Fatto(poi, [T("confermata")])])
+    giro = e04(giorno=poi, visite=[Visita(30, 15, prestazione="v1"), Visita(60, prestazione="v2")])
+    ids = semina_risorse(amb.owner, m, Risorse(turni=[("a", poi, OTTO)], giri=[giro]))
+    sempre = date(2026, 1, 1)
+    prezzi(amb, m, ids, (ORA, "oss", 20, sempre), (KM, None, 0.4, sempre), (RICAVO, "v1", 25, sempre), (RICAVO, "v2", 45, sempre))  # fmt: skip
     periodo = {
         "period_start": (oggi + timedelta(days=1)).isoformat(),
         "period_end": (oggi + timedelta(days=8)).isoformat(),
@@ -290,7 +367,10 @@ def test_di_un_periodo_futuro_si_sa_solo_cio_che_e_previsto(amb: Amb, m: SimpleN
     assert previste <= misure  # nessun nome sbagliato nell'elenco
     # cio che ha un valore diverso da zero prima di avvenire e dichiarato previsto (la semina registra la richiesta in quel giorno: qui si toglie)
     piene = {(x["metric_key"], x["measure"]) for x in r["results"] if x["value"]} - {("KPI-VIS-01", "count")}
-    assert piene and piene <= previste
+    assert piene <= previste
+    # e un giro intero le riempie tutte, tranne cio che qui non succede: urgenze, impegni fuori turno, mezzi fermi, costi di nessuna visita
+    vuote = {("KPI-VIS-20", "count"), ("KPI-RIS-13", "people"), ("KPI-RIS-13", "vehicles"), ("KPI-ECO-13", "unattributed")}  # fmt: skip
+    assert previste - piene == vuote
     assert ("KPI-VIS-02", "count") in previste and ("KPI-ECO-10", "total") not in previste
 
 
