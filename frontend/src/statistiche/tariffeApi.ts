@@ -44,7 +44,7 @@ export const prossima = (v: Voce, giorno: string) => inVigore(v).filter((r) => r
 export function testoErroreTariffe(p: Problema): string {
   if (p.stato === 403) return "Errore: le tariffe le vede e le cambia solo la Direzione di tutte le sedi.";
   if (p.stato === 404) return "Errore: la voce scelta non è più disponibile. Ricarica la pagina.";
-  if (p.stato === 409) return "Errore: qualcuno ha cambiato questa tariffa mentre la scrivevi. L'elenco è aggiornato: controlla e salva di nuovo.";
+  if (p.stato === 409) return "Errore: questa tariffa è cambiata mentre la scrivevi. L'elenco è aggiornato: controlla e salva di nuovo.";
   if (p.stato === 422) return "Errore: controlla importo, data e motivo, poi salva di nuovo.";
   return "Errore: la tariffa non è stata salvata. Riprova tra poco.";
 }

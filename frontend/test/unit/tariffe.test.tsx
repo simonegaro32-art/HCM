@@ -107,20 +107,43 @@ test("cambiata da un'altra persona: niente di salvato, elenco riletto", async ()
   campo("Che cosa", "chilometro");
   campo("Euro al chilometro", "0,5");
   salva();
-  await screen.findByText(/qualcuno ha cambiato questa tariffa/);
+  await screen.findByText(/questa tariffa è cambiata/);
   await waitFor(() => expect(letture).toBe(2));
   expect(st.suCambiate).not.toHaveBeenCalled();
   expect((screen.getByLabelText("Euro al chilometro") as HTMLInputElement).value).toBe("0,5");
 });
 
 test("risposta persa: non dice che non è salvata, e le statistiche si segnano da ricalcolare", async () => {
-  const st = await monta({ salva: () => { throw new TypeError("rete"); } });
+  let letture = 0;
+  const st = await monta({
+    salva: () => { throw new TypeError("rete"); },
+    tariffe: () => { if (++letture === 2) throw new TypeError("rete"); return new Response(JSON.stringify(TARIFFE), { status: 200, headers: { "content-type": "application/json" } }); },
+  });
   await pronta();
   campo("Che cosa", "chilometro");
   campo("Euro al chilometro", "0,5");
   salva();
   await screen.findByText(/non si sa se la tariffa è stata salvata/);
   expect(st.suCambiate).toHaveBeenCalledOnce();
+  // anche la rilettura fallisce: il primo avviso resta, e si può riprovare
+  const rileggi = await screen.findByRole("button", { name: "Rileggi l'elenco" });
+  expect(screen.getByText(/non si sa se la tariffa è stata salvata.*può essere vecchio/)).toBeTruthy();
+  fireEvent.click(rileggi);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Rileggi l'elenco" })).toBeNull());
+  expect(screen.queryByText(/non si sa se/)).toBeNull();
+});
+
+test("durante il salvataggio non si esce dalla pagina", async () => {
+  let rispondi: (r: Response) => void = () => undefined;
+  await monta({ salva: () => new Promise<Response>((r) => { rispondi = r; }) as unknown as Response });
+  await pronta();
+  campo("Che cosa", "chilometro");
+  campo("Euro al chilometro", "0,5");
+  salva();
+  const torna = screen.getByRole("button", { name: "Torna alle statistiche" }) as HTMLButtonElement;
+  await waitFor(() => expect(torna.disabled).toBe(true));
+  await waitFor(() => { rispondi(problema(409, "conflitto")); expect(torna.disabled).toBe(false); });
+  expect(screen.getByText(/questa tariffa è cambiata/)).toBeTruthy();
 });
 
 test("senza permesso, e ritorno alle statistiche", async () => {

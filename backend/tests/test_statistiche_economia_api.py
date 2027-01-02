@@ -386,9 +386,68 @@ def test_calcolo_indipendente_con_tariffe_che_cambiano(amb: Amb, m: SimpleNamesp
     ) == circa(n["ECO-07 total"])  # fmt: skip
 
 
-def test_il_costo_non_scrive_niente(amb: Amb, m: SimpleNamespace) -> None:
-    """CA-REP-005-01: nessuna scrittura contabile. Nel database non c'e una tabella che assomigli a una fattura o a una paga."""
+def test_solo_le_visite_completate_danno_ricavo(amb: Amb, m: SimpleNamespace) -> None:
+    """DEC-200: interrotte e non eseguite costano e non rendono, anche se la visita interrotta era cominciata."""
+    visite = [Visita(30, esito="completata"), Visita(30, esito="interrotta"), Visita(30, esito="non_eseguita")]  # fmt: skip
+    ids = semina_risorse(amb.owner, m, Risorse(giri=[Giro(G, 9, visite, [(15, 0, 1000)] * 4)]))
+    prezzi(amb, m, ids, *BASE, (RICAVO, None, 50, SEMPRE))
+    n = leggi(amb, m)
+    una = 10 + 20 / 3 + 1.6 / 3  # mezz'ora di visita, un terzo di un'ora di strada, un terzo di 4 km
+    assert (n["ECO-10 total"], n["ECO-11 total"]) == (50, circa(50 - una))
+    assert (n["ECO-13 completed"], n["ECO-13 unproductive"]) == (circa(una), circa(2 * una))
+    (r,) = n["per"].values()
+    assert (r["revenue_count"], r["margin_count"], r["unproductive"]) == (1, 1, 2)
+
+
+def test_il_margine_esclude_il_ricavo_di_una_visita_dal_costo_sconosciuto(amb: Amb, m: SimpleNamespace) -> None:  # fmt: skip
+    senza_km = e04(tratte=[(10, 5, 4000), (10, 5, None), (10, 5, 4000)], ora=14)
+    ids = semina_risorse(amb.owner, m, Risorse(giri=[e04(), senza_km]))
+    prezzi(amb, m, ids, *BASE, (RICAVO, "v1", 25, SEMPRE), (RICAVO, "v2", 45, SEMPRE))
+    n = leggi(amb, m)
+    assert (n["ECO-10 total"], n["ECO-11 total"]) == (140, circa(20.2))
+    assert n["ECO-12 rate"] == circa(100 * 20.2 / 70)
+    meta = {"status": "partial", "reason": "missing_data", "valid_count": 2, "expected_count": 4}
+    assert n["q"]["ECO-11 total"] == n["q"]["ECO-12 rate"] == meta
+    assert (n["per"]["v1"]["margin"], n["per"]["v1"]["margin_count"]) == (circa(8.4), 1)
+
+
+def test_piani_sostituiti_e_preparazione_non_costano(amb: Amb, m: SimpleNamespace) -> None:
+    vecchio = e04(attivo=False, mezzo="m2")
+    turno = [("lavoro", 8.0, 9.6), ("pausa", 9.6, 9.8), ("lavoro", 9.8, 16.0)]
+    r = Risorse(giri=[e04(preparazione=20), vecchio], turni=[("a", G, turno)])
+    ids = semina_risorse(amb.owner, m, r)  # arrivo 9:35, visita 9:50: la pausa 9:36-9:48 e nell'attesa
+    prezzi(amb, m, ids, *BASE)
+    assert leggi(amb, m)["ECO-04 total"] == circa(1)
     with psycopg.connect(_superutente(amb.owner)) as c:
-        nomi = [r[0] for r in c.execute("SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace")]  # fmt: skip
-    assert "economic_rate_revision" in nomi
-    assert not [n for n in nomi if any(p in n for p in ("invoice", "payroll", "ledger", "fattur", "budget"))]
+        c.execute("SET LOCAL session_replication_role = replica")
+        q = "UPDATE shift_revision SET superseded_at = clock_timestamp() WHERE tenant_id = %s"
+        assert c.execute(q, (m.az.id,)).rowcount == 1
+    n = leggi(amb, m)
+    attesi = {"ECO-03 total": 10, "ECO-04 total": 5, "ECO-05 total": 4.8, "ECO-07 total": 49.8}
+    assert {k: n[k] for k in attesi} == {k: circa(v) for k, v in attesi.items()}
+
+
+def test_il_ricavo_e_quello_del_giorno_in_cui_la_visita_comincia(amb: Amb, m: SimpleNamespace) -> None:
+    notte = Giro(G, 23, [Visita(30, esito="completata", concordata=23.5)], [(70, 0, 1000), (30, 0, 1000)])
+    ids = semina_risorse(amb.owner, m, Risorse(giri=[notte]))
+    prezzi(amb, m, ids, *BASE, (RICAVO, None, 40, SEMPRE), (RICAVO, None, 50, DOPO))
+    assert leggi(amb, m, period_end=DOPO.isoformat())["ECO-10 total"] == 50
+
+
+def test_il_costo_non_scrive_niente(amb: Amb, m: SimpleNamespace) -> None:
+    """CA-REP-005-01: nessuna scrittura contabile. Il calcolo non aggiunge righe da nessuna parte, e nel database non c'e una tabella
+    che assomigli a una fattura o a una paga."""
+    ids = semina_risorse(amb.owner, m, Risorse(giri=[e04()]))
+    prezzi(amb, m, ids, *BASE, (RICAVO, "v1", 25, SEMPRE), (RICAVO, "v2", 45, SEMPRE))
+
+    def righe() -> dict[str, int]:
+        with psycopg.connect(_superutente(amb.owner)) as c:
+            nomi = [r[0] for r in c.execute("SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace")]  # fmt: skip
+            return {n: c.execute(f'SELECT count(*) FROM "{n}"').fetchone()[0] for n in nomi}  # type: ignore[index]  # noqa: S608
+
+    prima = righe()
+    assert leggi(amb, m)["ECO-11 total"] == circa(20.2)
+    cambiate = {n for n, k in righe().items() if k != prima[n]}
+    assert cambiate <= {"security_audit_event"}, cambiate
+    assert "economic_rate_revision" in prima
+    assert not [n for n in prima if any(p in n for p in ("invoice", "payroll", "ledger", "fattur", "budget"))]

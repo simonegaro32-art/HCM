@@ -209,11 +209,11 @@ REGISTRO: dict[str, Voce] = {
     "KPI-ECO-02": Voce("costi", "Costo delle visite", "Ore previste in visita, contate per persona.", "periodo", "estimated", ()),
     "KPI-ECO-03": Voce("costi", "Costo del viaggio delle persone", "Ore di viaggio di ogni persona a bordo. Il margine di sicurezza sui viaggi non è nel costo: si mostra a parte.", "periodo", "estimated", ()),
     "KPI-ECO-04": Voce("costi", "Costo delle attese", "Tempo fra l'arrivo e l'inizio della visita, per ogni persona.", "periodo", "estimated", ()),
-    "KPI-ECO-05": Voce("costi", "Costo dei chilometri", "Chilometri previsti per il costo al chilometro, una volta per mezzo.", "periodo", "estimated", ()),
+    "KPI-ECO-05": Voce("costi", "Costo dei chilometri", "Chilometri previsti per il costo al chilometro, una volta per mezzo. Per ora i chilometri sono stime in linea d'aria.", "periodo", "estimated", ()),
     "KPI-ECO-06": Voce("costi", "Costo logistico", "Viaggio delle persone, attese e chilometri insieme.", "periodo", "estimated", ()),
     "KPI-ECO-13": Voce("costi", "Dove va il costo", "Il costo diretto stimato diviso fra le visite completate, quelle annullate, interrotte o non eseguite, e quelle senza un esito. Ciò che non appartiene a nessuna visita resta a parte.", "periodo", "estimated", ()),
-    "KPI-ECO-08": Voce("margini", "Costo medio di una visita completata", "Personale e chilometri che toccano alla visita. Viaggi e attese di un giro si dividono fra le sue visite in proporzione alla durata. Non comprende il costo delle visite non completate.", "appuntamento", "estimated"),
-    "KPI-LOG-10": Voce("margini", "Costo logistico medio di una visita completata", "Solo viaggio, attese e chilometri che toccano alla visita.", "appuntamento", "estimated"),
+    "KPI-ECO-08": Voce("margini", "Costo medio di una visita completata", "Personale e chilometri che toccano alla visita. Viaggi e attese di un giro si dividono fra le sue visite in proporzione alla durata. Non comprende il costo delle visite non completate. Per ora i chilometri sono stime in linea d'aria.", "appuntamento", "estimated"),
+    "KPI-LOG-10": Voce("margini", "Costo logistico medio di una visita completata", "Solo viaggio, attese e chilometri che toccano alla visita. Per ora i chilometri sono stime in linea d'aria.", "appuntamento", "estimated"),
     "KPI-ECO-10": Voce("margini", "Ricavo stimato", "Visite completate per il ricavo unitario della prestazione, valido il giorno in cui sono cominciate. Non è una fattura.", "appuntamento", "estimated"),
     "KPI-ECO-11": Voce("margini", "Margine diretto stimato", "Ricavo meno costo delle stesse visite completate. Le visite senza ricavo o senza costo restano fuori da tutti e due.", "appuntamento", "estimated"),
     "KPI-ECO-12": Voce("margini", "Margine in percentuale", "Margine diviso il ricavo delle stesse visite.", "appuntamento", "estimated"),
@@ -509,7 +509,7 @@ def calcola_economia(c: Mapping[str, Any], filtrato: bool) -> list[RepMisura]:
     n, senza = v["completate"], v["costo_senza_tariffa"]
     ricavi = _qualita(v["con_ricavo"], n, "missing_rate")
     # nel margine manca una tariffa se manca un ricavo o un costo orario
-    margini = _qualita(v["con_margine"], n, _manca(senza + n - v["con_ricavo"], n - v["con_margine"]))
+    margini = _qualita(v["con_margine"], n, _manca(v["margine_senza_tariffa"], n - v["con_margine"]))
     margine, ricavo = float(v["ricavo_margine"]) - float(v["costo_margine"]), float(v["ricavo_margine"])
     misure += [
         rapporto("KPI-ECO-08", "mean", "euro_visita", float(v["costo"]), v["con_costo"], n, _manca(senza, n - v["con_costo"])),

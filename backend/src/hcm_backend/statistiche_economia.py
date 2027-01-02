@@ -199,6 +199,7 @@ prestazioni AS (
         count(*) FILTER (WHERE costo IS NOT NULL AND ricavo IS NOT NULL) AS con_margine,
         COALESCE(sum(ricavo) FILTER (WHERE costo IS NOT NULL), 0) AS ricavo_margine, COALESCE(sum(costo) FILTER (WHERE ricavo IS NOT NULL), 0) AS costo_margine,
         count(*) FILTER (WHERE completata AND senza_tariffa) AS costo_senza_tariffa, count(*) FILTER (WHERE completata AND senza_tariffa_strada) AS strada_senza_tariffa,
+        count(*) FILTER (WHERE completata AND (senza_tariffa OR ricavo IS NULL)) AS margine_senza_tariffa,
         count(*) FILTER (WHERE NOT completata) AS improduttive, count(costo) FILTER (WHERE NOT completata) AS improduttive_con_costo,
         COALESCE(sum(costo) FILTER (WHERE NOT completata), 0) AS costo_improduttive
     FROM per_visita GROUP BY GROUPING SETS ((service_id), ())

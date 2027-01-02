@@ -14,6 +14,7 @@ export default function Tariffe({ client, tenantId, sessioneScaduta, suCambiate,
   const [errore, setErrore] = useState<string | undefined>();
   const [fatto, setFatto] = useState<string | undefined>();
   const [giro, setGiro] = useState(0);
+  const [vecchio, setVecchio] = useState(false);
   const [tipo, setTipo] = useState<Tipo>("orario_qualifica");
   const [chi, setChi] = useState("");
   const [importo, setImporto] = useState("");
@@ -31,7 +32,12 @@ export default function Tariffe({ client, tenantId, sessioneScaduta, suCambiate,
     void leggiTariffe(client, tenantId, c.signal).then((r) => {
       if (c.signal.aborted) return;
       if (r.tipo === "scaduta") return sessioneScaduta();
-      if (r.tipo !== "ok") return setErrore(r.tipo === "problema" && r.problema.stato === 403 ? testoErroreTariffe(r.problema) : "Errore: le tariffe non si sono caricate. Controlla la connessione e riprova.");
+      if (r.tipo !== "ok") {
+        // se si rileggeva dopo un salvataggio incerto, il primo avviso resta: questo si aggiunge
+        setVecchio(true);
+        return setErrore((prima) => (prima ? `${prima} L'elenco qui sotto può essere vecchio.` : r.tipo === "problema" && r.problema.stato === 403 ? testoErroreTariffe(r.problema) : "Errore: le tariffe non si sono caricate. Controlla la connessione e riprova."));
+      }
+      setVecchio(false);
       setElenco(r.dati);
       setDal((v) => v || r.dati.today);
     }, () => undefined);
@@ -83,7 +89,7 @@ export default function Tariffe({ client, tenantId, sessioneScaduta, suCambiate,
     <section>
       <h1 ref={titolo} tabIndex={-1}>Tariffe</h1>
       <p>Servono a stimare costi, ricavi e margini nelle statistiche. Ogni tariffa vale da un giorno fino alla successiva. Non sono paghe né prezzi da fatturare.</p>
-      <div className="azioni"><button type="button" onClick={suTorna}>Torna alle statistiche</button></div>
+      <div className="azioni"><button type="button" disabled={inCorso} onClick={suTorna}>Torna alle statistiche</button></div>
       {!elenco ? (errore ? <><Messaggio testo={errore} /><button type="button" onClick={() => { setErrore(undefined); setGiro((n) => n + 1); }}>Riprova</button></> : <p role="status">Caricamento…</p>) : (
         <>
           <form ref={modulo} className="modulo-tariffe" onSubmit={(e) => void invia(e)} noValidate>
@@ -105,7 +111,7 @@ export default function Tariffe({ client, tenantId, sessioneScaduta, suCambiate,
             {spostata && <Messaggio testo={`Attenzione: la tariffa dal ${data(spostata.effective_from)} (${scriviEuro(spostata.value)}) non varrà più. Resta nell'elenco delle date.`} />}
             <Messaggio testo={errore} />
             <Messaggio testo={fatto} tipo="ok" />
-            <div className="azioni"><button type="submit" className="primaria" disabled={inCorso}>{inCorso ? "Salvataggio…" : "Salva tariffa"}</button></div>
+            <div className="azioni"><button type="submit" className="primaria" disabled={inCorso}>{inCorso ? "Salvataggio…" : "Salva tariffa"}</button>{vecchio && <button type="button" onClick={() => { setErrore(undefined); setGiro((n) => n + 1); }}>Rileggi l'elenco</button>}</div>
           </form>
           {TIPI.map((t) => <Tabella key={t.valore} titolo={t.titolo} per={t.per} oggi={elenco.today} voci={elenco.items.filter((v) => v.kind === t.valore && (v.revisions.length > 0 || (v.active && t.valore !== "orario_operatore")))} suScegli={scegli} persone={t.valore === "orario_operatore"} />)}
         </>
