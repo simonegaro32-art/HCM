@@ -380,7 +380,7 @@ export default function App({ client: dato }: { client?: Client }) {
   const apriVisita = (id: string) => vai({ t: "visita", id });
   /** Dal menu: la pagina dall'inizio; se si stava scegliendo la sede, resta quella di prima. */
   function apri(v: Vista) {
-    if (attiva) setFase("lavoro");
+    if (attiva && !avviso) setFase("lavoro"); // con un cambio di sede non riuscito, la scelta dice prima perche
     setPermessiDi(undefined);
     mostra(v);
   }
@@ -393,7 +393,7 @@ export default function App({ client: dato }: { client?: Client }) {
     return true;
   }
   const testoSede = attiva ? `${attiva.name} (${attiva.code})` : sedi.length === 0 ? "nessuna sede nel tuo ambito" : "da scegliere";
-  const conflitti = apertiConflitti && apertiConflitti.sede === attiva?.id ? apertiConflitti.n : 0;
+  const conflitti = apertiConflitti && apertiConflitti.sede === attiva?.id && negate.conflitti !== attiva.id ? apertiConflitti.n : 0;
   const scelta = vuoleSede(vista) && sedi.length > 0 && (fase === "scelta" || !attiva);
   const chi: Chi = {
     ruolo: profilo.role, conSede: attiva !== null, daConfigurare: onboardingAperto, aperta: vista,
@@ -434,7 +434,7 @@ export default function App({ client: dato }: { client?: Client }) {
         />
       );
     }
-    return contesto ? <ProviderSede value={contesto}>{paginaDiSede(vista, contesto.sede.id)}</ProviderSede> : <p>Nessuna sede selezionabile con questo accesso.</p>;
+    return contesto ? <ProviderSede value={contesto}>{paginaDiSede(vista, contesto.sede.id)}</ProviderSede> : <>{avviso && <Messaggio testo={avviso} />}<p>Nessuna sede selezionabile con questo accesso.</p></>;
   }
   function paginaDiSede(v: Exclude<Vista, "impostazioni" | "mio" | "onboarding" | "avvisi" | "account" | "cataloghi" | "formati" | "sedi" | "marchio" | "statistiche" | "permessi">, sede: string) {
     const suNegato = () => nega(v, sede);

@@ -13,13 +13,13 @@ export default function Profilo({ nome, presenza, suEsci, ...account }: Componen
         <p>Sei entrato come <strong>{nome}</strong>.</p>
         <button type="button" onClick={suEsci}>Esci</button>
       </div>
-      {presenza?.io && (
+      {presenza && (presenza.io || presenza.errore) && (
         <section className="riga-profilo" aria-labelledby="titolo-disponibilita">
           <div>
             <h2 id="titolo-disponibilita">Disponibilità per le urgenze</h2>
-            <p>Per le urgenze sei: <strong>{presenza.errore ? "non aggiornato, il server non risponde" : testoDisponibile(presenza.io)}</strong></p>
+            <p>Per le urgenze sei: <strong>{presenza.errore || !presenza.io ? "non aggiornato, il server non risponde" : testoDisponibile(presenza.io)}</strong></p>
           </div>
-          <button type="button" disabled={presenza.inCorso} onClick={() => void presenza.cambia(!presenza.io!.unavailable)}>{presenza.io.unavailable ? "Torna disponibile" : "Non sono disponibile"}</button>
+          {presenza.io && <button type="button" disabled={presenza.inCorso} onClick={() => void presenza.cambia(!presenza.io!.unavailable)}>{presenza.io.unavailable ? "Torna disponibile" : "Non sono disponibile"}</button>}
         </section>
       )}
       <Account {...account} />

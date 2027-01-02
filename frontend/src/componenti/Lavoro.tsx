@@ -36,5 +36,6 @@ export default function Lavoro({ client, pagina, visita, vai, suInvio }: {
     case "bozze": return <Bozze client={client} vai={vai} />;
     case "eventi": return <Eventi client={client} />;
     case "parametri": return <Parametri client={client} />;
+    default: return pagina satisfies never; // una pagina nuova senza il suo caso non si compila
   }
 }

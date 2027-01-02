@@ -202,6 +202,7 @@ test("menu: senza permesso la voce si nasconde; con un errore resta senza numero
   cleanup();
   await hub("D", { forza: { [percorso]: () => problema(503, "x") } });
   expect(haPagina("conflitti")).toBe(true);
+  expect(screen.getByRole("button", { name: "Visite con problemi" })).toBeTruthy(); // nome esatto: nessun numero
 });
 
 test("registrazioni dal telefono: perché sono da controllare, conferma esplicita, la visita non cambia; senza registrazioni niente sezione", async () => {

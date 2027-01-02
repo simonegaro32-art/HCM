@@ -10,7 +10,8 @@ export interface Gruppo {
   nome: string;
   pagine: readonly Pagina[];
 }
-export const SEZIONI: readonly (Gruppo & { icona: NomeIcona })[] = [
+export type NomeSezione = "Agenda" | "Pazienti" | "Squadra" | "Messaggi";
+export const SEZIONI: readonly (Gruppo & { nome: NomeSezione; icona: NomeIcona })[] = [
   { nome: "Agenda", icona: "agenda", pagine: ["inizio", "visite", "richieste", "bozze", "conflitti", "avvisi", "indirizzi"] },
   { nome: "Pazienti", icona: "persona", pagine: ["pazienti"] },
   { nome: "Squadra", icona: "squadra", pagine: ["operatori", "turni", "veicoli", "mappa", "checklist"] },

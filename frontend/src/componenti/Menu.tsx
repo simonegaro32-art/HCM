@@ -1,26 +1,26 @@
 // Menu dell'hub (DEC-220): in alto quattro sezioni, Cerca e Impostazioni; sotto, le pagine della sezione aperta. Le ondate
 // D2-D4 uniscono le pagine di ogni sezione e quella seconda riga sparisce.
-import { CERCA, type Gruppo, gruppiVisibili, IMPOSTAZIONI, SEZIONI, type Chi, type Pagina, type Vista } from "../menu/voci";
+import { CERCA, type Gruppo, gruppiVisibili, IMPOSTAZIONI, SEZIONI, type Chi, type NomeSezione, type Pagina, type Vista } from "../menu/voci";
 import { NOMI } from "../testi/parole";
 import Icona, { type NomeIcona } from "./Icona";
 
 /** Cio che il numero accanto a una voce dice a parole, per esempio «2 da leggere». */
-export type Segnali = Partial<Record<string, string>>;
+export type Segnali = Partial<Record<NomeSezione, string>>;
 
 function Nome({ testo, segnale }: { testo: string; segnale: string | undefined }) {
   return <>{testo}{segnale && <> <span className="segnale">({segnale})</span></>}</>;
 }
 
 export function Sezioni({ chi, segnali, fermo, apri }: { chi: Chi; segnali: Segnali; fermo: boolean; apri(v: Vista): void }) {
-  const voce = (g: Gruppo, icona: NomeIcona) => (
+  const voce = (g: Gruppo, icona: NomeIcona, segnale?: string) => (
     <button key={g.nome} type="button" aria-current={g.pagine.some((p) => p === chi.aperta) ? "page" : undefined} disabled={fermo} onClick={() => apri(g.pagine[0]!)}>
-      <Icona nome={icona} /><span><Nome testo={g.nome} segnale={segnali[g.nome]} /></span>
+      <Icona nome={icona} /><span><Nome testo={g.nome} segnale={segnale} /></span>
     </button>
   );
   const inImpostazioni = chi.aperta === "impostazioni" || IMPOSTAZIONI.some((g) => g.pagine.some((p) => p === chi.aperta));
   return (
     <nav className="sezioni" aria-label="Sezioni">
-      {gruppiVisibili(SEZIONI, chi).map((g) => voce(g, g.icona))}
+      {gruppiVisibili(SEZIONI, chi).map((g) => voce(g, g.icona, segnali[g.nome]))}
       <span className="stacco" />
       {gruppiVisibili([CERCA], chi).map((g) => voce(g, "cerca"))}
       <button type="button" aria-current={inImpostazioni ? "page" : undefined} disabled={fermo} onClick={() => apri("impostazioni")}>
