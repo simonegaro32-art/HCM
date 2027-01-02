@@ -7,10 +7,10 @@ Questo file è l'**indice** di M08: piani, evidenze, revisioni e residui stanno 
 | Campo | Valore |
 |---|---|
 | Milestone | M08 — Esecuzione e logistica (HCM-15 §M08, r.191-199; tabella r.517-564) |
-| Prerequisiti | G-M06 e G-M07 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
+| Prerequisiti | G-M06 e G-M07 firmati il 2027-01-02, dopo l'avvio: partenza anticipata su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2026-12-26 |
 | Decisioni | Ondata 1 = DEC-143…147; ondata 2 = DEC-148…152; ondata 3 = DEC-153…156; ondata 4 = DEC-157…160; ondata 5 = DEC-161…164; ondata 6 = DEC-165…169; ondata 7 = DEC-170 |
-| Gate | G-M08: [report](G-M08_Report_Gate.md), **in attesa di firma**; prova del titolare: [guida](L13_Guida_Prova_M08.md) |
+| Gate | G-M08: [report](G-M08_Report_Gate.md), PASS con residui, firmato dal titolare il 2027-01-02; prova del titolare: [guida](L13_Guida_Prova_M08.md) |
 | Revisione baseline | 1.1 |
 
 ## Pacchetti

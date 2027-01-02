@@ -270,7 +270,7 @@ _GIRI = text(
 )
 _TAPPE = text(
     "SELECT f.route_block_id, r.visit_id, COALESCE((SELECT max(l.nominal_travel_s) FROM route_leg l WHERE l.tenant_id = f.tenant_id "
-    "AND l.to_stop_id = f.id), 0), f.kind = 'sede', n.coordinates[0], n.coordinates[1] FROM route_stop f "
+    "AND l.route_block_id = f.route_block_id AND l.to_stop_id = f.id), 0), f.kind = 'sede', n.coordinates[0], n.coordinates[1] FROM route_stop f "
     "LEFT JOIN visit_schedule_revision r ON r.tenant_id = f.tenant_id AND r.id = f.visit_schedule_revision_id "
     "LEFT JOIN visit_agreement_revision g ON g.tenant_id = r.tenant_id AND g.id = r.agreement_revision_id "
     "LEFT JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "

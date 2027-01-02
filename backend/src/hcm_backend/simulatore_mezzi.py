@@ -31,7 +31,7 @@ AMBIENTI_AMMESSI = frozenset({"dev", "demo", "ci"})
 _TAPPE = text(
     "SELECT f.route_block_id, (COALESCE(n.coordinates, CASE WHEN f.kind = 'sede' THEN s.coordinates END))[0], "
     "(COALESCE(n.coordinates, CASE WHEN f.kind = 'sede' THEN s.coordinates END))[1], "
-    f"COALESCE((SELECT max(l.nominal_travel_s) FROM route_leg l WHERE l.tenant_id = f.tenant_id AND l.to_stop_id = f.id), 0), {FINE_VISITA} "
+    f"COALESCE((SELECT max(l.nominal_travel_s) FROM route_leg l WHERE l.tenant_id = f.tenant_id AND l.route_block_id = f.route_block_id AND l.to_stop_id = f.id), 0), {FINE_VISITA} "
     "FROM route_stop f JOIN site s ON s.tenant_id = f.tenant_id AND s.id = f.site_id "
     "LEFT JOIN visit_schedule_revision r ON r.tenant_id = f.tenant_id AND r.id = f.visit_schedule_revision_id "
     "LEFT JOIN visit_agreement_revision g ON g.tenant_id = r.tenant_id AND g.id = r.agreement_revision_id "

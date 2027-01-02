@@ -16,16 +16,20 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 INDIETRO = timedelta(hours=48)  # nessun turno continuo e piu lungo
 
+# un turno sta nel suo giorno di servizio; i due giorni in piu coprono i fusi e le mezzanotti. Senza, si rileggono tutti i turni della persona
 # l'operatore `o` e in turno all'istante `:ora`
 IN_TURNO = (
     "(EXISTS (SELECT 1 FROM shift_revision tr JOIN shift_segment tg ON tg.tenant_id = tr.tenant_id AND tg.shift_revision_id = tr.id "
-    "WHERE tr.tenant_id = o.tenant_id AND tr.operator_id = o.id AND tr.superseded_at IS NULL AND tg.period @> CAST(:ora AS timestamptz)) "
+    "WHERE tr.tenant_id = o.tenant_id AND tr.operator_id = o.id AND tr.superseded_at IS NULL "
+    "AND tr.service_date BETWEEN CAST(CAST(:ora AS timestamptz) AS date) - 2 AND CAST(CAST(:ora AS timestamptz) AS date) + 2 "
+    "AND tg.period @> CAST(:ora AS timestamptz)) "
     "AND NOT EXISTS (SELECT 1 FROM operator_unavailability tu WHERE tu.tenant_id = o.tenant_id AND tu.operator_id = o.id "
     "AND tu.cancelled_at IS NULL AND tu.period @> CAST(:ora AS timestamptz)))"
 )
 _TRATTI = text(
     "SELECT lower(g.period), upper(g.period) FROM shift_revision r JOIN shift_segment g ON g.tenant_id = r.tenant_id "
     "AND g.shift_revision_id = r.id WHERE r.tenant_id = :t AND r.operator_id = :op AND r.superseded_at IS NULL "
+    "AND r.service_date BETWEEN CAST(CAST(:da AS timestamptz) AS date) - 2 AND CAST(CAST(:ora AS timestamptz) AS date) + 2 "
     "AND g.period && tstzrange(CAST(:da AS timestamptz), CAST(:ora AS timestamptz), '[]')"
 )
 _ASSENZE = text(

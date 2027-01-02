@@ -67,13 +67,18 @@ giri AS MATERIALIZED (
     ) z
     {_molte("z.id")}
 ),
+-- le visite di ogni giro; a parte, perche `_molte` valga prima di cercare chi le copre: senza, confronta ogni posto con ogni giro
+tappe AS MATERIALIZED (
+    SELECT g.id AS giro, f.visit_schedule_revision_id AS revisione, f.planned_start, f.planned_departure
+    FROM giri g JOIN route_stop f ON f.tenant_id = :t AND f.route_block_id = g.id AND f.kind = 'visita'
+    {_molte("f.id")}
+),
 -- una riga per persona e posto coperto
 posti AS MATERIALIZED (
-    SELECT g.id AS giro, a.visit_id, a.operator_id, p.qualification_id, tstzrange(f.planned_start, f.planned_departure) AS quando,
+    SELECT f.giro, a.visit_id, a.operator_id, p.qualification_id, tstzrange(f.planned_start, f.planned_departure) AS quando,
         extract(epoch FROM f.planned_departure - f.planned_start) AS peso
-    FROM giri g
-    JOIN route_stop f ON f.tenant_id = :t AND f.route_block_id = g.id AND f.kind = 'visita'
-    JOIN visit_role_assignment a ON a.tenant_id = :t AND a.visit_schedule_revision_id = f.visit_schedule_revision_id AND a.route_block_id = g.id
+    FROM tappe f
+    JOIN visit_role_assignment a ON a.tenant_id = :t AND a.visit_schedule_revision_id = f.revisione AND a.route_block_id = f.giro
     JOIN occurrence_role_slot p ON p.tenant_id = :t AND p.id = a.occurrence_role_slot_id
     {_molte("a.id")}
 ),

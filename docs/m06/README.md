@@ -10,7 +10,7 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 | Prerequisiti | G-M05 firmato il 2026-12-17 |
 | Avvio | 2026-12-17, DoR |
 | Decisioni | D20-D23 = DEC-87…90 (consigliate, delega del titolare); D24-D25 = DEC-91/92 (ondata 2, più DEC-93); D26-D28 e D34 = DEC-94…97 (ondata 3, più DEC-98); D29-D30 = DEC-100/101 (ondata 4, più DEC-102…104); ondata 5 = DEC-105; ondata 6 (D31-D32) = DEC-106…109; ondata 7 (D33) = DEC-111…118 |
-| Gate | G-M06 (ondata 7) |
+| Gate | G-M06 (ondata 7): PASS con residui, firmato dal titolare il 2027-01-02 ([G-M06_Report_Gate.md](G-M06_Report_Gate.md)) |
 | Revisione baseline | 1.1 |
 
 ## Pacchetti
@@ -47,7 +47,7 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 | 7 | W-HUB-014 Ricerca | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #153) |
 | 7 | W-HUB-012 Storico | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #153) |
 | 7 | W-HUB-018 Nessun passaggio di consegne | IMPLEMENTED (solo prove) | PASS (ci-ok PR #153) |
-| 7 | G-M06: [report del gate](G-M06_Report_Gate.md) e prova guidata L13 ([guida](L13_Guida_Prova_Hub.md)) | IN_REVIEW | NOT_RUN: L13 e firma del titolare |
+| 7 | G-M06: [report del gate](G-M06_Report_Gate.md) e prova guidata L13 ([guida](L13_Guida_Prova_Hub.md)) | IMPLEMENTED | Gate firmato il 2027-01-02; L13 non superata: difetti della demo da elencare |
 
 ## Come aggiungere un record
 

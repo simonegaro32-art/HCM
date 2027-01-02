@@ -1,0 +1,115 @@
+# Tempi con molti dati e con più persone insieme (M11, ondata 2)
+
+Dati sintetici, strade finte, nessun dato reale. Decisioni: DEC-214, DEC-215 e DEC-216. Programma misurato: quello della PR dell'ondata 2 (misure prese prima del commit, sopra `b965c54`).
+
+Macchina: container cloud con 4 processori e 16 GB, PostgreSQL 16 sulla stessa macchina insieme al server e a chi fa le richieste. **Questi tempi valgono per quella macchina**: servono a confrontare e a trovare ciò che è lento, non a dire quanti utenti reggerà il sistema vero. Gli obiettivi (pagine 0,5 s, ricerca degli orari 5 s, al p95) sono preliminari.
+
+## I dati
+
+| Misura | Aziende × sedi | Operatori per sede | Visite | Righe in tutto | A che serve |
+|---|---|---|---|---|---|
+| piccola | 2 × 2 | 4 | 1.659 | 41 mila | prove automatiche, a ogni PR |
+| media | 2 × 3 | 15 | 74.639 | 1,8 milioni | confronti rapidi |
+| grande | 2 × 6 | 30 | 235.969 | 6,9 milioni | le misure qui sotto: un anno di lavoro, tre di messaggi |
+
+Stesso seme, stessi dati. Le prove con più persone ne aggiungono: in tutto 248 visite nella misura grande, che non cambiano i tempi. I manifesti stanno in `tests/fixtures/misure/`; i dati si rigenerano, non si consegnano.
+
+## Una richiesta alla volta, misura grande
+
+| Operazione | Misure | Esiti | A freddo s | p50 s | p95 s | max s | Server s |
+|---|---|---|---|---|---|---|---|
+| visite del giorno | 20 | ok 20 | 0,07 | 0,04 | 0,05 | 0,18 | 0,02 |
+| visite della settimana | 20 | ok 20 | 0,05 | 0,05 | 0,05 | 0,06 | 0,02 |
+| quadro della sede | 20 | ok 20 | 0,09 | 0,07 | 0,08 | 0,08 | 0,01 |
+| pazienti per cognome | 20 | ok 20 | 0,02 | 0,01 | 0,01 | 0,11 | 0,01 |
+| richieste | 20 | ok 20 | 0,02 | 0,01 | 0,01 | 0,01 | 0,01 |
+| operatori | 20 | ok 20 | 0,02 | 0,01 | 0,02 | 0,02 | 0,01 |
+| turni della settimana | 20 | ok 20 | 0,02 | 0,02 | 0,02 | 0,02 | 0,01 |
+| mezzi | 20 | ok 20 | 0,01 | 0,01 | 0,01 | 0,01 | 0,01 |
+| avvisi | 20 | ok 20 | 0,01 | 0,01 | 0,01 | 0,01 | 0,01 |
+| conversazioni | 20 | ok 20 | 0,17 | 0,10 | 0,11 | 0,12 | 0,01 |
+| messaggi di un operatore | 20 | ok 20 | 0,02 | 0,01 | 0,01 | 0,02 | 0,01 |
+| ricerca generale | 20 | ok 20 | 0,13 | 0,10 | 0,12 | 0,12 | 0,01 |
+| storico di un mese | 20 | ok 20 | 0,02 | 0,01 | 0,01 | 0,01 | 0,01 |
+| archivio dei messaggi | 20 | ok 20 | 0,03 | 0,02 | 0,02 | 0,02 | 0,01 |
+| messaggi con una parola comune | 20 | ok 20 | 0,07 | 0,05 | 0,06 | 0,06 | 0,01 |
+| messaggi con una parola rara | 20 | ok 20 | 0,19 | 0,10 | 0,10 | 0,10 | 0,01 |
+| messaggi con una parola assente | 20 | ok 20 | 0,20 | 0,13 | 0,13 | 0,13 | 0,01 |
+| messaggi con tre parole | 20 | ok 20 | 0,23 | 0,13 | 0,16 | 0,19 | 0,01 |
+| messaggi con foto | 20 | ok 20 | 0,06 | 0,06 | 0,06 | 0,06 | 0,01 |
+| messaggi urgenti in attesa | 20 | ok 20 | 0,09 | 0,09 | 0,09 | 0,12 | 0,01 |
+| agenda dell'operatore | 20 | ok 20 | 0,20 | 0,04 | 0,18 | 0,18 | 0,01 |
+| conversazioni dell'operatore | 20 | ok 20 | 0,02 | 0,02 | 0,02 | 0,02 | 0,01 |
+| profilo dell'operatore | 20 | ok 20 | 0,01 | 0,01 | 0,01 | 0,01 | 0,01 |
+| ricerca dell'operatore | 20 | ok 20 | 0,05 | 0,05 | 0,05 | 0,05 | 0,01 |
+| statistiche di un mese, una sede | 4 | ok 4 | 1,47 | 1,15 | 1,16 | 1,16 | 0,03 |
+| statistiche di un mese, tutte le sedi | 4 | ok 4 | 3,70 | 3,41 | 3,59 | 3,59 | 0,04 |
+| statistiche di un anno, una sede | 4 | ok 4 | 5,75 | 4,83 | 5,37 | 5,37 | 0,05 |
+| statistiche di un anno, tutte le sedi | 4 | ok 4 | 23,27 | 22,80 | 23,89 | 23,89 | 0,13 |
+| messaggio inviato | 10 | ok 10 | 0,04 | 0,02 | 0,03 | 0,03 | - |
+| esportazione di un mese di visite | 10 | ok 10 | 0,13 | 0,11 | 0,25 | 0,25 | - |
+| richiesta salvata | 10 | ok 10 | 0,05 | 0,03 | 0,04 | 0,04 | - |
+| richiesta pronta | 10 | ok 10 | 0,04 | 0,03 | 0,04 | 0,04 | - |
+| visite di una richiesta | 10 | ok 10 | 0,02 | 0,02 | 0,02 | 0,02 | - |
+| orari per una visita | 10 | ok 10 | 1,54 | 1,37 | 1,56 | 1,56 | - |
+| conferma di una visita | 10 | ok 10 | 0,39 | 0,25 | 0,32 | 0,32 | - |
+
+«A freddo» è la prima richiesta dopo l'accensione. «Server» è il processore usato dall'API: il resto è quasi tutto database. Le statistiche e gli orari hanno poche misure: il loro p95 è il valore peggiore visto.
+
+## Che cosa era lento e quanto è cambiato
+
+Stessa macchina e stessi dati, una richiesta alla volta, valore tipico in secondi.
+
+| Operazione | Prima | Dopo | Perché |
+|---|---|---|---|
+| Ricerca nei messaggi | 2,9 | 0,15 | dalla sesta ricerca il database usava un piano sbagliato, e controllava parola per parola ogni messaggio |
+| Elenco delle conversazioni | 0,70 | 0,11 | rileggeva tutta la conversazione per contare i messaggi nuovi, tre volte, e tutti i turni di ogni persona |
+| Agenda dell'operatore | 0,46 | 0,04-0,20 | per ogni tappa scorreva tutte le tratte dell'azienda |
+| Conferma di una visita | 0,75 | 0,25 | mancavano tre indici: il tempo cresceva con lo storico |
+| Orari per una visita | 2,5 | 1,4-2,2 | mancava un indice, e gli stessi tre di sopra |
+| Statistiche di un mese, una sede | 6-13 | 1,2 | confrontava ogni posto coperto con ogni giro |
+
+Le stesse 76 letture, chieste al programma di prima e a quello nuovo sulla misura media, danno risposte identiche, a parte codici e scadenze generati ogni volta.
+
+## Più persone insieme, misura grande
+
+Su venti persone: dodici operatori, sette amministrativi, una Direzione. Ognuna fa una richiesta, aspetta la risposta e si ferma in media 4 secondi: è più in fretta di una giornata normale. «Calcoli»: altre persone che chiedono orari senza fermarsi mai.
+
+| Persone | Calcoli | Processi del server | Richieste al s | Pagine p50 | Pagine p95 | Conferma p50 / p95 | Orari p50 / p95 | Processori server | Memoria MB | Non riuscite |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10 | 0 | 1 | 2,6 | 0,03 | 0,17 | 0,26 / 0,36 | 0,75 / 0,89 | 0,06 | 218 | 0 |
+| 30 | 0 | 1 | 7,8 | 0,04 | 0,46 | 0,31 / 1,61 | 1,14 / 2,72 | 0,28 | 222 | 0 |
+| 60 | 0 | 1 | 14,0 | 0,29 | 1,01 **oltre** | 1,16 / 3,42 | 3,86 / 5,66 **oltre** | 0,68 | 229 | 0 |
+| 120 | 0 | 1 | 23,1 | 0,93 | 2,73 **oltre** | 2,97 / 5,48 | 10,90 / 12,97 **oltre** | 0,90 | 238 | 2 |
+| 60 | 0 | 3 | 15,5 | 0,08 | 0,37 | 0,38 / 1,67 | 1,56 / 2,95 | 0,55 | 698 | 0 |
+| 120 | 0 | 3 | 26,9 | 0,35 | 1,57 **oltre** | 1,37 / 3,51 | 3,77 / 13,17 **oltre** | 0,89 | 721 | 1 |
+| 30 | 2 | 1 | 7,7 | 0,48 | 1,42 **oltre** | 1,59 / 3,54 | 4,81 / 8,04 **oltre** | 0,92 | 233 | 0 |
+| 30 | 2 | 3 | 10,8 | 0,08 | 0,36 | 0,28 / 0,98 | 2,16 / 3,02 | 1,57 | 721 | 0 |
+
+- Con **un processo**, com'è oggi, le pagine restano nell'obiettivo fino a 30 persone; a 60 lo superano. Il calcolo degli orari occupa il processo e le altre richieste aspettano: con più processi e lo stesso database il problema sparisce. Due persone che chiedono orari senza sosta bastano a portare le pagine da 0,46 a 1,42 secondi.
+- Con **tre processi** le stesse 30 persone con due calcoli restano nell'obiettivo, e anche 60 persone. A 120 i 4 processori, divisi fra server, database e prova, non bastano più.
+- «Non riuscite»: due statistiche su 120 persone hanno risposto «altre statistiche sono in corso, riprovare», come previsto; con tre processi una lettura su 1.170 ha perso la connessione, causa non cercata qui.
+- Ogni visita confermata durante le prove, ricontrollata con le regole del programma, è fattibile.
+
+La conferma supera 0,5 secondi al p95 già con 30 persone, in tutte le prove. Una causa probabile, non misurata: due conferme nella stessa sede aspettano l'una l'altra, apposta. Si guarda nell'ondata 3.
+
+## Come si ripete
+
+Da `backend/`, con `PYTHONPATH=src:.` e un PostgreSQL usa e getta:
+
+```
+python -m tests.benchmark_carico prepara grande --admin DSN
+python -m tests.benchmark_carico singole grande --admin DSN --uscita singole_grande.json
+python -m tests.benchmark_carico insieme grande --admin DSN --persone 10 30 60 120 --uscita insieme_grande.json
+python -m tests.benchmark_carico insieme grande --admin DSN --persone 60 120 --durata 45 --processi 3 --uscita insieme_grande_3_processi.json
+python -m tests.benchmark_carico insieme grande --admin DSN --persone 30 --calcoli 2 --processi 1 --uscita calcoli_grande.json
+python -m tests.benchmark_carico tabelle insieme_grande.json
+```
+
+`prepara` chiede circa due minuti e 4 GB. Ogni file porta macchina, versioni, limiti e tutte le classi di richieste.
+
+## Limiti
+
+- Nessuna rete vera, nessun fornitore di strade, RabbitMQ spento: gli avvisi in tempo reale non sono nella misura.
+- Gradini di un minuto: qui non si vede che cosa succede in ore di lavoro o oltre il limite (ondata 3).
+- Poche misure per alcune classi: con meno di venti, il p95 è quasi il valore peggiore.

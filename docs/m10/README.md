@@ -7,11 +7,11 @@ Questo file è l'**indice** di M10: evidenze, revisioni e residui stanno in `pac
 | Campo | Valore |
 |---|---|
 | Milestone | M10 — Reporting (HCM-15 §M10, r.219-229; tabella r.590-605) |
-| Prerequisiti | G-M06, G-M07, G-M08 e G-M09 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
+| Prerequisiti | G-M06, G-M07, G-M08 e G-M09 firmati il 2027-01-02, dopo l'avvio: partenza anticipata su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2027-01-01 |
 | Ondate | 6 |
 | Decisioni | Ondate = DEC-191; ondata 1 = DEC-192…194; ondata 2 = DEC-195…197; ondata 3 = DEC-198…201; ondata 4 = DEC-202…204; ondata 5 = DEC-205…208; ondata 6 = DEC-209…211 |
-| Gate | G-M10: **in attesa di firma** del titolare ([report](G-M10_Report_Gate.md), [guida L13](L13_Guida_Prova_M10.md)) |
+| Gate | G-M10: PASS con residui, firmato dal titolare il 2027-01-02 ([report](G-M10_Report_Gate.md), [guida L13](L13_Guida_Prova_M10.md)) |
 | Revisione baseline | 1.1 |
 
 ## Pacchetti

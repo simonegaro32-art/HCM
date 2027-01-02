@@ -236,7 +236,11 @@
   "tests/test_viaggi.py": 1,
   "tests/test_wipe_remoto.py": 124,
   "tests/test_wipe_riuso_installazione.py": 7,
-  "tests/test_worker.py": 2
+  "tests/test_worker.py": 2,
+  "tests/test_misure_sintetiche.py": 45,
+  "tests/test_migrazione_0073.py": 8,
+  "tests/test_migrazione_0074.py": 5,
+  "tests/test_motore_estremi.py": 2
  },
  "tests/test_esportazioni_api.py": 50,
  "tests/test_esportazioni_file.py": 2,

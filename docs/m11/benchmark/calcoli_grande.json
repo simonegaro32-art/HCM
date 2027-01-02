@@ -1,0 +1,316 @@
+{
+ "misura": "grande",
+ "versione_dati": 1,
+ "ambiente": {
+  "commit": "b965c54596c2d65dac134bf55dbfaabd70d09ee7",
+  "modifiche_locali": true,
+  "quando": "2027-01-02T09:33:00+00:00",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "architettura": "x86_64",
+  "cpu_disponibili": 4,
+  "ram_mb": 16087,
+  "sistema": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "ortools": "9.15.6755",
+  "thread_del_solver": 1,
+  "processi_insieme": 1,
+  "viaggi": "matrice finta",
+  "parametri": {
+   "TETTO_SECONDI": 5.0,
+   "QUOTA_CONTROLLO": 0.1,
+   "VISITE_PER_SOLVER": 10,
+   "FORME_MASSIME": 6000,
+   "QUOTA_ELENCHI": 0.5,
+   "SECONDI_A_LETTERALE": 4e-05,
+   "GIRI_A_VUOTO": 40,
+   "TOLLERANZA": 10,
+   "SEME": 7,
+   "LETTERALI_MASSIMI": 150000,
+   "QUOTA_TERRITORIO": 0.6,
+   "CONSERVATI_TERRITORIO": 40,
+   "C_VIAGGIO": 1,
+   "C_ATTESA": 1,
+   "ATTESA_LUNGA_MIN": 30
+  },
+  "config_hash": "dba07c5ecb11dfe4b8b7b3c5ee978d7c404ef63c5aa594261b45eee534ad4ff9"
+ },
+ "che": "insieme",
+ "processi": 1,
+ "gradini": [
+  {
+   "persone": 30,
+   "calcoli": 2,
+   "secondi": 60.0,
+   "richieste_al_secondo": 7.7,
+   "server_cpu": 0.92,
+   "generatore_cpu": 0.02,
+   "memoria_mb": 233,
+   "classi": [
+    {
+     "operazione": "agenda dell'operatore",
+     "misure": 121,
+     "p50_s": 0.6169,
+     "p95_s": 1.2896,
+     "max_s": 1.4942,
+     "esiti": {
+      "ok": 121
+     }
+    },
+    {
+     "operazione": "avvisi",
+     "misure": 13,
+     "p50_s": 0.321,
+     "p95_s": 0.9463,
+     "max_s": 0.9463,
+     "esiti": {
+      "ok": 13
+     }
+    },
+    {
+     "operazione": "conferma di una visita",
+     "misure": 28,
+     "p50_s": 1.5931,
+     "p95_s": 3.537,
+     "max_s": 3.8372,
+     "esiti": {
+      "ok": 28
+     }
+    },
+    {
+     "operazione": "conversazioni",
+     "misure": 8,
+     "p50_s": 0.5153,
+     "p95_s": 1.1163,
+     "max_s": 1.1163,
+     "esiti": {
+      "ok": 8
+     }
+    },
+    {
+     "operazione": "conversazioni dell'operatore",
+     "misure": 54,
+     "p50_s": 0.4075,
+     "p95_s": 0.9392,
+     "max_s": 1.1443,
+     "esiti": {
+      "ok": 54
+     }
+    },
+    {
+     "operazione": "messaggi con una parola comune",
+     "misure": 1,
+     "p50_s": 0.9953,
+     "p95_s": 0.9953,
+     "max_s": 0.9953,
+     "esiti": {
+      "ok": 1
+     }
+    },
+    {
+     "operazione": "messaggi di un operatore",
+     "misure": 10,
+     "p50_s": 0.2609,
+     "p95_s": 0.567,
+     "max_s": 0.567,
+     "esiti": {
+      "ok": 10
+     }
+    },
+    {
+     "operazione": "messaggio inviato",
+     "misure": 4,
+     "p50_s": 0.566,
+     "p95_s": 1.2674,
+     "max_s": 1.2674,
+     "esiti": {
+      "ok": 4
+     }
+    },
+    {
+     "operazione": "mezzi",
+     "misure": 2,
+     "p50_s": 0.0497,
+     "p95_s": 0.0904,
+     "max_s": 0.0904,
+     "esiti": {
+      "ok": 2
+     }
+    },
+    {
+     "operazione": "operatori",
+     "misure": 2,
+     "p50_s": 0.2171,
+     "p95_s": 0.6908,
+     "max_s": 0.6908,
+     "esiti": {
+      "ok": 2
+     }
+    },
+    {
+     "operazione": "orari per una visita",
+     "misure": 26,
+     "p50_s": 4.8145,
+     "p95_s": 8.044,
+     "max_s": 8.1178,
+     "esiti": {
+      "ok": 26
+     }
+    },
+    {
+     "operazione": "pazienti per cognome",
+     "misure": 6,
+     "p50_s": 0.4299,
+     "p95_s": 0.7533,
+     "max_s": 0.7533,
+     "esiti": {
+      "ok": 6
+     }
+    },
+    {
+     "operazione": "profilo dell'operatore",
+     "misure": 15,
+     "p50_s": 0.3396,
+     "p95_s": 0.6887,
+     "max_s": 0.6887,
+     "esiti": {
+      "ok": 15
+     }
+    },
+    {
+     "operazione": "quadro della sede",
+     "misure": 18,
+     "p50_s": 0.7837,
+     "p95_s": 1.4532,
+     "max_s": 1.4532,
+     "esiti": {
+      "ok": 18
+     }
+    },
+    {
+     "operazione": "ricerca dell'operatore",
+     "misure": 29,
+     "p50_s": 0.3969,
+     "p95_s": 0.8464,
+     "max_s": 1.053,
+     "esiti": {
+      "ok": 29
+     }
+    },
+    {
+     "operazione": "ricerca generale",
+     "misure": 2,
+     "p50_s": 0.6592,
+     "p95_s": 1.0161,
+     "max_s": 1.0161,
+     "esiti": {
+      "ok": 2
+     }
+    },
+    {
+     "operazione": "richiesta pronta",
+     "misure": 26,
+     "p50_s": 0.0929,
+     "p95_s": 0.7499,
+     "max_s": 0.9767,
+     "esiti": {
+      "ok": 26
+     }
+    },
+    {
+     "operazione": "richiesta salvata",
+     "misure": 25,
+     "p50_s": 0.0816,
+     "p95_s": 0.8164,
+     "max_s": 1.4788,
+     "esiti": {
+      "ok": 25
+     }
+    },
+    {
+     "operazione": "richieste",
+     "misure": 6,
+     "p50_s": 0.2093,
+     "p95_s": 0.5869,
+     "max_s": 0.5869,
+     "esiti": {
+      "ok": 6
+     }
+    },
+    {
+     "operazione": "statistiche di un mese, tutte le sedi",
+     "misure": 2,
+     "p50_s": 3.8991,
+     "p95_s": 5.3058,
+     "max_s": 5.3058,
+     "esiti": {
+      "ok": 2
+     }
+    },
+    {
+     "operazione": "statistiche di un mese, una sede",
+     "misure": 2,
+     "p50_s": 1.9052,
+     "p95_s": 2.5601,
+     "max_s": 2.5601,
+     "esiti": {
+      "ok": 2
+     }
+    },
+    {
+     "operazione": "turni della settimana",
+     "misure": 2,
+     "p50_s": 0.105,
+     "p95_s": 0.6521,
+     "max_s": 0.6521,
+     "esiti": {
+      "ok": 2
+     }
+    },
+    {
+     "operazione": "tutte le pagine",
+     "misure": 430,
+     "p50_s": 0.4794,
+     "p95_s": 1.417,
+     "max_s": 3.8372,
+     "esiti": {
+      "ok": 430
+     }
+    },
+    {
+     "operazione": "visite del giorno",
+     "misure": 20,
+     "p50_s": 0.5494,
+     "p95_s": 1.0773,
+     "max_s": 1.2176,
+     "esiti": {
+      "ok": 20
+     }
+    },
+    {
+     "operazione": "visite della settimana",
+     "misure": 12,
+     "p50_s": 0.5702,
+     "p95_s": 1.0533,
+     "max_s": 1.0533,
+     "esiti": {
+      "ok": 12
+     }
+    },
+    {
+     "operazione": "visite di una richiesta",
+     "misure": 26,
+     "p50_s": 0.0612,
+     "p95_s": 0.6016,
+     "max_s": 0.6239,
+     "esiti": {
+      "ok": 26
+     }
+    }
+   ]
+  }
+ ],
+ "visite_confermate": 28,
+ "controllo": {
+  "controllate": 28
+ }
+}

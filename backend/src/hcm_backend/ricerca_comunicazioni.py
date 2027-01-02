@@ -120,6 +120,9 @@ class CerPagina(BaseModel):
 
 # --- SQL -------------------------------------------------------------------------------------------------------------
 
+# i filtri assenti arrivano come NULL: un piano unico per tutte le ricerche non puo toglierli e rilegge i messaggi dal lato sbagliato
+# (misurato: 2,9 s invece di 0,5 dalla sesta ricerca in poi). Vale solo per la transazione
+_PIANO = text("SET LOCAL plan_cache_mode = force_custom_plan")
 _IDS = ARRAY(PGUUID(as_uuid=True))
 _PAROLE = text("SELECT ricerca_parole(:q)")
 # le parole sono gia ridotte a lettere e cifre da `ricerca_parole`: diventano tsquery senza altro
@@ -136,8 +139,10 @@ def _condizioni(riga: str, chiave: str, quando: str) -> str:
     """Parole, allegati, periodo e punto da cui ripartire: uguali per messaggi e annunci."""
     miei = f"k.tenant_id = {riga}.tenant_id AND k.{chiave} = {riga}.id"
     return (
-        f"AND NOT EXISTS (SELECT 1 FROM {_CERCATE} WHERE NOT ({riga}.ricerca @@ {_QUERY} OR ({riga}.attachment_count > 0 AND EXISTS ("
-        f"SELECT 1 FROM {_FILE} WHERE {miei} AND (f.ricerca @@ {_QUERY} OR COALESCE(i.ricerca @@ {_QUERY}, false)))))) "
+        # il testo ha tutte le parole: un confronto solo. Parola per parola soltanto dove ci sono allegati, che sono pochi
+        f"AND (CAST(:tutte AS tsquery) IS NULL OR {riga}.ricerca @@ CAST(:tutte AS tsquery) OR ({riga}.attachment_count > 0 AND NOT EXISTS ("
+        f"SELECT 1 FROM {_CERCATE} WHERE NOT ({riga}.ricerca @@ {_QUERY} OR EXISTS ("
+        f"SELECT 1 FROM {_FILE} WHERE {miei} AND (f.ricerca @@ {_QUERY} OR COALESCE(i.ricerca @@ {_QUERY}, false))))))) "
         f"AND (CAST(:tipi AS text[]) IS NULL OR ({riga}.attachment_count > 0 AND EXISTS (SELECT 1 FROM {_FILE} WHERE {miei} "
         "AND f.media_type = ANY(CAST(:tipi AS text[]))))) "
         f"AND (CAST(:da AS timestamptz) IS NULL OR {quando} >= :da) AND (CAST(:a_fine AS timestamptz) IS NULL OR {quando} < :a_fine) "
@@ -248,12 +253,13 @@ class ServizioRicerca:
         nei_file = puo(file_comunicazioni.CH_ALLEGATI)
         valori = {
             "ora": self.orologio(), "t": attore.tenant_id, "a": attore.account_id, "s": s, "op": op, "canale": canale, "individuale": individuale,
-            "annunci": degli_annunci, "parole": parole, "nei_file": nei_file, "dove": f.dove, "operatore": f.operatore,
+            "annunci": degli_annunci, "parole": parole, "tutte": " & ".join(f"{p}:*" for p in parole) or None, "nei_file": nei_file, "dove": f.dove, "operatore": f.operatore,
             "urgente": f.urgente, "tipi": _TIPI[f.allegato] if f.allegato else None, "lim": PAGINA + 1,
             "da": _giorno(f.da, fuso) if f.da else None, "a_fine": _giorno(f.a + timedelta(days=1), fuso) if f.a else None,
             "prima": prima[0] if prima else None, "prima_id": prima[1] if prima else None,
         }  # fmt: skip
         righe: list[Any] = []
+        await conn.execute(_PIANO)
         if f.dove != "annuncio" and (canale or individuale):
             righe += (await conn.execute(_UFFICIO if op is None else _OPERATORE, valori)).all()
         di_messaggi = {r[0] for r in righe}

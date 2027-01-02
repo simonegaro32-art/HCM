@@ -2,7 +2,7 @@
 
 Data 2026-12-25 (Roma). Milestone M06 "Richieste e pianificazione ordinaria". Baseline 1.1 integra. Riferimenti: HCM-15 §M06 (r.163-171, tabella r.439-482), indice di milestone [README.md](README.md), record in [pacchetti/](pacchetti/), DoR in [01_DoR_M06.md](01_DoR_M06.md). Decisioni prese in M06: DEC-87…118 (`docs/DECISIONI.md`), scelte dall'agente fra le consigliate su delega del titolare (2026-12-17), tranne DEC-93 p.5 decisa da lui.
 
-**In attesa della firma del titolare.** Prima della firma è prevista la prova guidata L13 ([guida](L13_Guida_Prova_Hub.md)), oggi NOT_RUN.
+**Firmato dal titolare il 2027-01-02: PASS con residui** (§6). La prova guidata L13 non risulta superata: provando la demo il titolare ha trovato diverse cose da sistemare, non ancora elencate, che restano un residuo.
 
 ## 1. Pacchetti W (39 di 39)
 
@@ -73,4 +73,8 @@ Il passaggio di M06 **non** autorizza acquisti, servizi a pagamento, pubblicazio
 
 ## 6. Firma del titolare
 
-_In attesa._ Esito, data e parole del titolare si registrano qui.
+**G-M06 PASS con residui**, firmato dal titolare il 2027-01-02 alle 10:17 (Roma) con «intanto ti firmo tutto», insieme agli altri gate in attesa (G-M06, G-M07, G-M08, G-M09 e G-M10).
+
+Prima ha provato la demo e ha trovato diverse cose da sistemare. Non le ha ancora elencate e ha scelto di vederle a sviluppo finito: «io direi di farli alla fine finisci tutto e poi ne parliamo». Sono quindi un **residuo dichiarato**, la cui gravità non si conosce ancora, e la prova guidata L13 **non risulta superata**.
+
+La firma vale per questo gate con i residui scritti sopra. Non vale per G-M11 e G-M12, che non ci sono ancora, e non autorizza rilascio, spese, staging, dati reali o durate di conservazione.

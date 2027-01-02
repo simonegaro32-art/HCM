@@ -6,13 +6,13 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | | Completa | Parziale | Assente | Totale |
 |---|---|---|---|---|
 | Requisiti | 196 | 15 | 2 | 213 |
-| Scenari | 75 | 27 | 8 | 110 |
+| Scenari | 78 | 25 | 7 | 110 |
 
 ## Che cosa manca
 
 | Voce | Copertura | Che cosa manca | Chi la chiude |
 |---|---|---|---|
-| REQ-ARC-019 Testing e validazione | parziale | È l'attività di M11: mancano dati su misura grande, carico, guasti sotto carico e misure dei tempi | M11 ondata 2, M11 ondata 3 |
+| REQ-ARC-019 Testing e validazione | parziale | È l'attività di M11: mancano il carico oltre il limite e i guasti sotto carico | M11 ondata 3 |
 | REQ-SEC-013 Backup e ripristino | parziale | Provato su un solo computer e con pochi dati; manca la coda di un telefono rimasto senza rete durante il ripristino (SY-10) e lo staging | M11 ondata 4 |
 | REQ-ARC-014 Continuous Delivery controllata | parziale | Non è provata la versione precedente dell'app dopo una migrazione e il suo annullamento | M11 ondata 4 |
 | REQ-SEC-015 Verifiche di sicurezza e rilascio | parziale | Manca il controllo di sicurezza fatto da un esterno (pentest) prima della produzione, che sceglie e paga il titolare; prima, nell'ondata 5 di M11, i controlli sull'API accesa | M11 ondata 5, titolare |
@@ -29,10 +29,6 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | REQ-CHT-015 Notifiche durante visita e pausa | parziale | Come REQ-CHT-013: la regola c'è, la notifica ad app chiusa no | titolare |
 | REQ-SEC-008 Conservazione, cancellazione e anonimizzazione | parziale | Il motore è provato con regole inventate; le durate vere le decide il titolare (TBD-11, TBD-13) | titolare |
 | REQ-ARC-004 Stack Android | parziale | Provato solo sull'emulatore: nessun telefono vero (residuo n.4 di G-M05) | titolare |
-| LD-01 Singole operazioni, cold/warm, riscaldamento dichiarato | parziale | Misure a mano di M07, su 40 visite e una richiesta per volta | M11 ondata 2 |
-| LD-02 Gradini crescenti, mix rappresentativo, regime stabile | assente | Carico crescente con più persone insieme: mai misurato | M11 ondata 2 |
-| MT-22 Costi o durate estremi, precisione e overflow | parziale | Manca una prova con costi e durate ai limiti ammessi dentro il motore | M11 ondata 2 |
-| ARCH-VAL-001 Avviare calcolo pesante e misurare API con carico concorrente. | parziale | Misurata con una richiesta per volta: i tempi dell'API con molte persone insieme no | M11 ondata 2 |
 | FT-08 DB indisponibile durante conferma | parziale | Errori simulati: manca il database fermato davvero durante una conferma | M11 ondata 3 |
 | LD-03 Aumento controllato oltre capacità nominale candidata | assente | Oltre il limite: dove si ferma e come si riprende | M11 ondata 3 |
 | LD-04 Burst urgenze, login, notifiche e sync | assente | Picco improvviso di urgenze, accessi e rientri in rete | M11 ondata 3 |
@@ -41,6 +37,7 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | LD-07 Ripristino rete di molti dispositivi | assente | Molti telefoni che tornano in rete insieme | M11 ondata 3 |
 | LD-08 Confrontare topologia compatta e worker separati | assente | Confronto fra tutto insieme e lavori separati: su una macchina sola, lo staging non c'è | M11 ondata 3 |
 | LD-09 Provider lento, worker interrotto, broker non disponibile | parziale | Guasti provati uno alla volta, mai sotto carico | M11 ondata 3 |
+| ARCH-VAL-001 Avviare calcolo pesante e misurare API con carico concorrente. | parziale | Misurato: con un processo solo la ricerca degli orari rallenta le altre pagine, con tre no. Manca la prova che più processi funzionino con avvisi in tempo reale e limiti delle statistiche | M11 ondata 3 |
 | ARCH-VAL-002 Saturare P4, poi inoltrare P1 e P2. | parziale | Il lavoro ordinario finisce anche con la coda piena; manca un flusso continuo di urgenze, misurato sotto carico | M11 ondata 3 |
 | ARCH-VAL-020 Verificare logs/traces e cardinalità metriche sotto stress. | parziale | Quanto pesano registri e misure sotto carico non è misurato | M11 ondata 3 |
 | SY-10 Ripristino DB con device ancora offline | assente | Ripristino del database mentre un telefono è ancora senza rete: mai provato | M11 ondata 4 |
@@ -259,7 +256,7 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | REQ-ARC-016 Adattatori integrazioni | completa | `test_integrazioni.py`: routes outage degrades only eta not email<br>`test_integrazioni.py`: cost increase is measured but never cuts calls<br>`test_integrazioni.py`: one provider per service no automatic switch<br>`compose_smoke.sh`: promtool prometheus test rules |
 | REQ-ARC-017 Integrità del database | completa | `test_integrity.py`: concurrent confirmations at most one valid<br>`test_conflitti_api.py`: vis 001 import incompatibile non annulla la confermata e la segnala |
 | REQ-ARC-018 Strategia algoritmica adattiva | completa | `test_benchmark.py`: nessuna violazione e l esito atteso<br>`test_benchmark.py`: stesso seme stesso caso e semi separati<br>`test_motore.py`: impossibile e dimostrato solo se nemmeno da sola ci sta |
-| REQ-ARC-019 Testing e validazione | parziale | `test_dati_sintetici.py`: stesso seme stessi byte<br>`test_benchmark.py`: nessuna violazione e l esito atteso<br>`test_mappa_prove.py`: la mappa vera torna e la tabella e aggiornata |
+| REQ-ARC-019 Testing e validazione | parziale | `test_dati_sintetici.py`: stesso seme stessi byte<br>`test_misure_sintetiche.py`: ogni visita confermata e fattibile per il programma<br>`test_misure_sintetiche.py`: le letture di ogni giorno non scorrono lo storico<br>`test_benchmark.py`: nessuna violazione e l esito atteso<br>`test_mappa_prove.py`: la mappa vera torna e la tabella e aggiornata |
 | REQ-ARC-020 Sviluppo per milestone | parziale | `test_mappa_prove.py`: la mappa vera torna e la tabella e aggiornata<br>`test_cancelli_ci.py`: ogni job decide l unione e nessuno fallisce in silenzio |
 | REQ-SCH-001 Orario concordato distinto | completa | `test_giro_in_corso_api.py`: ca sch 001 due stime diverse e l orario concordato non cambia |
 | REQ-SCH-002 Orario stimato distinto | completa | `test_giro_in_corso_api.py`: ca ops 001 finita dopo sposta le previsioni e finita prima non anticipa<br>`test_giro_in_corso_api.py`: ca sch 001 due stime diverse e l orario concordato non cambia |
@@ -318,11 +315,11 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | MT-19 Solver timeout con incumbent | completa | `test_motore.py`: tempo scaduto con soluzione la propone valida e lo dice |
 | MT-20 Timeout senza incumbent vs infeasibilità provata | completa | `test_motore.py`: tempo scaduto senza soluzione non e mai impossibile<br>`test_motore.py`: impossibile e dimostrato solo se nemmeno da sola ci sta |
 | MT-21 Proposta obsoleta dopo evento/commit concorrente | completa | `test_pianificazione_api.py`: hub 006 risorsa occupata dopo la ricerca rifiuta tutto senza scritture<br>`test_pianificazione_api.py`: proposta scaduta dopo quindici minuti e superata da altra conferma |
-| MT-22 Costi o durate estremi, precisione e overflow | parziale | `test_viaggi.py`: punto fuori intervallo rifiutato<br>`test_slot.py`: occorrenza non valida rifiutata<br>`test_parametri_definizioni.py`: valori non validi hanno un codice fisso senza il valore |
+| MT-22 Costi o durate estremi, precisione e overflow | completa | `test_motore_estremi.py`: mt 22 la durata massima che ci sta e un secondo di troppo<br>`test_motore_estremi.py`: mt 22 visite di un giorno intero e viaggi di un giorno<br>`test_motore_estremi.py`: mt 22 un viaggio piu lungo del turno non diventa possibile<br>`test_motore_estremi.py`: mt 22 margine e preparazione ai massimi<br>`test_motore_estremi.py`: mt 22 una stima fuori misura si scarta<br>`test_viaggi.py`: punto fuori intervallo rifiutato<br>`test_slot.py`: occorrenza non valida rifiutata |
 | MT-23 Evento ripetuto e cascata di ETA | completa | `test_conflitti_scadenze_riesame.py`: evento e tick nella stessa finestra danno la stessa chiave<br>`test_giro_in_corso_api.py`: i job fuori ordine o ripetuti danno lo stesso risultato |
 | MT-24 Istanze note con stessa copertura, costi diversi | completa | `test_motore_oracolo.py`: il motore trova e dimostra l ottimo enumerato<br>`test_motore_ricorrenze.py`: scelta contro la ricerca completa |
-| LD-01 Singole operazioni, cold/warm, riscaldamento dichiarato | parziale | `benchmark_api.py`: def test tempi attraverso l api |
-| LD-02 Gradini crescenti, mix rappresentativo, regime stabile | assente | — |
+| LD-01 Singole operazioni, cold/warm, riscaldamento dichiarato | completa | `benchmark_carico.py`: def singole<br>`benchmark_api.py`: def test tempi attraverso l api<br>`test_misure_sintetiche.py`: le letture di ogni giorno non scorrono lo storico |
+| LD-02 Gradini crescenti, mix rappresentativo, regime stabile | completa | `benchmark_carico.py`: def insieme<br>`test_misure_sintetiche.py`: la misura piccola e quella del manifesto consegnato |
 | LD-03 Aumento controllato oltre capacità nominale candidata | assente | — |
 | LD-04 Burst urgenze, login, notifiche e sync | assente | — |
 | LD-05 Sessione prolungata, cicli turni e job | assente | — |
@@ -372,7 +369,7 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | UA-10 Direzione | completa | `hub.spec.ts`: UA-10, statistiche: la Direzione calcola sulle due sedi, le sedi una per volta fanno il totale, l'ufficio non ha la voce<br>`hub.spec.ts`: UA-10, statistiche: le sedi a confronto e i giorni uno per uno tornano con il totale, la vista salvata si ritrova al nuovo accesso<br>`hub.spec.ts`: UA-10, statistiche: un numero si approfondisce fino a una sede, un modello prepara in coda il report e il file ha gli stessi numeri |
 | UA-11 Direzione/admin autorizzato | parziale | `test_privacy_delegata.py`: l amministrativo delegato esporta in sede e non oltre<br>`test_permessi_api.py`: delega per sede effetto revoca e nessuna estensione<br>`test_sicurezza_api.py`: ca sec 009 01 cross tenant e cambio permesso evento protetto e alert alla direzione<br>`gestione.test.tsx`: deleghe: concessione di configurazione sulla sede A con conferma e If-Match, poi revoca |
 | UA-12 Gestore piattaforma/Direzione | parziale | `hub.spec.ts`: UA-12: il gestore attiva un'azienda, la sua Direzione entra e non vede i dati delle altre<br>`test_onboarding_api.py`: tv cfg 010 interrompere riprendere avvio impedito completare |
-| ARCH-VAL-001 Avviare calcolo pesante e misurare API con carico concorrente. | parziale | `test_jobs.py`: p1 served while p4 saturated and p4 not starved<br>`test_statistiche_api.py`: ca rep 009 mentre si calcola le urgenze passano e la coda ha un limite<br>`test_architettura.py`: heavy work in workers does not block api |
+| ARCH-VAL-001 Avviare calcolo pesante e misurare API con carico concorrente. | parziale | `benchmark_carico.py`: def insieme<br>`test_jobs.py`: p1 served while p4 saturated and p4 not starved<br>`test_statistiche_api.py`: ca rep 009 mentre si calcola le urgenze passano e la coda ha un limite<br>`test_architettura.py`: heavy work in workers does not block api |
 | ARCH-VAL-002 Saturare P4, poi inoltrare P1 e P2. | parziale | `test_jobs.py`: p1 served while p4 saturated and p4 not starved<br>`compose_smoke.sh`: worker scalato senza riavviare |
 | ARCH-VAL-003 Confermare due proposte incompatibili per medesimo operatore/mezzo simultaneamente. | completa | `test_occupazioni.py`: sc 03 11 conferme concorrenti dello stesso mezzo vince una<br>`test_occupazioni.py`: sc 03 11 conferme concorrenti dello stesso operatore<br>`test_pianificazione_api.py`: hub 011 sc 03 11 dieci ripetizioni un 200 e un 409 mai 500 |
 | ARCH-VAL-004 Importare nuovo Excel che rende non fattibile visita confermata. | completa | `test_conflitti_api.py`: vis 001 import incompatibile non annulla la confermata e la segnala<br>`test_conflitti_api.py`: import con un rimedio vero |
