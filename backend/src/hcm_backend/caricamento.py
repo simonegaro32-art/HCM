@@ -338,6 +338,17 @@ async def carica_giri(
     )
 
 
+_PARAMETRI_SEDE = (
+    "travel_buffer_enabled",
+    "travel_buffer_percent",
+    "travel_buffer_min_minutes",
+    "travel_buffer_max_minutes",
+    "vehicle_preparation_minutes",
+    "intermediate_return_threshold_minutes",
+    "urgent_max_delay_minutes",
+)
+
+
 async def carica_sede(
     conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID, *, blocca: bool = False
 ) -> slot.SedeDati:
@@ -345,18 +356,21 @@ async def carica_sede(
     transazione: i minuti calcolati e le coordinate copiate nel giro (0054) parlano dello stesso punto."""
     istruzione = text(_SEDE + (" FOR SHARE" if blocca else ""))
     riga = (await conn.execute(istruzione, {"t": tenant, "s": sede})).one()
-    margine, preparazione = await _margine(conn, tenant, sede)
-    soglia = await parametri.valore_di_sede(conn, tenant, sede, "intermediate_return_threshold_minutes")
+    # una lettura sola: la conferma di una visita passa di qui due volte, tenendo fermi i giorni che tocca
+    p: dict[str, Any] = dict(await parametri.valori_di_sede(conn, tenant, sede, _PARAMETRI_SEDE))
     return slot.SedeDati(
         sede,
         str(riga[0]),
         viaggi.Punto(float(riga[1]), float(riga[2])) if riga[1] is not None else None,
-        preparazione,
-        margine,
-        int(soglia),
-        ritardo_massimo_min=int(
-            await parametri.valore_di_sede(conn, tenant, sede, "urgent_max_delay_minutes")
+        int(p["vehicle_preparation_minutes"]),
+        Margine(
+            bool(p["travel_buffer_enabled"]),
+            int(p["travel_buffer_percent"]),
+            int(p["travel_buffer_min_minutes"]),
+            int(p["travel_buffer_max_minutes"]),
         ),
+        int(p["intermediate_return_threshold_minutes"]),
+        ritardo_massimo_min=int(p["urgent_max_delay_minutes"]),
     )
 
 
@@ -371,19 +385,6 @@ async def con_tempi(
     """La sede con i tempi di viaggio noti adesso per `[da, a)` (stime valide e minuti dei giri confermati)."""
     tempi = await stime.leggi(conn, tenant, sede.id, sede.fuso, sede.coordinate, da, a, giri_)
     return dataclasses.replace(sede, tempi=tempi)
-
-
-async def _margine(conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID) -> tuple[Margine, int]:
-    async def valore(chiave: str) -> Any:
-        return await parametri.valore_di_sede(conn, tenant, sede, chiave)
-
-    margine = Margine(
-        bool(await valore("travel_buffer_enabled")),
-        int(await valore("travel_buffer_percent")),
-        int(await valore("travel_buffer_min_minutes")),
-        int(await valore("travel_buffer_max_minutes")),
-    )
-    return margine, int(await valore("vehicle_preparation_minutes"))
 
 
 async def carica_risorse(

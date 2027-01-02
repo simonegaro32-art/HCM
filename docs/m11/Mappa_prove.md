@@ -6,17 +6,17 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | | Completa | Parziale | Assente | Totale |
 |---|---|---|---|---|
 | Requisiti | 196 | 15 | 2 | 213 |
-| Scenari | 78 | 25 | 7 | 110 |
+| Scenari | 89 | 19 | 2 | 110 |
 
 ## Che cosa manca
 
 | Voce | Copertura | Che cosa manca | Chi la chiude |
 |---|---|---|---|
-| REQ-ARC-019 Testing e validazione | parziale | È l'attività di M11: mancano il carico oltre il limite e i guasti sotto carico | M11 ondata 3 |
 | REQ-SEC-013 Backup e ripristino | parziale | Provato su un solo computer e con pochi dati; manca la coda di un telefono rimasto senza rete durante il ripristino (SY-10) e lo staging | M11 ondata 4 |
 | REQ-ARC-014 Continuous Delivery controllata | parziale | Non è provata la versione precedente dell'app dopo una migrazione e il suo annullamento | M11 ondata 4 |
 | REQ-SEC-015 Verifiche di sicurezza e rilascio | parziale | Manca il controllo di sicurezza fatto da un esterno (pentest) prima della produzione, che sceglie e paga il titolare; prima, nell'ondata 5 di M11, i controlli sull'API accesa | M11 ondata 5, titolare |
 | REQ-REQ-002 Catalogo aziendale delle prestazioni | parziale | La qualifica e la dotazione in più si aggiungono alla richiesta; su una visita già confermata la dotazione non si aggiunge (residuo n.3 di G-M06) | M11 ondata 7 |
+| REQ-ARC-019 Testing e validazione | parziale | È l'attività di M11: mancano ripristino, sicurezza, accessibilità e UAT completa (ondate 4-7) | M11 ondata 7 |
 | REQ-ARC-020 Sviluppo per milestone | parziale | Si chiude con il report di gate G-M11 | M11 ondata 7 |
 | REQ-SEC-014 Cifratura e segreti | parziale | La custodia delle chiavi in un servizio apposito (KMS) vuole il fornitore (TBD-25) | M12 |
 | REQ-SEC-016 Localizzazione dati e servizi esterni | assente | Nessun fornitore è scelto (TBD-25): regioni e contratti si verificano allora | M12 |
@@ -29,17 +29,6 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | REQ-CHT-015 Notifiche durante visita e pausa | parziale | Come REQ-CHT-013: la regola c'è, la notifica ad app chiusa no | titolare |
 | REQ-SEC-008 Conservazione, cancellazione e anonimizzazione | parziale | Il motore è provato con regole inventate; le durate vere le decide il titolare (TBD-11, TBD-13) | titolare |
 | REQ-ARC-004 Stack Android | parziale | Provato solo sull'emulatore: nessun telefono vero (residuo n.4 di G-M05) | titolare |
-| FT-08 DB indisponibile durante conferma | parziale | Errori simulati: manca il database fermato davvero durante una conferma | M11 ondata 3 |
-| LD-03 Aumento controllato oltre capacità nominale candidata | assente | Oltre il limite: dove si ferma e come si riprende | M11 ondata 3 |
-| LD-04 Burst urgenze, login, notifiche e sync | assente | Picco improvviso di urgenze, accessi e rientri in rete | M11 ondata 3 |
-| LD-05 Sessione prolungata, cicli turni e job | assente | Ore di lavoro continuo: memoria, code, connessioni | M11 ondata 3 |
-| LD-06 Report/OCR/import pesanti simultanei a P1 | parziale | La precedenza è provata; mancano le misure con report, file e import insieme | M11 ondata 3 |
-| LD-07 Ripristino rete di molti dispositivi | assente | Molti telefoni che tornano in rete insieme | M11 ondata 3 |
-| LD-08 Confrontare topologia compatta e worker separati | assente | Confronto fra tutto insieme e lavori separati: su una macchina sola, lo staging non c'è | M11 ondata 3 |
-| LD-09 Provider lento, worker interrotto, broker non disponibile | parziale | Guasti provati uno alla volta, mai sotto carico | M11 ondata 3 |
-| ARCH-VAL-001 Avviare calcolo pesante e misurare API con carico concorrente. | parziale | Misurato: con un processo solo la ricerca degli orari rallenta le altre pagine, con tre no. Manca la prova che più processi funzionino con avvisi in tempo reale e limiti delle statistiche | M11 ondata 3 |
-| ARCH-VAL-002 Saturare P4, poi inoltrare P1 e P2. | parziale | Il lavoro ordinario finisce anche con la coda piena; manca un flusso continuo di urgenze, misurato sotto carico | M11 ondata 3 |
-| ARCH-VAL-020 Verificare logs/traces e cardinalità metriche sotto stress. | parziale | Quanto pesano registri e misure sotto carico non è misurato | M11 ondata 3 |
 | SY-10 Ripristino DB con device ancora offline | assente | Ripristino del database mentre un telefono è ancora senza rete: mai provato | M11 ondata 4 |
 | FT-09 Migrazione incompatibile o release errata | parziale | Manca la prova di una versione sbagliata e del ritorno alla precedente | M11 ondata 4 |
 | FT-10 Backup incompleto/WAL arretrato | parziale | Manca l'allarme quando l'archivio dei registri resta indietro, cioè il rischio di perdere più di 5 minuti | M11 ondata 4 |
@@ -320,13 +309,13 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | MT-24 Istanze note con stessa copertura, costi diversi | completa | `test_motore_oracolo.py`: il motore trova e dimostra l ottimo enumerato<br>`test_motore_ricorrenze.py`: scelta contro la ricerca completa |
 | LD-01 Singole operazioni, cold/warm, riscaldamento dichiarato | completa | `benchmark_carico.py`: def singole<br>`benchmark_api.py`: def test tempi attraverso l api<br>`test_misure_sintetiche.py`: le letture di ogni giorno non scorrono lo storico |
 | LD-02 Gradini crescenti, mix rappresentativo, regime stabile | completa | `benchmark_carico.py`: def insieme<br>`test_misure_sintetiche.py`: la misura piccola e quella del manifesto consegnato |
-| LD-03 Aumento controllato oltre capacità nominale candidata | assente | — |
-| LD-04 Burst urgenze, login, notifiche e sync | assente | — |
-| LD-05 Sessione prolungata, cicli turni e job | assente | — |
-| LD-06 Report/OCR/import pesanti simultanei a P1 | parziale | `test_jobs.py`: p1 served while p4 saturated and p4 not starved<br>`test_statistiche_api.py`: ca rep 009 mentre si calcola le urgenze passano e la coda ha un limite |
-| LD-07 Ripristino rete di molti dispositivi | assente | — |
-| LD-08 Confrontare topologia compatta e worker separati | assente | — |
-| LD-09 Provider lento, worker interrotto, broker non disponibile | parziale | `test_jobs.py`: transient errors retried then completed<br>`test_stime_api.py`: opt 016 dopo troppi errori non si insiste |
+| LD-03 Aumento controllato oltre capacità nominale candidata | completa | `benchmark_limite.py`: def limite |
+| LD-04 Burst urgenze, login, notifiche e sync | completa | `benchmark_limite.py`: def picco |
+| LD-05 Sessione prolungata, cicli turni e job | completa | `benchmark_limite.py`: def durata |
+| LD-06 Report/OCR/import pesanti simultanei a P1 | completa | `benchmark_limite.py`: def lavori<br>`test_jobs.py`: p1 served while p4 saturated and p4 not starved<br>`test_statistiche_api.py`: ca rep 009 mentre si calcola le urgenze passano e la coda ha un limite |
+| LD-07 Ripristino rete di molti dispositivi | completa | `benchmark_limite.py`: def picco |
+| LD-08 Confrontare topologia compatta e worker separati | completa | `benchmark_limite.py`: def lavori |
+| LD-09 Provider lento, worker interrotto, broker non disponibile | completa | `benchmark_limite.py`: def guasti<br>`test_jobs.py`: transient errors retried then completed<br>`test_stime_api.py`: opt 016 dopo troppi errori non si insiste |
 | ST-01 Account di A chiede record noto di B | completa | `test_isolamento_cross_tenant.py`: db ogni azienda vede solo le proprie righe<br>`test_tenant_percorso.py`: dinamico ogni rotta con il tenant di un altro e 404 uniforme senza effetti<br>`test_rls_isolation.py`: tenant cannot read other tenant<br>`test_isolamento_cross_tenant.py`: db scrittura cross tenant negata |
 | ST-02 Sede diversa stesso tenant, admin senza scope | completa | `test_account_api.py`: st02 sede diversa account assente e 404 uniforme<br>`test_sede_attiva.py`: sede di altra azienda o fuori ambito nel percorso e 404 con audit<br>`test_notifiche_api.py`: ca hub 017 avvisi di un altra sede senza nessun diritto in piu |
 | ST-03 Connessione DB riusata dopo rollback | completa | `test_contesto.py`: contesto non sopravvive a commit rollback ed errore<br>`test_isolamento_cross_tenant.py`: pool asincrono riusato dopo rollback ed errore<br>`test_rls_isolation.py`: context does not leak on reused connection |
@@ -352,7 +341,7 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | FT-05 Traccar stale | completa | `test_mezzi_in_giro_api.py`: ca ops 010 segnale perso e ritrovato<br>`test_mezzi_in_giro_api.py`: un dato vecchio futuro o di altri non entra |
 | FT-06 FCM/email non disponibile | parziale | `test_posta.py`: guasti dell adattatore danno fallito e mai un errore<br>`test_posta.py`: timeout e circuito aperto |
 | FT-07 Storage upload incompleto o scansione fallita | completa | `test_allegati_messaggi_api.py`: antivirus o archivio fermi<br>`test_allegati.py`: antivirus down keeps file in quarantine |
-| FT-08 DB indisponibile durante conferma | parziale | `test_pianificazione_api.py`: conferma errori del database simulati mai 500<br>`pianificazione.test.tsx`: rete: il retry riusa la stessa Idempotency-Key e non dichiara nulla; con un corpo diverso la chiave cambia |
+| FT-08 DB indisponibile durante conferma | completa | `test_database_cade.py`: ft 08 il database cade durante la conferma<br>`test_pianificazione_api.py`: conferma errori del database simulati mai 500<br>`pianificazione.test.tsx`: errore del server: la conferma può essere arrivata, non si dice «non eseguita» e il nuovo invio usa la stessa chiave<br>`pianificazione.test.tsx`: rete: il retry riusa la stessa Idempotency-Key e non dichiara nulla; con un corpo diverso la chiave cambia |
 | FT-09 Migrazione incompatibile o release errata | parziale | `test_integrity.py`: migrations upgrade downgrade upgrade<br>`test_cancelli_ci.py`: la release passa da tutta la ci e non pubblica nulla |
 | FT-10 Backup incompleto/WAL arretrato | parziale | `test_metriche.py`: backup failure keeps last success<br>`compose_smoke.sh`: coda bloccata e backup fallito arrivano |
 | FT-11 Restore DB/oggetti/chiavi | parziale | `test_backup_oggetti.py`: copy and restore after loss<br>`test_backup_oggetti.py`: consistency flags missing orphan and altered<br>`compose_smoke.sh`: PASS: database ripristinato al punto scelto |
@@ -369,8 +358,8 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | UA-10 Direzione | completa | `hub.spec.ts`: UA-10, statistiche: la Direzione calcola sulle due sedi, le sedi una per volta fanno il totale, l'ufficio non ha la voce<br>`hub.spec.ts`: UA-10, statistiche: le sedi a confronto e i giorni uno per uno tornano con il totale, la vista salvata si ritrova al nuovo accesso<br>`hub.spec.ts`: UA-10, statistiche: un numero si approfondisce fino a una sede, un modello prepara in coda il report e il file ha gli stessi numeri |
 | UA-11 Direzione/admin autorizzato | parziale | `test_privacy_delegata.py`: l amministrativo delegato esporta in sede e non oltre<br>`test_permessi_api.py`: delega per sede effetto revoca e nessuna estensione<br>`test_sicurezza_api.py`: ca sec 009 01 cross tenant e cambio permesso evento protetto e alert alla direzione<br>`gestione.test.tsx`: deleghe: concessione di configurazione sulla sede A con conferma e If-Match, poi revoca |
 | UA-12 Gestore piattaforma/Direzione | parziale | `hub.spec.ts`: UA-12: il gestore attiva un'azienda, la sua Direzione entra e non vede i dati delle altre<br>`test_onboarding_api.py`: tv cfg 010 interrompere riprendere avvio impedito completare |
-| ARCH-VAL-001 Avviare calcolo pesante e misurare API con carico concorrente. | parziale | `benchmark_carico.py`: def insieme<br>`test_jobs.py`: p1 served while p4 saturated and p4 not starved<br>`test_statistiche_api.py`: ca rep 009 mentre si calcola le urgenze passano e la coda ha un limite<br>`test_architettura.py`: heavy work in workers does not block api |
-| ARCH-VAL-002 Saturare P4, poi inoltrare P1 e P2. | parziale | `test_jobs.py`: p1 served while p4 saturated and p4 not starved<br>`compose_smoke.sh`: worker scalato senza riavviare |
+| ARCH-VAL-001 Avviare calcolo pesante e misurare API con carico concorrente. | completa | `test_piu_processi.py`: un avviso arriva una volta a chiunque qualunque processo lo tenga<br>`test_piu_processi.py`: chi perde un ambito lo perde su ogni processo<br>`test_piu_processi.py`: le misure sommano i processi e sopravvivono a chi le espone<br>`test_piu_processi.py`: un posto per azienda e due in tutto anche fra processi<br>`benchmark_carico.py`: def insieme<br>`test_jobs.py`: p1 served while p4 saturated and p4 not starved<br>`test_statistiche_api.py`: ca rep 009 mentre si calcola le urgenze passano e la coda ha un limite<br>`test_architettura.py`: heavy work in workers does not block api |
+| ARCH-VAL-002 Saturare P4, poi inoltrare P1 e P2. | completa | `benchmark_limite.py`: def lavori<br>`test_jobs.py`: p1 served while p4 saturated and p4 not starved<br>`compose_smoke.sh`: worker scalato senza riavviare |
 | ARCH-VAL-003 Confermare due proposte incompatibili per medesimo operatore/mezzo simultaneamente. | completa | `test_occupazioni.py`: sc 03 11 conferme concorrenti dello stesso mezzo vince una<br>`test_occupazioni.py`: sc 03 11 conferme concorrenti dello stesso operatore<br>`test_pianificazione_api.py`: hub 011 sc 03 11 dieci ripetizioni un 200 e un 409 mai 500 |
 | ARCH-VAL-004 Importare nuovo Excel che rende non fattibile visita confermata. | completa | `test_conflitti_api.py`: vis 001 import incompatibile non annulla la confermata e la segnala<br>`test_conflitti_api.py`: import con un rimedio vero |
 | ARCH-VAL-005 Tentare letture e scritture cross-tenant con ID indovinati, link o scope alterato. | completa | `test_isolamento_cross_tenant.py`: db ogni azienda vede solo le proprie righe<br>`test_tenant_percorso.py`: dinamico ogni rotta con il tenant di un altro e 404 uniforme senza effetti<br>`test_allegati.py`: signed links expire and are bound to tenant<br>`test_isolamento_cross_tenant.py`: db scrittura cross tenant negata |
@@ -388,7 +377,7 @@ Generata da [mappa_prove.toml](mappa_prove.toml) con `python3 scripts/check_mapp
 | ARCH-VAL-017 Indisponibilità Routes e aumento richieste provider. | completa | `test_stime_api.py`: opt 016 int 13 servizio fermo senza stime valide<br>`test_stime_api.py`: una risposta senza durata non diventa zero<br>`test_stime_api.py`: opt 016 servizio fermo con stime ancora valide<br>`test_integrazioni.py`: cost increase is measured but never cuts calls<br>`compose_smoke.sh`: promtool prometheus test rules |
 | ARCH-VAL-018 Inviare GPS obsoleto/duplicato e simulare tracker irraggiungibile. | completa | `test_mezzi_in_giro_api.py`: un dato vecchio futuro o di altri non entra<br>`test_mezzi_in_giro_api.py`: ca ops 010 segnale perso e ritrovato<br>`test_mezzi_in_giro_api.py`: ca ops 009 e sec 010 una riga per mezzo e nessuno storico |
 | ARCH-VAL-019 Terminare solver con e senza incumbent; forzare proposta non valida. | completa | `test_motore.py`: tempo scaduto con soluzione la propone valida e lo dice<br>`test_motore.py`: tempo scaduto senza soluzione non e mai impossibile<br>`test_motore.py`: un piano che il validatore rifiuta non esce e l esito e errore |
-| ARCH-VAL-020 Verificare logs/traces e cardinalità metriche sotto stress. | parziale | `test_osservabilita.py`: forbidden keys removed and url credentials masked<br>`compose_smoke.sh`: nessuna password nei log<br>`test_metriche.py`: api metric labels are low cardinality |
+| ARCH-VAL-020 Verificare logs/traces e cardinalità metriche sotto stress. | completa | `benchmark_limite.py`: def registri<br>`test_osservabilita.py`: forbidden keys removed and url credentials masked<br>`compose_smoke.sh`: nessuna password nei log<br>`test_metriche.py`: api metric labels are low cardinality |
 | ARCH-VAL-021 Restore DB/file e confronto con eventi, revoche e cancellazioni successive. | parziale | `compose_smoke.sh`: PASS: database ripristinato al punto scelto<br>`test_backup_oggetti.py`: consistency flags missing orphan and altered<br>`test_riconciliazione_cancellazioni.py`: dopo il ripristino il dato ricompare e la riconciliazione lo anonimizza di nuovo<br>`compose_smoke.sh`: MISURA: RPO |
 | ARCH-VAL-022 Ricreare container e scalare worker in staging. | parziale | `compose_smoke.sh`: dato conservato dopo la ricreazione<br>`compose_smoke.sh`: worker scalato senza riavviare<br>`compose_smoke.sh`: ha un volume proprio |
 | ARCH-VAL-023 Fallire test CI, migrazione e simulazione rollback. | parziale | `test_cancelli_ci.py`: un solo controllo non verde ferma l unione<br>`test_cancelli_ci.py`: la release passa da tutta la ci e non pubblica nulla<br>`test_integrity.py`: migrations upgrade downgrade upgrade |

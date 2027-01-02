@@ -9,10 +9,10 @@ replica → WebSocket dei client autorizzati per quel tenant e ambito.
 - Deduplica: un evento già inviato su una connessione (id ≤ ultimo inviato) non si rinvia; un relay
   caduto dopo la pubblicazione e prima della marcatura produce solo duplicati innocui.
 - Autorizzazione di ogni consegna: l'autenticatore verifica l'identita del ticket (`consentito`); le
-  riduzioni dei permessi sono applicate alle connessioni DI QUESTA REPLICA da chi le esegue, dopo il commit
-  (`revoca_account`, `rivaluta_account`). Nessuna rilettura del database a ogni consegna e nessuna revoca fra
-  repliche: e un residuo dichiarato di W-SEC-004. Le altre repliche rivalutano a ogni richiesta REST e a ogni
-  nuovo collegamento o sottoscrizione.
+  riduzioni dei permessi sono applicate alle connessioni aperte da chi le esegue, dopo il commit
+  (`revoca_account`, `rivaluta_account`): subito nel suo processo, e negli altri con lo scambio `hcm.revoche`
+  (DEC-217). Nessuna rilettura del database a ogni consegna. Se il broker e fermo, gli altri processi se ne
+  accorgono al ricontrollo della connessione, entro 60 secondi.
 - Il messaggio pubblico non contiene payload: solo id, tipo, aggregato, versione e ora.
 """
 
@@ -161,7 +161,8 @@ def relay_tutti(
 
 def pubblica_revoca(broker_url: str, messaggio: dict[str, str]) -> None:
     """Pubblica una revoca di sessione sullo scambio fanout, con conferma del broker. Solo id opachi:
-    `t` (azienda), `s` (sessione) oppure `a` (account) con `tranne` (sessione da lasciare)."""
+    `t` (azienda), `s` (sessione) oppure `a` (account) con `x` (sessione da lasciare); `k` dice che cosa fare
+    se non e una chiusura: `wipe`, `azienda`, `permessi` (rileggi gli ambiti di `a`), `sedi` (di tutti)."""
     # Tentativi e attese brevi: un broker irraggiungibile non deve bloccare la risposta di una revoca.
     with Connection(broker_url, connect_timeout=2, transport_options={"confirm_publish": True}) as broker:
         broker.Producer(serializer="json").publish(
@@ -328,8 +329,7 @@ class Hub:
         """Chiude i WebSocket dell'account (sospensione, disattivazione). Solo di questo tenant e account.
         `tranne`: id di una sessione da lasciare aperta (revoca delle altre sessioni).
 
-        Vale per le connessioni di questa replica; le altre repliche le chiude la verifica periodica del
-        WebSocket (residuo: scambio di revoca fra repliche).
+        Vale per le connessioni di questo processo; le altre le raggiunge lo scambio `hcm.revoche`.
         """
         da_chiudere = [
             c
@@ -369,9 +369,8 @@ class Hub:
         `scope_changed`: da quel momento nessun altro evento di quell'ambito arriva alla connessione.
         Una connessione il cui ticket ha una `auth_revision` diversa da `revisione` (l'attuale dell'account:
         e avanzata, quindi il ticket non vale piu) si chiude, come `revoca_account`. Vale per le connessioni
-        di questa replica; le altre rivalutano a ogni richiesta REST, collegamento e sottoscrizione (nessun
-        controllo a ogni consegna fra repliche: residuo di W-SEC-004). Restituisce quante connessioni sono
-        state toccate.
+        di questo processo; le altre le raggiunge lo scambio `hcm.revoche`. Restituisce quante connessioni
+        sono state toccate.
         """
         toccate = 0
         connessioni = [

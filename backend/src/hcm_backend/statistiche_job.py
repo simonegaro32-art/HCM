@@ -19,7 +19,6 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from hcm_backend import account, contesto, identita, jobs, statistiche, statistiche_report
-from hcm_backend.realtime import Sessione
 
 # VALORI PROVVISORI (TBD-STAT-08): in tutto meno della presa del lavoro (`jobs.LEASE_SECONDI`)
 LETTURA_MS, TOTALE_MS = 60_000, 240_000
@@ -49,8 +48,7 @@ async def _calcola(conn: AsyncConnection, t: uuid.UUID, i: uuid.UUID) -> str:
     if r is None:  # scaduto, cancellato con l'account, o gia fatto da una consegna precedente
         return "niente_da_fare"
     adesso = datetime.now(UTC)
-    chi = Sessione(id="lavoro", tenant_id=t, account_id=r.account_id, da_ticket=False)
-    attore = await identita.carica_attore_corrente(conn, chi, r.account_id, adesso)
+    attore = await identita.carica_attore_corrente(conn, t, r.account_id, adesso)
     if attore is None:
         raise account.NonConsentito("account_non_attivo")
     try:

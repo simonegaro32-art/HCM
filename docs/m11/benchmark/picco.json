@@ -1,0 +1,712 @@
+{
+ "che": "picco",
+ "misura": "grande",
+ "versione_dati": 1,
+ "ambiente": {
+  "commit": "ace38096ce906cb10a0c72553bc5ff26e784dd68",
+  "modifiche_locali": true,
+  "quando": "2027-01-02T11:06:12+00:00",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "architettura": "x86_64",
+  "cpu_disponibili": 4,
+  "ram_mb": 16087,
+  "sistema": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "ortools": "9.15.6755",
+  "thread_del_solver": 1,
+  "processi_insieme": 1,
+  "viaggi": "matrice finta",
+  "parametri": {
+   "TETTO_SECONDI": 5.0,
+   "QUOTA_CONTROLLO": 0.1,
+   "VISITE_PER_SOLVER": 10,
+   "FORME_MASSIME": 6000,
+   "QUOTA_ELENCHI": 0.5,
+   "SECONDI_A_LETTERALE": 4e-05,
+   "GIRI_A_VUOTO": 40,
+   "TOLLERANZA": 10,
+   "SEME": 7,
+   "LETTERALI_MASSIMI": 150000,
+   "QUOTA_TERRITORIO": 0.6,
+   "CONSERVATI_TERRITORIO": 40,
+   "C_VIAGGIO": 1,
+   "C_ATTESA": 1,
+   "ATTESA_LUNGA_MIN": 30
+  },
+  "config_hash": "dba07c5ecb11dfe4b8b7b3c5ee978d7c404ef63c5aa594261b45eee534ad4ff9"
+ },
+ "processi_del_server": 3,
+ "telefoni": 150,
+ "accessi": 60,
+ "smaltito_in_s": 16.0,
+ "picco": {
+  "accesso": {
+   "misure": 60,
+   "p50_s": 7.157,
+   "p95_s": 9.596,
+   "max_s": 10.683,
+   "esiti": {
+    "ok": 47,
+    "429": 13
+   }
+  },
+  "coda di un telefono": {
+   "misure": 150,
+   "p50_s": 11.732,
+   "p95_s": 13.934,
+   "max_s": 14.065,
+   "esiti": {
+    "ok": 150
+   }
+  },
+  "coda rimandata": {
+   "misure": 75,
+   "p50_s": 1.328,
+   "p95_s": 2.514,
+   "max_s": 3.005,
+   "esiti": {
+    "ok": 75
+   }
+  },
+  "tutte le pagine": {
+   "misure": 285,
+   "p50_s": 9.984,
+   "p95_s": 13.875,
+   "max_s": 14.065,
+   "esiti": {
+    "ok": 272,
+    "429": 13
+   }
+  }
+ },
+ "altri_prima": {
+  "agenda dell'operatore": {
+   "misure": 73,
+   "p50_s": 0.099,
+   "p95_s": 0.248,
+   "max_s": 0.464,
+   "esiti": {
+    "ok": 73
+   }
+  },
+  "avvisi": {
+   "misure": 9,
+   "p50_s": 0.019,
+   "p95_s": 0.061,
+   "max_s": 0.061,
+   "esiti": {
+    "ok": 9
+   }
+  },
+  "conferma di una visita": {
+   "misure": 4,
+   "p50_s": 0.293,
+   "p95_s": 0.444,
+   "max_s": 0.444,
+   "esiti": {
+    "ok": 4
+   }
+  },
+  "conversazioni": {
+   "misure": 7,
+   "p50_s": 0.124,
+   "p95_s": 0.178,
+   "max_s": 0.178,
+   "esiti": {
+    "ok": 7
+   }
+  },
+  "conversazioni dell'operatore": {
+   "misure": 34,
+   "p50_s": 0.034,
+   "p95_s": 0.077,
+   "max_s": 0.308,
+   "esiti": {
+    "ok": 34
+   }
+  },
+  "messaggi con una parola comune": {
+   "misure": 1,
+   "p50_s": 0.116,
+   "p95_s": 0.116,
+   "max_s": 0.116,
+   "esiti": {
+    "ok": 1
+   }
+  },
+  "messaggi di un operatore": {
+   "misure": 3,
+   "p50_s": 0.215,
+   "p95_s": 0.467,
+   "max_s": 0.467,
+   "esiti": {
+    "ok": 3
+   }
+  },
+  "messaggio inviato": {
+   "misure": 3,
+   "p50_s": 0.03,
+   "p95_s": 0.031,
+   "max_s": 0.031,
+   "esiti": {
+    "ok": 3
+   }
+  },
+  "operatori": {
+   "misure": 4,
+   "p50_s": 0.018,
+   "p95_s": 0.28,
+   "max_s": 0.28,
+   "esiti": {
+    "ok": 4
+   }
+  },
+  "orari per una visita": {
+   "misure": 4,
+   "p50_s": 0.832,
+   "p95_s": 1.58,
+   "max_s": 1.58,
+   "esiti": {
+    "ok": 4
+   }
+  },
+  "pazienti per cognome": {
+   "misure": 2,
+   "p50_s": 0.025,
+   "p95_s": 0.042,
+   "max_s": 0.042,
+   "esiti": {
+    "ok": 2
+   }
+  },
+  "profilo dell'operatore": {
+   "misure": 11,
+   "p50_s": 0.032,
+   "p95_s": 0.299,
+   "max_s": 0.299,
+   "esiti": {
+    "ok": 11
+   }
+  },
+  "quadro della sede": {
+   "misure": 11,
+   "p50_s": 0.094,
+   "p95_s": 0.149,
+   "max_s": 0.149,
+   "esiti": {
+    "ok": 11
+   }
+  },
+  "ricerca dell'operatore": {
+   "misure": 12,
+   "p50_s": 0.093,
+   "p95_s": 0.209,
+   "max_s": 0.209,
+   "esiti": {
+    "ok": 12
+   }
+  },
+  "ricerca generale": {
+   "misure": 3,
+   "p50_s": 0.177,
+   "p95_s": 0.27,
+   "max_s": 0.27,
+   "esiti": {
+    "ok": 3
+   }
+  },
+  "richiesta pronta": {
+   "misure": 4,
+   "p50_s": 0.072,
+   "p95_s": 0.093,
+   "max_s": 0.093,
+   "esiti": {
+    "ok": 4
+   }
+  },
+  "richiesta salvata": {
+   "misure": 4,
+   "p50_s": 0.033,
+   "p95_s": 0.083,
+   "max_s": 0.083,
+   "esiti": {
+    "ok": 4
+   }
+  },
+  "richieste": {
+   "misure": 3,
+   "p50_s": 0.059,
+   "p95_s": 0.072,
+   "max_s": 0.072,
+   "esiti": {
+    "ok": 3
+   }
+  },
+  "statistiche di un mese, una sede": {
+   "misure": 1,
+   "p50_s": 1.402,
+   "p95_s": 1.402,
+   "max_s": 1.402,
+   "esiti": {
+    "ok": 1
+   }
+  },
+  "turni della settimana": {
+   "misure": 2,
+   "p50_s": 0.033,
+   "p95_s": 0.034,
+   "max_s": 0.034,
+   "esiti": {
+    "ok": 2
+   }
+  },
+  "tutte le pagine": {
+   "misure": 203,
+   "p50_s": 0.07,
+   "p95_s": 0.264,
+   "max_s": 0.467,
+   "esiti": {
+    "ok": 203
+   }
+  },
+  "visite del giorno": {
+   "misure": 6,
+   "p50_s": 0.057,
+   "p95_s": 0.1,
+   "max_s": 0.1,
+   "esiti": {
+    "ok": 6
+   }
+  },
+  "visite della settimana": {
+   "misure": 3,
+   "p50_s": 0.074,
+   "p95_s": 0.076,
+   "max_s": 0.076,
+   "esiti": {
+    "ok": 3
+   }
+  },
+  "visite di una richiesta": {
+   "misure": 4,
+   "p50_s": 0.066,
+   "p95_s": 0.068,
+   "max_s": 0.068,
+   "esiti": {
+    "ok": 4
+   }
+  }
+ },
+ "altri_durante": {
+  "agenda dell'operatore": {
+   "misure": 32,
+   "p50_s": 0.837,
+   "p95_s": 4.53,
+   "max_s": 4.535,
+   "esiti": {
+    "ok": 32
+   }
+  },
+  "conversazioni": {
+   "misure": 5,
+   "p50_s": 2.217,
+   "p95_s": 4.566,
+   "max_s": 4.566,
+   "esiti": {
+    "ok": 5
+   }
+  },
+  "conversazioni dell'operatore": {
+   "misure": 10,
+   "p50_s": 0.575,
+   "p95_s": 1.761,
+   "max_s": 1.761,
+   "esiti": {
+    "ok": 10
+   }
+  },
+  "messaggi con una parola comune": {
+   "misure": 2,
+   "p50_s": 0.586,
+   "p95_s": 1.515,
+   "max_s": 1.515,
+   "esiti": {
+    "ok": 2
+   }
+  },
+  "messaggi di un operatore": {
+   "misure": 4,
+   "p50_s": 4.997,
+   "p95_s": 6.45,
+   "max_s": 6.45,
+   "esiti": {
+    "ok": 4
+   }
+  },
+  "operatori": {
+   "misure": 1,
+   "p50_s": 0.667,
+   "p95_s": 0.667,
+   "max_s": 0.667,
+   "esiti": {
+    "ok": 1
+   }
+  },
+  "orari per una visita": {
+   "misure": 3,
+   "p50_s": 4.965,
+   "p95_s": 7.358,
+   "max_s": 7.358,
+   "esiti": {
+    "ok": 3
+   }
+  },
+  "pazienti per cognome": {
+   "misure": 2,
+   "p50_s": 0.249,
+   "p95_s": 3.504,
+   "max_s": 3.504,
+   "esiti": {
+    "ok": 2
+   }
+  },
+  "profilo dell'operatore": {
+   "misure": 7,
+   "p50_s": 2.054,
+   "p95_s": 2.854,
+   "max_s": 2.854,
+   "esiti": {
+    "ok": 7
+   }
+  },
+  "quadro della sede": {
+   "misure": 4,
+   "p50_s": 0.312,
+   "p95_s": 4.959,
+   "max_s": 4.959,
+   "esiti": {
+    "ok": 4
+   }
+  },
+  "ricerca dell'operatore": {
+   "misure": 8,
+   "p50_s": 0.231,
+   "p95_s": 2.903,
+   "max_s": 2.903,
+   "esiti": {
+    "ok": 8
+   }
+  },
+  "ricerca generale": {
+   "misure": 1,
+   "p50_s": 1.196,
+   "p95_s": 1.196,
+   "max_s": 1.196,
+   "esiti": {
+    "ok": 1
+   }
+  },
+  "richiesta pronta": {
+   "misure": 3,
+   "p50_s": 0.153,
+   "p95_s": 0.627,
+   "max_s": 0.627,
+   "esiti": {
+    "ok": 3
+   }
+  },
+  "richiesta salvata": {
+   "misure": 3,
+   "p50_s": 1.579,
+   "p95_s": 2.546,
+   "max_s": 2.546,
+   "esiti": {
+    "ok": 3
+   }
+  },
+  "richieste": {
+   "misure": 2,
+   "p50_s": 0.242,
+   "p95_s": 0.357,
+   "max_s": 0.357,
+   "esiti": {
+    "ok": 2
+   }
+  },
+  "tutte le pagine": {
+   "misure": 91,
+   "p50_s": 0.772,
+   "p95_s": 4.683,
+   "max_s": 6.45,
+   "esiti": {
+    "ok": 91
+   }
+  },
+  "visite del giorno": {
+   "misure": 2,
+   "p50_s": 0.524,
+   "p95_s": 0.772,
+   "max_s": 0.772,
+   "esiti": {
+    "ok": 2
+   }
+  },
+  "visite della settimana": {
+   "misure": 2,
+   "p50_s": 4.519,
+   "p95_s": 4.683,
+   "max_s": 4.683,
+   "esiti": {
+    "ok": 2
+   }
+  },
+  "visite di una richiesta": {
+   "misure": 3,
+   "p50_s": 0.126,
+   "p95_s": 1.032,
+   "max_s": 1.032,
+   "esiti": {
+    "ok": 3
+   }
+  }
+ },
+ "altri_dopo": {
+  "agenda dell'operatore": {
+   "misure": 71,
+   "p50_s": 0.151,
+   "p95_s": 0.354,
+   "max_s": 0.412,
+   "esiti": {
+    "ok": 71
+   }
+  },
+  "avvisi": {
+   "misure": 10,
+   "p50_s": 0.017,
+   "p95_s": 0.06,
+   "max_s": 0.06,
+   "esiti": {
+    "ok": 10
+   }
+  },
+  "conferma di una visita": {
+   "misure": 6,
+   "p50_s": 0.308,
+   "p95_s": 1.024,
+   "max_s": 1.024,
+   "esiti": {
+    "ok": 6
+   }
+  },
+  "conversazioni": {
+   "misure": 9,
+   "p50_s": 0.11,
+   "p95_s": 0.149,
+   "max_s": 0.149,
+   "esiti": {
+    "ok": 9
+   }
+  },
+  "conversazioni dell'operatore": {
+   "misure": 46,
+   "p50_s": 0.034,
+   "p95_s": 0.321,
+   "max_s": 0.448,
+   "esiti": {
+    "ok": 46
+   }
+  },
+  "messaggi con una parola comune": {
+   "misure": 4,
+   "p50_s": 0.099,
+   "p95_s": 0.131,
+   "max_s": 0.131,
+   "esiti": {
+    "ok": 4
+   }
+  },
+  "messaggi di un operatore": {
+   "misure": 11,
+   "p50_s": 0.031,
+   "p95_s": 1.03,
+   "max_s": 1.03,
+   "esiti": {
+    "ok": 11
+   }
+  },
+  "messaggio inviato": {
+   "misure": 5,
+   "p50_s": 0.022,
+   "p95_s": 0.062,
+   "max_s": 0.062,
+   "esiti": {
+    "ok": 5
+   }
+  },
+  "mezzi": {
+   "misure": 3,
+   "p50_s": 0.03,
+   "p95_s": 0.146,
+   "max_s": 0.146,
+   "esiti": {
+    "ok": 3
+   }
+  },
+  "orari per una visita": {
+   "misure": 5,
+   "p50_s": 2.888,
+   "p95_s": 3.99,
+   "max_s": 3.99,
+   "esiti": {
+    "ok": 5
+   }
+  },
+  "pazienti per cognome": {
+   "misure": 8,
+   "p50_s": 0.021,
+   "p95_s": 0.063,
+   "max_s": 0.063,
+   "esiti": {
+    "ok": 8
+   }
+  },
+  "profilo dell'operatore": {
+   "misure": 14,
+   "p50_s": 0.015,
+   "p95_s": 0.055,
+   "max_s": 0.055,
+   "esiti": {
+    "ok": 14
+   }
+  },
+  "quadro della sede": {
+   "misure": 12,
+   "p50_s": 0.108,
+   "p95_s": 0.587,
+   "max_s": 0.587,
+   "esiti": {
+    "ok": 12
+   }
+  },
+  "ricerca dell'operatore": {
+   "misure": 9,
+   "p50_s": 0.094,
+   "p95_s": 0.495,
+   "max_s": 0.495,
+   "esiti": {
+    "ok": 9
+   }
+  },
+  "ricerca generale": {
+   "misure": 1,
+   "p50_s": 0.166,
+   "p95_s": 0.166,
+   "max_s": 0.166,
+   "esiti": {
+    "ok": 1
+   }
+  },
+  "richiesta pronta": {
+   "misure": 4,
+   "p50_s": 0.072,
+   "p95_s": 0.08,
+   "max_s": 0.08,
+   "esiti": {
+    "ok": 4
+   }
+  },
+  "richiesta salvata": {
+   "misure": 4,
+   "p50_s": 0.031,
+   "p95_s": 0.07,
+   "max_s": 0.07,
+   "esiti": {
+    "ok": 4
+   }
+  },
+  "richieste": {
+   "misure": 1,
+   "p50_s": 0.014,
+   "p95_s": 0.014,
+   "max_s": 0.014,
+   "esiti": {
+    "ok": 1
+   }
+  },
+  "statistiche di un mese, tutte le sedi": {
+   "misure": 1,
+   "p50_s": 3.662,
+   "p95_s": 3.662,
+   "max_s": 3.662,
+   "esiti": {
+    "ok": 1
+   }
+  },
+  "statistiche di un mese, una sede": {
+   "misure": 3,
+   "p50_s": 1.404,
+   "p95_s": 1.766,
+   "max_s": 1.766,
+   "esiti": {
+    "ok": 3
+   }
+  },
+  "turni della settimana": {
+   "misure": 1,
+   "p50_s": 0.023,
+   "p95_s": 0.023,
+   "max_s": 0.023,
+   "esiti": {
+    "ok": 1
+   }
+  },
+  "tutte le pagine": {
+   "misure": 240,
+   "p50_s": 0.078,
+   "p95_s": 0.354,
+   "max_s": 1.03,
+   "esiti": {
+    "ok": 240
+   }
+  },
+  "visite del giorno": {
+   "misure": 10,
+   "p50_s": 0.058,
+   "p95_s": 0.43,
+   "max_s": 0.43,
+   "esiti": {
+    "ok": 10
+   }
+  },
+  "visite della settimana": {
+   "misure": 7,
+   "p50_s": 0.078,
+   "p95_s": 0.127,
+   "max_s": 0.127,
+   "esiti": {
+    "ok": 7
+   }
+  },
+  "visite di una richiesta": {
+   "misure": 4,
+   "p50_s": 0.06,
+   "p95_s": 0.074,
+   "max_s": 0.074,
+   "esiti": {
+    "ok": 4
+   }
+  }
+ },
+ "esiti_dei_telefoni": {
+  "applied": 1313,
+  "conflict": 115
+ },
+ "controllo": {
+  "messaggi_mandati": 1200,
+  "messaggi_persi": 0,
+  "messaggi_doppi": 0,
+  "arrivi_mandati": 228,
+  "arrivi_registrati": 228,
+  "arrivi_doppi": 0
+ }
+}

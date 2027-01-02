@@ -6,6 +6,9 @@
   processo di backup (`registra_backup`).
 Etichette a bassa cardinalità: mai ID di tenant, pazienti, operatori, visite o sessioni.
 
+- Piu processi dell'API (DEC-217): con `PROMETHEUS_MULTIPROC_DIR` ogni processo scrive i suoi conti in quella
+  cartella e uno solo li espone, sommati. Se quel processo muore, la porta passa a chi lo sostituisce.
+
 Uso: python -m hcm_backend.metriche serve [--porta 9100]
      python -m hcm_backend.metriche backup --esito ok|fallito
 """
@@ -13,6 +16,7 @@ Uso: python -m hcm_backend.metriche serve [--porta 9100]
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import signal
@@ -22,8 +26,9 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from prometheus_client import REGISTRY, Counter, Histogram, start_http_server
+from prometheus_client import REGISTRY, CollectorRegistry, Counter, Histogram, start_http_server
 from prometheus_client.core import GaugeMetricFamily
+from prometheus_client.multiprocess import MultiProcessCollector
 from prometheus_client.registry import Collector
 
 from hcm_backend import osservabilita
@@ -130,8 +135,19 @@ class StatoCode(Collector):
         yield raggiungibile
 
 
-def avvia_server(porta: int) -> None:
-    start_http_server(porta, addr="0.0.0.0")  # noqa: S104 (rete interna del container, porta non pubblicata)
+def avvia_server(porta: int) -> bool:
+    """Espone le misure. Con piu processi dell'API lo fa il primo che arriva; gli altri danno False."""
+    insieme = bool(os.environ.get("PROMETHEUS_MULTIPROC_DIR"))
+    registro = CollectorRegistry() if insieme else REGISTRY
+    if insieme:
+        MultiProcessCollector(registro)
+    try:
+        start_http_server(porta, addr="0.0.0.0", registry=registro)  # noqa: S104 (rete interna del container)
+    except OSError as exc:
+        if insieme and exc.errno == errno.EADDRINUSE:
+            return False
+        raise
+    return True
 
 
 def serve(porta: int) -> None:

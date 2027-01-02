@@ -166,6 +166,11 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
       return;
     }
     if (e.tipo === "scaduta") { setErrore(fallimentoRef.current(e, "La conferma")); return; }
+    // Errore del server (per esempio il database caduto mentre salvava): la visita può esserci già. Mai «non eseguita».
+    if (e.problema.stato >= 500) {
+      setErrore("Attenzione: il server ha avuto un problema. Non sappiamo se la conferma è arrivata. Premi di nuovo «Conferma le visite» tra poco: non crea visite doppie. Se vuoi essere sicuro, controlla le visite della richiesta.");
+      return;
+    }
     setErrore(testoErrorePian(e.problema, "La conferma"));
     setViolazioni(e.problema.violazioni ?? []);
     setAggiornare(serveAggiornare(e.problema));

@@ -27,6 +27,8 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from hcm_backend import osservabilita
@@ -120,6 +122,17 @@ def risposta(
 
 
 PrimaDellaValidazione = Callable[[Request, RequestValidationError], Awaitable[JSONResponse | None]]
+
+
+def database_assente(exc: BaseException) -> bool:
+    """Il database non risponde (spento, in riavvio, connessione caduta) o non da connessioni in tempo."""
+    if isinstance(exc, PoolTimeout):
+        return True
+    if not isinstance(exc, OperationalError):
+        return False
+    # Senza SQLSTATE la connessione non c'e; 08 connessione, 57P spegnimento e riavvio, 53300 posti finiti.
+    sqlstate = str(getattr(exc.orig, "sqlstate", "") or "")
+    return not sqlstate or sqlstate.startswith(("08", "57P", "53300"))
 
 
 def installa(app: FastAPI, prima: PrimaDellaValidazione | None = None) -> None:

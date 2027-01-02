@@ -1,0 +1,250 @@
+{
+ "che": "guasti",
+ "misura": "grande",
+ "versione_dati": 1,
+ "ambiente": {
+  "commit": "ace38096ce906cb10a0c72553bc5ff26e784dd68",
+  "modifiche_locali": true,
+  "quando": "2027-01-02T11:17:19+00:00",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "architettura": "x86_64",
+  "cpu_disponibili": 4,
+  "ram_mb": 16087,
+  "sistema": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "ortools": "9.15.6755",
+  "thread_del_solver": 1,
+  "processi_insieme": 1,
+  "viaggi": "matrice finta",
+  "parametri": {
+   "TETTO_SECONDI": 5.0,
+   "QUOTA_CONTROLLO": 0.1,
+   "VISITE_PER_SOLVER": 10,
+   "FORME_MASSIME": 6000,
+   "QUOTA_ELENCHI": 0.5,
+   "SECONDI_A_LETTERALE": 4e-05,
+   "GIRI_A_VUOTO": 40,
+   "TOLLERANZA": 10,
+   "SEME": 7,
+   "LETTERALI_MASSIMI": 150000,
+   "QUOTA_TERRITORIO": 0.6,
+   "CONSERVATI_TERRITORIO": 40,
+   "C_VIAGGIO": 1,
+   "C_ATTESA": 1,
+   "ATTESA_LUNGA_MIN": 30
+  },
+  "config_hash": "dba07c5ecb11dfe4b8b7b3c5ee978d7c404ef63c5aa594261b45eee534ad4ff9"
+ },
+ "processi_del_server": 3,
+ "servizio delle strade lento": {
+  "fermo_s": 15.0,
+  "richieste_fallite": {},
+  "ultimo_errore_dopo_la_ripresa_s": 0,
+  "dopo": {
+   "misure": 325,
+   "p50_s": 0.27,
+   "p95_s": 0.78,
+   "max_s": 1.284,
+   "esiti": {
+    "ok": 325
+   }
+  },
+  "prima": {
+   "misure": 149,
+   "p50_s": 0.248,
+   "p95_s": 0.718,
+   "max_s": 1.536,
+   "esiti": {
+    "ok": 149
+   }
+  },
+  "conferme": {
+   "conferme_riuscite": 51,
+   "ripetute_perche_incerte": 0,
+   "riuscite_senza_visita": 0,
+   "rifiutate": {},
+   "rifiutate_con_visita": 0,
+   "visite_incomplete": 0
+  },
+  "telefoni": {
+   "messaggi_mandati": 192,
+   "messaggi_persi": 0,
+   "messaggi_doppi": 0,
+   "arrivi_mandati": 24,
+   "arrivi_registrati": 24,
+   "arrivi_doppi": 0
+  },
+  "regole": {
+   "controllate": 51
+  },
+  "lavori": {
+   "mandati": 30,
+   "stati": {
+    "completato": 30
+   },
+   "volte_eseguiti": {
+    "1": 30
+   }
+  },
+  "eventi_non_pubblicati": 0
+ },
+ "processo dei lavori ucciso": {
+  "fermo_s": 15.0,
+  "richieste_fallite": {},
+  "ultimo_errore_dopo_la_ripresa_s": 0,
+  "dopo": {
+   "misure": 363,
+   "p50_s": 0.196,
+   "p95_s": 0.725,
+   "max_s": 1.845,
+   "esiti": {
+    "ok": 363
+   }
+  },
+  "prima": {
+   "misure": 186,
+   "p50_s": 0.176,
+   "p95_s": 0.844,
+   "max_s": 2.016,
+   "esiti": {
+    "ok": 186
+   }
+  },
+  "conferme": {
+   "conferme_riuscite": 75,
+   "ripetute_perche_incerte": 0,
+   "riuscite_senza_visita": 0,
+   "rifiutate": {},
+   "rifiutate_con_visita": 0,
+   "visite_incomplete": 0
+  },
+  "telefoni": {
+   "messaggi_mandati": 192,
+   "messaggi_persi": 0,
+   "messaggi_doppi": 0,
+   "arrivi_mandati": 24,
+   "arrivi_registrati": 24,
+   "arrivi_doppi": 0
+  },
+  "regole": {
+   "controllate": 75
+  },
+  "lavori": {
+   "mandati": 30,
+   "stati": {
+    "completato": 30
+   },
+   "volte_eseguiti": {
+    "1": 30
+   }
+  },
+  "eventi_non_pubblicati": 0
+ },
+ "code ferme": {
+  "fermo_s": 17.7,
+  "richieste_fallite": {},
+  "ultimo_errore_dopo_la_ripresa_s": 0,
+  "dopo": {
+   "misure": 303,
+   "p50_s": 0.157,
+   "p95_s": 0.952,
+   "max_s": 2.144,
+   "esiti": {
+    "ok": 303
+   }
+  },
+  "prima": {
+   "misure": 179,
+   "p50_s": 0.099,
+   "p95_s": 0.518,
+   "max_s": 1.124,
+   "esiti": {
+    "ok": 179
+   }
+  },
+  "conferme": {
+   "conferme_riuscite": 70,
+   "ripetute_perche_incerte": 0,
+   "riuscite_senza_visita": 0,
+   "rifiutate": {},
+   "rifiutate_con_visita": 0,
+   "visite_incomplete": 0
+  },
+  "telefoni": {
+   "messaggi_mandati": 192,
+   "messaggi_persi": 0,
+   "messaggi_doppi": 0,
+   "arrivi_mandati": 24,
+   "arrivi_registrati": 24,
+   "arrivi_doppi": 0
+  },
+  "regole": {
+   "controllate": 70
+  },
+  "lavori": {
+   "mandati": 30,
+   "stati": {
+    "completato": 30
+   },
+   "volte_eseguiti": {
+    "1": 30
+   }
+  },
+  "eventi_non_pubblicati": 0
+ },
+ "database spento di colpo": {
+  "fermo_s": 16.4,
+  "richieste_fallite": {
+   "500": 213,
+   "503": 91
+  },
+  "ultimo_errore_dopo_la_ripresa_s": -0.3,
+  "dopo": {
+   "misure": 303,
+   "p50_s": 0.23,
+   "p95_s": 1.044,
+   "max_s": 2.978,
+   "esiti": {
+    "ok": 303
+   }
+  },
+  "prima": {
+   "misure": 141,
+   "p50_s": 0.199,
+   "p95_s": 1.058,
+   "max_s": 1.73,
+   "esiti": {
+    "ok": 141
+   }
+  },
+  "conferme": {
+   "conferme_riuscite": 46,
+   "ripetute_perche_incerte": 0,
+   "riuscite_senza_visita": 0,
+   "rifiutate": {},
+   "rifiutate_con_visita": 0,
+   "visite_incomplete": 0
+  },
+  "telefoni": {
+   "messaggi_mandati": 192,
+   "messaggi_persi": 0,
+   "messaggi_doppi": 0,
+   "arrivi_mandati": 24,
+   "arrivi_registrati": 24,
+   "arrivi_doppi": 0
+  },
+  "regole": {
+   "controllate": 46
+  },
+  "lavori": {
+   "mandati": 30,
+   "stati": {
+    "completato": 30
+   },
+   "volte_eseguiti": {
+    "1": 30
+   }
+  },
+  "eventi_non_pubblicati": 0
+ }
+}

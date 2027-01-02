@@ -250,19 +250,20 @@ async def _ambito(
 
 
 async def carica_attore_corrente(
-    conn: AsyncConnection, sessione: Sessione, account_id: uuid.UUID, adesso: datetime | None = None
+    conn: AsyncConnection, tenant_id: uuid.UUID, account_id: uuid.UUID, adesso: datetime | None = None
 ) -> Attore | None:
     """Stato attuale di un account della stessa azienda, senza controllo della revisione del ticket.
 
     Serve a rivalutare gli ambiti dei WebSocket di un account dopo una riduzione dei suoi permessi (la
     revisione e appena avanzata: il suo ticket non vale piu per nuove richieste, ma la connessione aperta va
-    ridotta, non solo ignorata). Il tenant viene dalla sessione dell'attore che ha eseguito il comando.
+    ridotta, non solo ignorata). Il tenant viene dalla sessione di chi ha eseguito il comando, anche quando
+    la riduzione arriva da un altro processo dell'API.
     """
-    riga = (await conn.execute(_ATTORE, {"t": sessione.tenant_id, "a": account_id})).one_or_none()
+    riga = (await conn.execute(_ATTORE, {"t": tenant_id, "a": account_id})).one_or_none()
     if riga is None or riga[1] != ATTIVO or riga[0] not in RUOLI:
         return None
     sedi, confine = await _ambito(
-        conn, sessione.tenant_id, account_id, str(riga[0]), riga[3], adesso or datetime.now(UTC)
+        conn, tenant_id, account_id, str(riga[0]), riga[3], adesso or datetime.now(UTC)
     )
-    base = Attore(account_id, sessione.tenant_id, str(riga[0]), sedi, revisione=int(riga[2]), confine=confine)
-    return await _completa(conn, sessione.tenant_id, account_id, base)
+    base = Attore(account_id, tenant_id, str(riga[0]), sedi, revisione=int(riga[2]), confine=confine)
+    return await _completa(conn, tenant_id, account_id, base)

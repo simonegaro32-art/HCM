@@ -131,6 +131,12 @@ for svc in metriche prometheus alertmanager; do
     *"->"*) echo "FAIL: porta di $svc esposta"; exit 1 ;;
   esac
 done
+# Piu processi dell'API (DEC-217): lavorano tutti e le loro misure escono sommate da una porta sola.
+processi="$(dc exec -T api python -c 'import pathlib; print(sum(b"spawn_main" in p.read_bytes() for p in pathlib.Path("/proc").glob("[0-9]*/cmdline")))')"
+[ "$processi" -ge 3 ] || { echo "FAIL: processi dell'API: $processi, attesi almeno 3"; exit 1; }
+misure_api="$(dc exec -T api python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:9101/metrics").read().decode())')"
+grep -q '^hcm_api_durata_secondi_count{' <<<"$misure_api" || { echo "FAIL: misure dell'API non esposte"; exit 1; }
+echo "PASS: $processi processi dell'API, misure sommate"
 # Coda bloccata: si ferma il pool urgente e si mette un messaggio su p1 (id casuali, nessun dato).
 dc stop worker-urgente
 dc exec -T api python -c "import uuid; from hcm_backend import jobs; jobs.pubblica(uuid.uuid4(), uuid.uuid4(), jobs.Priorita.P1)"
