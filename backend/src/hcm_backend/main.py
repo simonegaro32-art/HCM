@@ -106,6 +106,7 @@ from hcm_backend import (
     sincronizzazione,
     statistiche,
     storico,
+    tariffe,
     titolo_offline,
     totp,
     trasferimenti,
@@ -294,6 +295,8 @@ AZIONI_AUDIT = {
     "visite_storia": storico.A_CONSULTAZIONE,
     "statistiche_indicatori": statistiche.A_CONSULTA,
     "statistiche_interroga": statistiche.A_CONSULTA,
+    "tariffe_elenco": tariffe.A_ELENCO,
+    "tariffe_imposta": tariffe.A_IMPOSTA,
     "hub_quadro": cruscotto.A_QUADRO,
     "hub_ricerca": cruscotto.A_RICERCA,
     "hub_disposizione": hub_personale.A_DISPOSIZIONE,
@@ -488,6 +491,7 @@ def create_app(
     servizio_statistiche = (
         statistiche.ServizioStatistiche(engine, registro, orologio) if engine is not None else None
     )
+    servizio_tariffe = tariffe.ServizioTariffe(engine, registro, orologio) if engine is not None else None
     servizio_cruscotto = (
         cruscotto.ServizioCruscotto(engine, registro, orologio) if engine is not None else None
     )
@@ -5365,6 +5369,46 @@ def create_app(
         """Calcola gli indicatori adesso, per un periodo e una o piu sedi del proprio mandato, senza salvarli.
         Un dato che non si puo calcolare ha `value` nullo e il motivo in `quality`, mai zero."""
         return await statistiche_o_503().interroga(sessione, dati)
+
+    # --- Tariffe per costi e ricavi stimati (W-REP-005; HCM-08 API-015; PER-058, mai delegabile) ---
+
+    def tariffe_o_503() -> tariffe.ServizioTariffe:
+        if servizio_tariffe is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_tariffe
+
+    async def solo_direzione_tariffe(sessione: realtime.Sessione = identita_tenant) -> None:
+        await tariffe_o_503().verifica(sessione)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/reporting/rates",
+        response_model=tariffe.TarElenco,
+        tags=["statistiche"],
+        operation_id="tariffe_elenco",
+        responses=ERRORI_LETTURA,
+    )
+    async def tariffe_elenco(sessione: realtime.Sessione = identita_tenant) -> tariffe.TarElenco:
+        """Costo orario per qualifica e per persona, costo al chilometro e ricavo per prestazione,
+        con tutte le date e le correzioni. Solo la Direzione di tutte le sedi."""
+        return await tariffe_o_503().elenco(sessione)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/reporting/rates",
+        response_model=tariffe.TarVoce,
+        status_code=status.HTTP_201_CREATED,
+        tags=["statistiche"],
+        operation_id="tariffe_imposta",
+        dependencies=[Depends(solo_direzione_tariffe)],
+        responses={k: v for k, v in ERRORI_ACCOUNT.items() if k not in (412, 428)},
+    )
+    async def tariffe_imposta(
+        dati: tariffe.TarNuova, sessione: realtime.Sessione = identita_tenant
+    ) -> tariffe.TarVoce:
+        """Una tariffa da una data in poi; `value` nullo = da quel giorno nessuna tariffa.
+        `replaces` dice quale tariffa in vigore si sostituisce, con la stessa data o con un'altra (la data si
+        sposta); se e cambiata, o se la data nuova e gia occupata, 409. Una data passata, nuova o vecchia,
+        chiede `correction_reason`."""
+        return await tariffe_o_503().imposta(sessione, dati)
 
     # --- Registro di sicurezza e alert (W-SEC-009; HCM-08 API-024; solo la Direzione, PER-060) ---
 

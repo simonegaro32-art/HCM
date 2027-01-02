@@ -137,6 +137,25 @@ test("statistiche: la Direzione calcola sulle due sedi, le sedi una per volta fa
   await expect(page.getByText(/^Non misurati: chilometri effettivi/)).toBeVisible();
   await expect(page.getByRole("table", { name: "Operatori per qualifica" })).toBeVisible();
   await expect(page.getByText(/il periodo non è ancora finito/)).toBeVisible();
+  // le tariffe si scrivono una volta e da quel momento i costi ci sono, sugli stessi giri
+  await page.getByRole("button", { name: "Tariffe per costi e ricavi" }).click();
+  const scrivi = async (voce: string, campo: string, euro: string) => {
+    await page.getByRole("button", { name: voce, exact: true }).click();
+    await page.getByLabel(campo, { exact: true }).fill(euro);
+    await page.getByRole("button", { name: "Salva tariffa" }).click();
+    await expect(page.getByText(/^Fatto: /)).toBeVisible();
+  };
+  const qualifiche = page.getByRole("table", { name: "Costo orario per qualifica" }).getByRole("button");
+  await expect(qualifiche.first()).toBeVisible();
+  for (const nome of await qualifiche.evaluateAll((b) => b.map((x) => x.getAttribute("aria-label") ?? ""))) await scrivi(nome, "Euro all'ora", "20,50");
+  await scrivi((await page.getByRole("button", { name: /: Costo al chilometro$/ }).getAttribute("aria-label")) ?? "", "Euro al chilometro", "0,45");
+  await page.getByRole("button", { name: "Torna alle statistiche" }).click();
+  await expect(page.getByText(/hai cambiato le tariffe/)).toBeVisible();
+  await calcola();
+  await expect(page.getByText(/hai cambiato le tariffe/)).toHaveCount(0);
+  for (const nome of [/^Costo diretto stimato/, /^Costo dei chilometri/]) {
+    await expect(page.getByRole("row", { name: nome }).getByRole("cell").first()).toHaveText(/[1-9].*€$/);
+  }
   await page.getByLabel("Ostia").uncheck();
   const una = await calcola();
   await expect(page.getByText(/^Sede: Roma Centro\./)).toBeVisible();

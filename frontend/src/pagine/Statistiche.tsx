@@ -1,4 +1,4 @@
-// Pagina «Statistiche» (UI-REP-01 e UI-REP-02, visite, operatori, mezzi e viaggi; W-REP-001…004, W-REP-006, W-REP-008). Solo la Direzione: la voce di
+// Pagina «Statistiche» (UI-REP-01 e UI-REP-02, UI-REP-04; visite, operatori, mezzi, viaggi, costi; W-REP-001…005, W-REP-006, W-REP-008). Solo la Direzione: la voce di
 // menu si vede a quel ruolo, il server decide (403). Ogni numero dice su quanti fatti è calcolato e che cosa vuol dire; un dato che manca si
 // dice a parole. Nessun calcolo qui: periodo, sedi e filtri mostrati sopra le tabelle sono quelli della risposta, non quelli del modulo.
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -9,8 +9,9 @@ import { Messaggio, Selezione } from "../componenti/moduli";
 import { MOTIVI_ESECUZIONE } from "../hub/testi";
 import { PRIORITA, testoPriorita, TESTO_RETE } from "../richieste/testi";
 import { testoMotivoAnnulla } from "../richieste/varTesti";
+import Tariffe from "../statistiche/Tariffe";
 import {
-  calcola, controllaDate, data, ESITI, giorniDi, GRUPPI, gruppoDi, leggiRegistro, mancaSempre, nomeRiga, oggiIn, ore, percento, PERCHE_MANCA, PERIODI, piuGiorni, SENZA_FILTRI, STATO_PERIODO, suCheCosa, testoErroreStatistiche, NASCOSTO, valore, visiteNote,
+  calcola, controllaDate, data, ESITI, giorniDi, GRUPPI, gruppoDi, leggiRegistro, mancaSempre, nomeRiga, oggiIn, ore, percento, PERCHE_MANCA, PERIODI, piuGiorni, SENZA_FILTRI, STATO_PERIODO, suCheCosa, testoErroreStatistiche, NASCOSTO, valore, visiteNote, euro, suVisite, testoMancanti, type PerPrestazione,
   type Definizione, type Domanda, type EsitoStatistiche, type Periodo, type Qualifica, type Registro,
 } from "../statistiche/api";
 
@@ -37,6 +38,8 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
   const [tipo, setTipo] = useState("");
   const [inCorso, setInCorso] = useState(false);
   const [risposta, setRisposta] = useState<{ esito: EsitoStatistiche; domanda: string } | null>(null);
+  const [tariffe, setTariffe] = useState(false);
+  const [tariffeCambiate, setTariffeCambiate] = useState(false);
   const invio = useRef<AbortController | null>(null);
   const titolo = useRef<HTMLHeadingElement>(null);
   const tenant = profilo.tenant_id;
@@ -80,6 +83,7 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
     setInCorso(false);
     if (r.tipo === "scaduta") return sessioneScaduta();
     if (r.tipo !== "ok") return setErrore(r.tipo === "rete" ? TESTO_RETE("Il calcolo") : testoErroreStatistiche(r.problema));
+    setTariffeCambiate(false);
     setRisposta({ esito: r.dati, domanda: JSON.stringify(domanda) });
   }
 
@@ -91,11 +95,12 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
       </section>
     );
   }
+  if (tariffe) return <Tariffe client={client} tenantId={tenant} sessioneScaduta={sessioneScaduta} suCambiate={() => setTariffeCambiate(true)} suTorna={() => setTariffe(false)} />;
   const vecchia = risposta !== null && risposta.domanda !== JSON.stringify(domanda);
   return (
     <section>
       <h1>Statistiche</h1>
-      <p>Come sono andate le visite in un periodo, per una o più sedi, e quanto sono stati impegnati operatori e mezzi. I numeri si calcolano al momento e non vengono salvati.</p>
+      <p>Come sono andate le visite in un periodo, per una o più sedi, quanto sono stati impegnati operatori e mezzi, e quanto costano e rendono le visite. I numeri si calcolano al momento e non vengono salvati.</p>
       <form onSubmit={(e) => void invia(e)} noValidate>
         <div className="filtri">
           <Selezione id="stat-periodo" etichetta="Periodo" valore={periodo} suCambio={(v) => { if (v === "date" && periodo !== "date") { setDa(giorni.da); setA(giorni.a); } setPeriodo(v as Periodo); }} opzioni={PERIODI} />
@@ -121,12 +126,13 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
           </fieldset>
         )}
         <Messaggio testo={errore} />
-        <div className="azioni"><button type="submit" className="primaria" disabled={inCorso}>{inCorso ? "Calcolo in corso…" : "Calcola"}</button></div>
+        <div className="azioni"><button type="submit" className="primaria" disabled={inCorso}>{inCorso ? "Calcolo in corso…" : "Calcola"}</button><button type="button" disabled={inCorso} onClick={() => setTariffe(true)}>Tariffe per costi e ricavi</button></div>
       </form>
       {risposta && (
         <>
           <h2 className="titolo-statistiche" ref={titolo} tabIndex={-1}>Dal {data(risposta.esito.period_start)} al {data(piuGiorni(risposta.esito.period_end, -1))}</h2>
           {vecchia && <Messaggio testo="Attenzione: hai cambiato periodo, sedi o filtri. I numeri qui sotto sono ancora quelli di prima: premi Calcola per aggiornarli." />}
+          {tariffeCambiate && !vecchia && <Messaggio testo="Attenzione: hai cambiato le tariffe. Costi e ricavi qui sotto sono ancora quelli di prima: premi Calcola per aggiornarli." />}
           <Messaggio testo={STATO_PERIODO[risposta.esito.period_state]} />
           <Risultato esito={risposta.esito} definizioni={registro.items} prestazioni={prestazioni} fuso={fuso} />
         </>
@@ -156,6 +162,9 @@ function Risultato({ esito, definizioni, prestazioni, fuso }: { esito: EsitoStat
         if (righe.length === 0 && mancano.length === 0) return null;
         return (
           <Fragment key={gruppo}>
+            {gruppo === "costi" && righe.length > 0 && <p>I costi sono stime: il piano confermato per le tariffe che hai inserito. Non sono paghe, fatture o contabilità.</p>}
+            {gruppo === "margini" && righe.length > 0 && <p>Qui c'è tutto il costo delle visite con appuntamento nel periodo, anche se il giro comincia prima o finisce dopo. Per questo i numeri possono essere diversi da quelli dei giri.</p>}
+            {gruppo === "margini" && righe.length > 0 && esito.missing_rates && <Mancanti {...testoMancanti(esito.missing_rates)} />}
             {righe.length > 0 && (
               <div className="tabella-statistiche">
                 <table>
@@ -174,11 +183,12 @@ function Risultato({ esito, definizioni, prestazioni, fuso }: { esito: EsitoStat
               </div>
             )}
             {mancano.map((x) => <p key={x.motivo} className="aiuto">{x.titolo}: {x.nomi.map((t) => t.charAt(0).toLowerCase() + t.slice(1)).join(", ")}. {x.perche}</p>)}
+            {gruppo === "margini" && esito.services && <PerPrestazioni righe={esito.services} definizione={perChiave.get("KPI-ECO-09")?.definition} />}
             {gruppo === "operatori" && esito.qualifications && <PerQualifica righe={esito.qualifications} definizione={perChiave.get("KPI-RIS-08")?.definition} />}
           </Fragment>
         );
       })}
-      {filtri.length > 0 && <p>Operatori, mezzi e viaggi non dipendono da prestazione, priorità o tipo di richiesta: togli i filtri per vederli.</p>}
+      {filtri.length > 0 && <p>Operatori, mezzi, viaggi e costi dei giri non dipendono da prestazione, priorità o tipo di richiesta: togli i filtri per vederli.</p>}
       {esito.reasons && (
         <>
           <h3>Perché le visite non sono state completate</h3>
@@ -233,6 +243,46 @@ function PerQualifica({ righe, definizione }: { righe: Qualifica[]; definizione:
       </div>
       <p className="aiuto">{definizione}</p>
       {righe.some((q) => q.hidden.length > 0) && <p className="aiuto">«Non mostrato»: il numero riguarda una persona sola, o permetterebbe di ricavare quello di una persona sola.</p>}
+    </>
+  );
+}
+
+function Mancanti({ costi, ricavi }: { costi: string; ricavi: string }) {
+  return (
+    <>
+      {costi && <Messaggio testo={`Attenzione: per completare i costi manca ${costi}. Inseriscilo da «Tariffe per costi e ricavi».`} />}
+      {ricavi && <p>Senza un ricavo, tutto il periodo o in parte: {ricavi}. Il margine non conta quelle visite.</p>}
+    </>
+  );
+}
+
+function PerPrestazioni({ righe, definizione }: { righe: PerPrestazione[]; definizione: string | undefined }) {
+  if (righe.length === 0) return <p>Nessuna visita chiusa nel periodo, quindi niente costi per prestazione.</p>;
+  const cellaSoldi = (valore: string, note: number, tutte: number) => <td className="numero">{valore}{note > 0 && suVisite(note, tutte) && <span className="aiuto">{suVisite(note, tutte)}</span>}</td>;
+  return (
+    <>
+      <div className="tabella-statistiche prestazioni">
+        <table>
+          <caption>Per prestazione</caption>
+          <thead>
+            <tr>
+              <th scope="col">Prestazione</th><th scope="col" className="numero">Visite completate</th><th scope="col" className="numero">Costo medio</th><th scope="col" className="numero">Ricavo</th>
+              <th scope="col" className="numero">Margine</th><th scope="col" className="numero">Margine in percentuale</th><th scope="col" className="numero">Costo delle visite non riuscite</th>
+            </tr>
+          </thead>
+          <tbody>
+            {righe.map((p, i) => (
+              <tr key={`${p.name}-${i}`}>
+                <th scope="row">{p.name}</th><td className="numero">{p.completed.toLocaleString("it-IT")}</td>
+                {cellaSoldi(euro(p.mean_cost), p.cost_count, p.completed)}{cellaSoldi(euro(p.revenue), p.revenue_count, p.completed)}{cellaSoldi(euro(p.margin), p.margin_count, p.completed)}
+                <td className="numero">{percento(p.margin_rate)}</td>
+                {p.unproductive === 0 ? <td className="numero">Nessuna</td> : cellaSoldi(euro(p.unproductive_cost), p.unproductive_count, p.unproductive)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="aiuto">{definizione}</p>
     </>
   );
 }

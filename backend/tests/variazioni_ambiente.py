@@ -21,7 +21,7 @@ from tests.account_ambiente import Azienda, azienda_nuova
 from tests.auth_ambiente import CHIAVE_TICKET, CHIAVE_TOTP, Banco
 from tests.cataloghi_ambiente import svuota_cataloghi_di_prova
 from tests.operatori_ambiente import svuota_operatori_di_prova
-from tests.parametri_ambiente import Amb, svuota_parametri_di_prova
+from tests.parametri_ambiente import Amb, svuota_parametri_di_prova, svuota_tariffe_di_prova
 from tests.pazienti_ambiente import svuota_pazienti_di_prova
 from tests.pian_ambiente import cerca, conferma, richiesta_pianificabile, se
 from tests.richieste_ambiente import riga, svuota_richieste_di_prova
@@ -47,6 +47,7 @@ def ambiente(owner_dsn: str, app_dsn: str, allegati: Allegati | None = None) -> 
     banco.audit.collega(app)
     with TestClient(app) as client:
         yield Amb(banco, client)
+    svuota_tariffe_di_prova(owner_dsn)
     svuota_richieste_di_prova(owner_dsn)
     svuota_pazienti_di_prova(owner_dsn)
     cons.svuota_conservazione_di_prova(owner_dsn)

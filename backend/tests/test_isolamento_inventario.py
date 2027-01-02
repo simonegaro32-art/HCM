@@ -34,6 +34,7 @@ ATTESE = {
     "device",
     "offline_grant",
     "operational_history_event",
+    "economic_rate_revision",  # W-REP-005 (0070)
     "parameter_revision",  # W-CFG-002 (0027)
     "qualification",  # W-CFG-007 (0028)
     "equipment_type",

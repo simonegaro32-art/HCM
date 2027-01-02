@@ -1,6 +1,7 @@
 """Registro degli indicatori statistici e loro calcolo dai conteggi (W-REP-002; REQ-REP-002, REQ-REP-008; HCM-11 §2, §4, §5;
 STAT-003...007, STAT-017...019; DEC-192, DEC-193; DoR M10 §4) e su operatori, mezzi e viaggi (W-REP-003, W-REP-004; HCM-11 §6, §7;
-STAT-008...010; DEC-195...197; DoR M10 §5).
+STAT-008...010; DEC-195...197; DoR M10 §5) e su costi, ricavi e margini stimati (W-REP-005; HCM-11 §8; STAT-011; DEC-198...200;
+DoR M10 §6).
 
 Parte pura: nessun accesso al database. `statistiche.py` conta i fatti e passa qui i numeri; qui si divide, si
 dice quanto e completo il dato e non si arrotonda. Regole:
@@ -20,11 +21,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-VERSIONE = "1.1.0"
+VERSIONE = "1.2.0"
 
 Misura = Literal[
     "count", "satisfied", "rate", "mean", "total", "planned", "actual", "buffer", "planned_rate", "actual_rate",
-    "difference", "people", "vehicles",
+    "difference", "people", "vehicles", "completed", "unproductive", "open", "unattributed",
 ]  # fmt: skip
 Unita = Literal[
     "richieste",
@@ -39,6 +40,8 @@ Unita = Literal[
     "rientri",
     "persone",
     "mezzi",
+    "euro",
+    "euro_visita",
 ]
 # `periodo`: intervalli tagliati ai confini, non fatti attribuiti a un giorno
 Coorte = Literal["ingresso", "domanda", "appuntamento", "periodo"]
@@ -53,12 +56,14 @@ Gruppo = Literal[
     "operatori",
     "mezzi",
     "viaggi",
+    "costi",
+    "margini",
 ]
 Filtro = Literal["service_id", "priority", "kind"]
 StatoQualita = Literal["complete", "partial", "unavailable", "not_applicable"]
 MotivoQualita = Literal[
     "zero_denominator", "insufficient_coverage", "pending_outcome", "filter_not_supported",
-    "missing_data", "not_measured",
+    "missing_data", "not_measured", "missing_rate",
 ]  # fmt: skip
 
 TUTTI: tuple[Filtro, ...] = ("service_id", "priority", "kind")
@@ -75,7 +80,8 @@ class RepDefinizione(BaseModel):
     label: str
     definition: str
     cohort: Coorte
-    basis: Literal["actual", "planned"]
+    # `estimated`: quantita del piano confermato per le tariffe inserite (STAT-005, STAT-011)
+    basis: Literal["actual", "planned", "estimated"]
     filters: list[Filtro]
 
 
@@ -118,13 +124,40 @@ class RepQualifica(BaseModel):
     hidden: list[Nascosto]
 
 
+class RepPrestazione(BaseModel):
+    """KPI-ECO-09 e KPI-ECO-11 per una prestazione. I totali sono sulle sole visite che li hanno: `*_count` dice quante, su `completed` o
+    `unproductive`. Il margine confronta costo e ricavo delle stesse visite."""
+
+    name: str
+    completed: int
+    cost: float | None
+    mean_cost: float | None
+    cost_count: int
+    revenue: float | None
+    revenue_count: int
+    margin: float | None
+    margin_rate: float | None
+    margin_count: int
+    unproductive: int
+    unproductive_cost: float | None
+    unproductive_count: int
+
+
+class RepTariffaMancante(BaseModel):
+    """Una tariffa da inserire per completare i numeri. `name` nullo: il costo al chilometro, o il costo orario di una persona che nel
+    giro non copre nessun posto."""
+
+    kind: Literal["orario_qualifica", "orario_operatore", "chilometro", "ricavo_prestazione"]
+    name: str | None
+
+
 @dataclass(frozen=True)
 class Voce:
     gruppo: Gruppo
     nome: str
     definizione: str
     coorte: Coorte
-    base: Literal["actual", "planned"] = "actual"
+    base: Literal["actual", "planned", "estimated"] = "actual"
     filtri: tuple[Filtro, ...] = TUTTI
 
 
@@ -171,6 +204,19 @@ REGISTRO: dict[str, Voce] = {
     "KPI-LOG-07": Voce("viaggi", "Differenza di chilometri fra previsto ed effettivo", "Servono i chilometri effettivi.", "periodo", filtri=()),
     "KPI-LOG-08": Voce("viaggi", "Differenza di tempo di viaggio fra previsto ed effettivo", "Servono i tempi di viaggio effettivi.", "periodo", filtri=()),
     "KPI-LOG-09": Voce("viaggi", "Differenza di attesa fra previsto ed effettivo", "Servono le attese effettive.", "periodo", filtri=()),
+    "KPI-ECO-07": Voce("costi", "Costo diretto stimato", "Personale e chilometri dei giri confermati, con le tariffe valide in quei giorni. È una stima: non sono paghe, fatture o contabilità, e non comprende i costi fissi.", "periodo", "estimated", ()),
+    "KPI-ECO-01": Voce("costi", "Costo del personale", "Ore di visita, di viaggio e di attesa per il costo orario della persona o, se non c'è, della qualifica. Pause escluse.", "periodo", "estimated", ()),
+    "KPI-ECO-02": Voce("costi", "Costo delle visite", "Ore previste in visita, contate per persona.", "periodo", "estimated", ()),
+    "KPI-ECO-03": Voce("costi", "Costo del viaggio delle persone", "Ore di viaggio di ogni persona a bordo. Il margine di sicurezza sui viaggi non è nel costo: si mostra a parte.", "periodo", "estimated", ()),
+    "KPI-ECO-04": Voce("costi", "Costo delle attese", "Tempo fra l'arrivo e l'inizio della visita, per ogni persona.", "periodo", "estimated", ()),
+    "KPI-ECO-05": Voce("costi", "Costo dei chilometri", "Chilometri previsti per il costo al chilometro, una volta per mezzo. Per ora i chilometri sono stime in linea d'aria.", "periodo", "estimated", ()),
+    "KPI-ECO-06": Voce("costi", "Costo logistico", "Viaggio delle persone, attese e chilometri insieme.", "periodo", "estimated", ()),
+    "KPI-ECO-13": Voce("costi", "Dove va il costo", "Il costo diretto stimato diviso fra le visite completate, quelle annullate, interrotte o non eseguite, e quelle senza un esito. Ciò che non appartiene a nessuna visita resta a parte.", "periodo", "estimated", ()),
+    "KPI-ECO-08": Voce("margini", "Costo medio di una visita completata", "Personale e chilometri che toccano alla visita. Viaggi e attese di un giro si dividono fra le sue visite in proporzione alla durata. Non comprende il costo delle visite non completate. Per ora i chilometri sono stime in linea d'aria.", "appuntamento", "estimated"),
+    "KPI-LOG-10": Voce("margini", "Costo logistico medio di una visita completata", "Solo viaggio, attese e chilometri che toccano alla visita. Per ora i chilometri sono stime in linea d'aria.", "appuntamento", "estimated"),
+    "KPI-ECO-10": Voce("margini", "Ricavo stimato", "Visite completate per il ricavo unitario della prestazione, valido il giorno in cui sono cominciate. Non è una fattura.", "appuntamento", "estimated"),
+    "KPI-ECO-11": Voce("margini", "Margine diretto stimato", "Ricavo meno costo delle stesse visite completate. Le visite senza ricavo o senza costo restano fuori da tutti e due.", "appuntamento", "estimated"),
+    "KPI-ECO-12": Voce("margini", "Margine in percentuale", "Margine diviso il ricavo delle stesse visite.", "appuntamento", "estimated"),
 }  # fmt: skip
 # KPI-VIS-19 (motivi) e un elenco, non un numero: esce a parte in ogni risposta che lo chiede.
 MOTIVI = "KPI-VIS-19"
@@ -180,9 +226,14 @@ REGISTRO_MOTIVI = Voce("esiti", "Motivi", "Perché le visite sono state annullat
 QUALIFICHE = "KPI-RIS-08"
 REGISTRO_QUALIFICHE = Voce("operatori", "Per qualifica", "Ore lavorabili di chi ha la qualifica e quanta parte è impegnata in posti di quella qualifica; viaggi e attese si dividono in proporzione alla durata delle visite. Chi ha più qualifiche compare in ognuna: le righe non si sommano.", "periodo", "planned", ())  # fmt: skip
 
-ELENCHI = {MOTIVI: REGISTRO_MOTIVI, QUALIFICHE: REGISTRO_QUALIFICHE}
-# quali indicatori chiedono la lettura su operatori, mezzi e viaggi
-RISORSE = frozenset(k for k in (*REGISTRO, *ELENCHI) if not k.startswith("KPI-VIS"))
+# KPI-ECO-09 ha un valore per ogni prestazione: esce in un elenco a parte
+PRESTAZIONI = "KPI-ECO-09"
+REGISTRO_PRESTAZIONI = Voce("margini", "Per prestazione", "Costo, ricavo e margine delle visite completate di ogni prestazione. Il costo delle visite interrotte o non eseguite sta in una colonna sua e non entra nel margine. Se una visita è annullata a mezzo già partito, il costo di quel giro non si conosce: il giro risulta fra i dati mancanti.", "appuntamento", "estimated")  # fmt: skip
+
+ELENCHI = {MOTIVI: REGISTRO_MOTIVI, QUALIFICHE: REGISTRO_QUALIFICHE, PRESTAZIONI: REGISTRO_PRESTAZIONI}
+# quali indicatori chiedono la lettura su costi e ricavi, e quali quella su operatori, mezzi e viaggi
+ECONOMIA = frozenset(k for k in (*REGISTRO, *ELENCHI) if k.startswith("KPI-ECO") or k == "KPI-LOG-10")
+RISORSE = frozenset(k for k in (*REGISTRO, *ELENCHI) if not k.startswith("KPI-VIS")) - ECONOMIA
 
 
 def definizioni() -> list[RepDefinizione]:
@@ -308,10 +359,10 @@ def assente(chiave: str, misura: Misura, unita: Unita, motivo: MotivoQualita) ->
     )  # fmt: skip
 
 
-def _quota_ore(chiave: str, misura: Misura, parte: float, tutto: float, q: RepQualita) -> RepMisura:
-    """Ore su ore, in percento."""
+def _quota(chiave: str, misura: Misura, parte: float, tutto: float, q: RepQualita) -> RepMisura:
+    """Ore su ore o euro su euro, in percento."""
     if q.status != "unavailable" and tutto == 0:
-        q = RepQualita(status="not_applicable", reason="zero_denominator")
+        q = q.model_copy(update={"status": "not_applicable", "reason": "zero_denominator"})
     vale = q.status in ("complete", "partial")
     return RepMisura(
         metric_key=chiave, measure=misura, unit="percento", value=100 * parte / tutto if vale else None,
@@ -338,7 +389,7 @@ def calcola_risorse(c: Mapping[str, Any] | None) -> list[RepMisura]:
         somma("KPI-RIS-02", "total", "ore_persona", ore["s_disponibili"], tutto),
         somma("KPI-RIS-03", "planned", "ore_persona", ore["s_impegnate"], tutto),
         somma("KPI-RIS-04", "planned", "ore_persona", ore["s_disponibili"] - ore["s_impegnate_dentro"], tutto),
-        _quota_ore("KPI-RIS-05", "planned_rate", ore["s_impegnate_dentro"], ore["s_disponibili"], tutto),
+        _quota("KPI-RIS-05", "planned_rate", ore["s_impegnate_dentro"], ore["s_disponibili"], tutto),
         somma("KPI-RIS-13", "people", "ore_persona", ore["s_impegnate"] - ore["s_impegnate_dentro"], tutto),
         somma("KPI-RIS-07", "planned", "ore_persona", ore["s_servizio"], tutto),
         somma("KPI-RIS-07", "actual", "ore_persona", ore["s_svolto"], svolte),
@@ -359,7 +410,7 @@ def calcola_risorse(c: Mapping[str, Any] | None) -> list[RepMisura]:
         somma("KPI-LOG-03", "planned", "ore_persona", ore["s_viaggio_persone"], giri),
         somma("KPI-LOG-04", "planned", "ore_persona", ore["s_attesa_persone"], giri),
         somma("KPI-LOG-05", "planned", "rientri", n["rientri"], tutto),
-        _quota_ore("KPI-LOG-06", "planned_rate", ore["s_viaggio_persone"], ore["s_servizio_con_tempi"], giri),
+        _quota("KPI-LOG-06", "planned_rate", ore["s_viaggio_persone"], ore["s_servizio_con_tempi"], giri),
         # nessuna misura di strada: il telefono non segue le persone e i mezzi non hanno un localizzatore (STAT-008, TBD-STAT-03)
         assente("KPI-LOG-01", "actual", "km", "not_measured"),
         assente("KPI-LOG-02", "actual", "ore_mezzo", "not_measured"),
@@ -423,3 +474,72 @@ def _copri(righe: list[RepQualifica]) -> None:
             scelta = min(altre, key=lambda r: float(getattr(r, campo)))
             setattr(scelta, campo, None)
             scelta.hidden.append(campo)
+
+
+# --- costi, ricavi e margini ---
+
+
+def _manca(senza_tariffa: int, mancanti: int) -> MotivoQualita:
+    """Una tariffa, se basta a spiegare tutto cio che manca. Altrimenti di qualche giro non si conoscono tempi o chilometri; le tariffe che
+    mancano escono comunque per nome in `missing_rates`."""
+    return "missing_rate" if senza_tariffa >= mancanti else "missing_data"
+
+
+_COSTI: tuple[tuple[str, Misura, str], ...] = (
+    ("KPI-ECO-07", "total", "totale"), ("KPI-ECO-01", "total", "personale"), ("KPI-ECO-02", "total", "servizio"), ("KPI-ECO-03", "total", "viaggio"),
+    ("KPI-ECO-03", "buffer", "margine"), ("KPI-ECO-04", "total", "attesa"), ("KPI-ECO-05", "total", "chilometri"), ("KPI-ECO-06", "total", "logistica"),
+)  # fmt: skip
+_DESTINAZIONI: tuple[Misura, ...] = ("completed", "unproductive", "open", "unattributed")
+
+
+def calcola_economia(c: Mapping[str, Any], filtrato: bool) -> list[RepMisura]:
+    """`c`: i quattro gruppi di `statistiche_economia.py`. Un giro o una visita con un dato che manca resta fuori dal totale e si conta
+    fra i mancanti: mai una tariffa a zero. Il prospetto del periodo non dipende dalle visite scelte, quindi con un filtro non si da."""
+    vuoto = (0, 0, 0, 0)
+    misure = []
+    for chiave, misura, voce in _COSTI:
+        noti, giri, senza, euro = c["periodo"].get(voce, vuoto)
+        misure.append(somma(chiave, misura, "euro", euro, _qualita(noti, giri, _manca(senza, giri - noti))))
+    noti, giri, senza, _ = c["periodo"].get("totale", vuoto)
+    q = _qualita(noti, giri, _manca(senza, giri - noti))
+    misure += [somma("KPI-ECO-13", d, "euro", c["destinazioni"].get(d, 0), q) for d in _DESTINAZIONI]
+    if filtrato:
+        misure = [_non_per_questo_filtro(m) for m in misure]
+    v = c["visite"]
+    n, senza = v["completate"], v["costo_senza_tariffa"]
+    ricavi = _qualita(v["con_ricavo"], n, "missing_rate")
+    # nel margine manca una tariffa se manca un ricavo o un costo orario
+    margini = _qualita(v["con_margine"], n, _manca(v["margine_senza_tariffa"], n - v["con_margine"]))
+    margine, ricavo = float(v["ricavo_margine"]) - float(v["costo_margine"]), float(v["ricavo_margine"])
+    misure += [
+        rapporto("KPI-ECO-08", "mean", "euro_visita", float(v["costo"]), v["con_costo"], n, _manca(senza, n - v["con_costo"])),
+        rapporto("KPI-LOG-10", "mean", "euro_visita", float(v["strada"]), v["con_strada"], n, _manca(v["strada_senza_tariffa"], n - v["con_strada"])),
+        somma("KPI-ECO-10", "total", "euro", v["ricavo"], ricavi),
+        somma("KPI-ECO-11", "total", "euro", margine, margini),
+        _quota("KPI-ECO-12", "rate", margine, ricavo, margini),
+    ]  # fmt: skip
+    return misure
+
+
+def prestazioni(righe: Sequence[Mapping[str, Any]]) -> list[RepPrestazione]:
+    esito = []
+    for r in righe:
+        margine = float(r["ricavo_margine"]) - float(r["costo_margine"])
+        esito.append(
+            RepPrestazione(
+                name=r["nome"],
+                completed=r["completate"],
+                cost=float(r["costo"]) if r["con_costo"] else None,
+                mean_cost=float(r["costo"]) / r["con_costo"] if r["con_costo"] else None,
+                cost_count=r["con_costo"],
+                revenue=float(r["ricavo"]) if r["con_ricavo"] else None,
+                revenue_count=r["con_ricavo"],
+                margin=margine if r["con_margine"] else None,
+                margin_rate=100 * margine / float(r["ricavo_margine"]) if r["ricavo_margine"] else None,
+                margin_count=r["con_margine"],
+                unproductive=r["improduttive"],
+                unproductive_cost=float(r["costo_improduttive"]) if r["improduttive_con_costo"] else None,
+                unproductive_count=r["improduttive_con_costo"],
+            )
+        )
+    return esito

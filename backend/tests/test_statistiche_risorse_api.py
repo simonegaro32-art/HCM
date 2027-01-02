@@ -69,7 +69,9 @@ def test_st_t10_st_t12_st_t13_l_effettivo_non_si_deduce_dal_piano(amb: Amb, m: S
     )
     n = leggi(amb, m)
     mancano = [
-        k for k in n["q"] if k.startswith("LOG") and not k.endswith(("planned", "planned_rate", "buffer"))
+        k
+        for k in n["q"]
+        if k.startswith("LOG-0") and not k.endswith(("planned", "planned_rate", "buffer"))  # LOG-10: economia
     ]
     assert len(mancano) == 9
     for k in (*mancano, "RIS-06 actual", "RIS-06 actual_rate", "RIS-12 actual_rate"):
@@ -488,7 +490,7 @@ def test_un_filtro_sulle_visite_non_vale_per_persone_e_mezzi(amb: Amb, m: Simple
     )
     for filtro in ({"priority": "urgente"}, {"kind": "singola"}, {"service_id": str(m.svc)}):
         r = chiedi(amb, m.az, m.h, filters=filtro).json()
-        mie = [x for x in r["results"] if not x["metric_key"].startswith("KPI-VIS")]
+        mie = [x for x in r["results"] if x["metric_key"].startswith(("KPI-RIS", "KPI-LOG-0"))]
         assert len(mie) == 34 and r["qualifications"] is None
         assert {(x["value"], x["quality"]["reason"]) for x in mie} == {(None, "filter_not_supported")}
 
