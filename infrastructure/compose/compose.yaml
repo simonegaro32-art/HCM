@@ -18,7 +18,7 @@ x-app: &app
   build:
     context: ../../backend
   image: hcm-backend:${HCM_IMAGE_TAG:-dev}
-  environment:
+  environment: &ambiente-app
     HCM_ENVIRONMENT: ${HCM_ENVIRONMENT:-dev}
     HCM_DATABASE_URL: postgresql://hcm_app:${HCM_DB_PASSWORD:?imposta HCM_DB_PASSWORD nel file env}@db:5432/hcm?sslmode=verify-full&sslrootcert=/run/hcm-tls/ca.crt
     HCM_BROKER_URL: amqp://hcm:${HCM_BROKER_PASSWORD:?imposta HCM_BROKER_PASSWORD nel file env}@broker:5672//
@@ -74,6 +74,8 @@ services:
     command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/tls/server.crt", "-c", "ssl_key_file=/tls/server.key",
               "-c", "ssl_min_protocol_version=TLSv1.3", "-c", "hba_file=/etc/hcm/pg_hba.conf",
               "-c", "password_encryption=scram-sha-256",
+              # Fino a 25 connessioni per processo dell'API (pagine 10, piattaforma 10, allegati 5), piu i lavori (DEC-217).
+              "-c", "max_connections=200",
               # Archivio WAL continuo per il ripristino a un istante (W-SEC-013): un segmento almeno ogni 60 s.
               "-c", "archive_mode=on", "-c", "archive_command=test ! -f /wal/%f && cp %p /wal/%f",
               "-c", "archive_timeout=60"]
@@ -212,14 +214,22 @@ services:
     mem_limit: 256m
     pids_limit: 64
 
+  # Piu processi dell'API (DEC-217): chi calcola orari ne occupa uno e gli altri rispondono. Le misure dei
+  # processi si sommano nella cartella in memoria `/run/hcm-metriche`, vuota a ogni avvio.
   api:
     <<: *app
+    environment:
+      <<: *ambiente-app
+      WEB_CONCURRENCY: ${HCM_API_PROCESSI:-3}
+      PROMETHEUS_MULTIPROC_DIR: /run/hcm-metriche
+    # `mode` esplicito: senza, quando il container fermato riparte la cartella torna di root e l'API non si avvia.
+    tmpfs: ["/tmp:mode=1777", "/run/hcm-metriche:mode=1777"]
     ports:
       - "127.0.0.1:${HCM_API_PORT:-8000}:8000"
     # Limiti di risorse (INF-006): valori provvisori per dev/CI, il dimensionamento resta TBD-25.
-    cpus: ${HCM_API_CPUS:-1.0}
-    mem_limit: ${HCM_API_MEM:-512m}
-    pids_limit: 128
+    cpus: ${HCM_API_CPUS:-2.0}
+    mem_limit: ${HCM_API_MEM:-1536m}
+    pids_limit: 512
 
   # Pool riservato alle urgenze (W-ARC-007): consuma solo p1, non viene mai occupato da P2-P4.
   worker-urgente:

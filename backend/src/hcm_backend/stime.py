@@ -146,7 +146,8 @@ async def leggi(
 
 @lru_cache(maxsize=1)
 def adattatore_predefinito() -> Adattatore:
-    """Uno per processo: l'interruttore dopo troppi errori vale per tutte le richieste. Solo il fornitore finto (DEC-88)."""
+    """Uno per processo: l'interruttore dopo troppi errori vale per tutte le richieste di quel
+    processo (DEC-217). Solo il fornitore finto (DEC-88)."""
     return Adattatore(SERVIZIO, viaggi.MatriceFinta(), POLITICA)
 
 

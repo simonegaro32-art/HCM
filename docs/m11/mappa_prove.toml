@@ -1623,8 +1623,8 @@ prove = [
   "backend/tests/test_benchmark.py::test_nessuna_violazione_e_l_esito_atteso",
   "tests/harness/test_mappa_prove.py::test_la_mappa_vera_torna_e_la_tabella_e_aggiornata",
 ]
-manca = "È l'attività di M11: mancano il carico oltre il limite e i guasti sotto carico"
-quando = ["M11 ondata 3"]
+manca = "È l'attività di M11: mancano ripristino, sicurezza, accessibilità e UAT completa (ondate 4-7)"
+quando = ["M11 ondata 7"]
 
 [requisiti.REQ-ARC-020]
 copertura = "parziale"
@@ -1863,13 +1863,13 @@ prove = [
 ]
 
 [scenari.FT-08]
-copertura = "parziale"
+copertura = "completa"
 prove = [
+  "backend/tests/test_database_cade.py::test_ft_08_il_database_cade_durante_la_conferma",
   "backend/tests/test_pianificazione_api.py::test_conferma_errori_del_database_simulati_mai_500",
+  "frontend/test/unit/pianificazione.test.tsx::errore del server: la conferma può essere arrivata, non si dice «non eseguita» e il nuovo invio usa la stessa chiave",
   "frontend/test/unit/pianificazione.test.tsx::rete: il retry riusa la stessa Idempotency-Key e non dichiara nulla; con un corpo diverso la chiave cambia",
 ]
-manca = "Errori simulati: manca il database fermato davvero durante una conferma"
-quando = ["M11 ondata 3"]
 
 [scenari.FT-09]
 copertura = "parziale"
@@ -2076,47 +2076,58 @@ prove = [
 ]
 
 [scenari.LD-03]
-copertura = "assente"
-manca = "Oltre il limite: dove si ferma e come si riprende"
-quando = ["M11 ondata 3"]
+copertura = "completa"
+prove = [
+  "backend/tests/benchmark_limite.py::def limite",
+]
 
 [scenari.LD-04]
-copertura = "assente"
-manca = "Picco improvviso di urgenze, accessi e rientri in rete"
-quando = ["M11 ondata 3"]
+copertura = "completa"
+prove = [
+  "backend/tests/benchmark_limite.py::def picco",
+  "backend/tests/benchmark_limite.py::def lavori",
+]
 
 [scenari.LD-05]
-copertura = "assente"
-manca = "Ore di lavoro continuo: memoria, code, connessioni"
-quando = ["M11 ondata 3"]
+copertura = "parziale"
+prove = [
+  "backend/tests/benchmark_limite.py::def durata",
+]
+manca = "Misurati 104 minuti: la memoria del server cresce piano e va ricontrollata su una giornata intera, sulla macchina vera"
+quando = ["M12"]
 
 [scenari.LD-06]
 copertura = "parziale"
 prove = [
+  "backend/tests/benchmark_limite.py::def lavori",
   "backend/tests/test_jobs.py::test_p1_served_while_p4_saturated_and_p4_not_starved",
   "backend/tests/test_statistiche_api.py::test_ca_rep_009_mentre_si_calcola_le_urgenze_passano_e_la_coda_ha_un_limite",
 ]
-manca = "La precedenza è provata; mancano le misure con report, file e import insieme"
-quando = ["M11 ondata 3"]
+manca = "Misurato con calcoli finti della durata di un report: report, lettura dei file e import veri insieme restano da misurare sulla macchina vera"
+quando = ["M12"]
 
 [scenari.LD-07]
-copertura = "assente"
-manca = "Molti telefoni che tornano in rete insieme"
-quando = ["M11 ondata 3"]
+copertura = "completa"
+prove = [
+  "backend/tests/benchmark_limite.py::def picco",
+]
 
 [scenari.LD-08]
-copertura = "assente"
-manca = "Confronto fra tutto insieme e lavori separati: su una macchina sola, lo staging non c'è"
-quando = ["M11 ondata 3"]
-
-[scenari.LD-09]
 copertura = "parziale"
 prove = [
+  "backend/tests/benchmark_limite.py::def lavori",
+]
+manca = "Confronto fatto su una macchina sola: capacità, costi e margine con macchine separate richiedono lo staging"
+quando = ["M12"]
+
+[scenari.LD-09]
+copertura = "completa"
+prove = [
+  "backend/tests/benchmark_limite.py::def guasti",
+  "scripts/ci/compose_smoke.sh::PASS: coda bloccata e backup fallito arrivano ad Alertmanager",
   "backend/tests/test_jobs.py::test_transient_errors_retried_then_completed",
   "backend/tests/test_stime_api.py::test_opt_016_dopo_troppi_errori_non_si_insiste",
 ]
-manca = "Guasti provati uno alla volta, mai sotto carico"
-quando = ["M11 ondata 3"]
 
 [scenari.MT-01]
 copertura = "completa"
@@ -2293,22 +2304,28 @@ prove = [
 [scenari.ARCH-VAL-001]
 copertura = "parziale"
 prove = [
+  "backend/tests/test_piu_processi.py::test_un_avviso_arriva_una_volta_a_chiunque_qualunque_processo_lo_tenga",
+  "backend/tests/test_piu_processi.py::test_chi_perde_un_ambito_lo_perde_su_ogni_processo",
+  "backend/tests/test_piu_processi.py::test_sospendere_limitare_o_anonimizzare_chiude_su_ogni_processo",
+  "backend/tests/test_piu_processi.py::test_un_cambio_password_chiude_le_connessioni_vecchie_su_ogni_processo_e_non_le_nuove",
+  "backend/tests/test_piu_processi.py::test_le_misure_sommano_i_processi_e_sopravvivono_a_chi_le_espone",
+  "backend/tests/test_piu_processi.py::test_un_posto_per_azienda_e_due_in_tutto_anche_fra_processi",
+  "backend/tests/test_hub_cliente_fermo.py::test_chi_non_legge_si_stacca_e_non_ferma_gli_altri",
   "backend/tests/benchmark_carico.py::def insieme",
   "backend/tests/test_jobs.py::test_p1_served_while_p4_saturated_and_p4_not_starved",
   "backend/tests/test_statistiche_api.py::test_ca_rep_009_mentre_si_calcola_le_urgenze_passano_e_la_coda_ha_un_limite",
   "backend/tests/test_architettura.py::test_heavy_work_in_workers_does_not_block_api",
 ]
-manca = "Misurato: con un processo solo la ricerca degli orari rallenta le altre pagine, con tre no. Manca la prova che più processi funzionino con avvisi in tempo reale e limiti delle statistiche"
-quando = ["M11 ondata 3"]
+manca = "La ricerca degli orari si calcola ancora dentro il server: con tre processi non blocca gli altri, ma a 60 persone le pagine sono appena oltre l'obiettivo. Tempi da verificare sulla macchina vera"
+quando = ["M12"]
 
 [scenari.ARCH-VAL-002]
-copertura = "parziale"
+copertura = "completa"
 prove = [
+  "backend/tests/benchmark_limite.py::def lavori",
   "backend/tests/test_jobs.py::test_p1_served_while_p4_saturated_and_p4_not_starved",
   "scripts/ci/compose_smoke.sh::worker scalato senza riavviare",
 ]
-manca = "Il lavoro ordinario finisce anche con la coda piena; manca un flusso continuo di urgenze, misurato sotto carico"
-quando = ["M11 ondata 3"]
 
 [scenari.ARCH-VAL-003]
 copertura = "completa"
@@ -2453,14 +2470,13 @@ prove = [
 ]
 
 [scenari.ARCH-VAL-020]
-copertura = "parziale"
+copertura = "completa"
 prove = [
+  "backend/tests/benchmark_limite.py::def registri",
   "backend/tests/test_osservabilita.py::test_forbidden_keys_removed_and_url_credentials_masked",
   "scripts/ci/compose_smoke.sh::nessuna password nei log",
   "backend/tests/test_metriche.py::test_api_metric_labels_are_low_cardinality",
 ]
-manca = "Quanto pesano registri e misure sotto carico non è misurato"
-quando = ["M11 ondata 3"]
 
 [scenari.ARCH-VAL-021]
 copertura = "parziale"

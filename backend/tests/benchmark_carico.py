@@ -51,6 +51,7 @@ from tests.benchmark_motore import _numero, ambiente, percentile
 
 APP, APP_PW = "hcm_carico_app", "carico"
 AVVIO = "HCM_CARICO_AVVIO"
+STRADE = "HCM_CARICO_STRADE"
 PAUSA_S = 4.0
 RISCALDAMENTO_S = 5.0
 ATTESA_MASSIMA_S = 60.0
@@ -77,8 +78,35 @@ PESANTI = ("orari per una visita", "statistiche")  # non hanno l'obiettivo delle
 def server() -> Any:
     """L'applicazione vera, con l'orologio spostato al giorno base dei dati."""
     partenza = float(os.environ[AVVIO])
+    # solo per misurare quanto pesano (`benchmark_limite registri`)
+    if os.environ.get("HCM_CARICO_SENZA_REGISTRI"):
+        import structlog
+
+        from hcm_backend import metriche, osservabilita
+
+        metriche.API_DURATA.labels = lambda *_: type("Muta", (), {"observe": staticmethod(lambda _: None)})  # type: ignore[method-assign,assignment]
+        osservabilita.log = lambda: structlog.wrap_logger(structlog.ReturnLogger(), processors=[])
+    # finche quel file esiste, il servizio delle strade non risponde in tempo
+    if interruttore := os.environ.get(STRADE):
+        from hcm_backend import stime
+
+        adattatore = stime.adattatore_predefinito()
+        pronto = adattatore.provider
+
+        class Lento:
+            nome = pronto.nome
+
+            async def esegui(self, operazione: str, dati: dict[str, Any]) -> dict[str, Any]:
+                if os.path.exists(str(interruttore)):  # noqa: ASYNC240 (un file locale)
+                    await asyncio.sleep(30)
+                return await pronto.esegui(operazione, dati)
+
+        adattatore.provider = Lento()
     return create_app(
-        Settings(database_url=os.environ["HCM_DATABASE_URL"], environment="test", ticket_chiave=CHIAVE_TICKET, totp_chiave=CHIAVE_TOTP),
+        Settings(
+            database_url=os.environ["HCM_DATABASE_URL"], environment="test", ticket_chiave=CHIAVE_TICKET, totp_chiave=CHIAVE_TOTP,
+            broker_url=os.environ.get("HCM_BROKER_URL") or None,
+        ),
         orologio=lambda: T0 + timedelta(seconds=time.time() - partenza),
     )  # fmt: skip
 
@@ -123,12 +151,19 @@ def prepara(admin: str, m: ms.Misura) -> None:
 
 
 @contextlib.contextmanager
-def acceso(admin: str, misura: str, processi: int = 1) -> Iterator[tuple[str, int]]:
-    """Il server in un processo suo: indirizzo e numero di processo."""
+def acceso(admin: str, misura: str, processi: int = 1, **altro: str) -> Iterator[tuple[str, int]]:
+    """Il server in un processo suo, con le opzioni dell'immagine: indirizzo e numero di processo. `altro`: variabili d'ambiente in piu;
+    RabbitMQ e acceso solo se lo si passa di li."""
     from tests.test_architettura import porta_libera
 
     porta = porta_libera()
-    env = {**os.environ, "HCM_DATABASE_URL": _dsn(admin, misura, f"{APP}:{APP_PW}"), AVVIO: str(time.time())}
+    env = {
+        **os.environ,
+        "HCM_BROKER_URL": "",
+        "HCM_DATABASE_URL": _dsn(admin, misura, f"{APP}:{APP_PW}"),
+        AVVIO: str(time.time()),
+        **altro,
+    }
     cmd = [
         sys.executable,
         "-m",
@@ -137,6 +172,10 @@ def acceso(admin: str, misura: str, processi: int = 1) -> Iterator[tuple[str, in
         "--factory",
         "--host",
         "127.0.0.1",
+        "--timeout-keep-alive",
+        "75",
+        "--timeout-worker-healthcheck",
+        "30",
     ]
     p = subprocess.Popen(
         [*cmd, "--port", str(porta), "--no-access-log", "--log-level", "warning", "--workers", str(processi)],
