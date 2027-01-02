@@ -14,6 +14,7 @@ import pytest
 from hcm_backend import slot
 from hcm_backend.fattibilita import Margine
 from hcm_backend.idoneita import DotazioneOperatore, RuoloRichiesto
+from hcm_backend.turni import Segmento
 from tests.slot_ambiente import (
     ADESSO,
     FUSO,
@@ -45,6 +46,23 @@ def test_griglia_di_15_minuti_modo_inizio_estremo_finale_escluso() -> None:
     o = occorrenza(da=(9, 0), a=(10, 0))
     orari = slot.orari_griglia(o.inizio_finestra, o.fine_finestra, o.durata_s, "inizio", FUSO)
     assert _locali(orari) == ["09:00", "09:15", "09:30", "09:45"]  # 10:00 escluso: l'arrivo e in [ws, we)
+
+
+def test_ca_opt_008_il_primo_istante_possibile_sale_al_quarto_d_ora_solo_se_ci_sta() -> None:
+    # turno dalle 09:57 e dieci minuti di strada: a casa si arriva alle 10:07, quindi si propone 10:15 e mai 10:07 o 10:00
+    o = occorrenza(da=(9, 0), a=(11, 0))
+    lavoro = (Segmento(locale(GIORNO, 9, 57), locale(GIORNO, 18), "lavoro"),)
+    libero = slot.cerca(
+        o, risorse((operatore(1, segmenti=lavoro),), (mezzo(50, "A"),)), ADESSO, OrologioFinto()
+    )
+    assert _locali([s.inizio for s in libero.slot]) == ["10:15", "10:30", "10:45"]
+    primo = libero.slot[0]
+    assert primo.fine - primo.inizio == timedelta(seconds=o.durata_s)  # la durata non si arrotonda
+    # il rientro di chi comincia alle 10:15 e alle 10:54 (30 minuti di visita e 9 di strada): un impegno alle 10:53 lo esclude
+    for minuto, attesi in ((54, ["10:15"]), (53, [])):
+        impegno = ((locale(GIORNO, 10, minuto), locale(GIORNO, 18)),)
+        r = risorse((operatore(1, segmenti=lavoro, occupazioni=impegno),), (mezzo(50, "A"),))
+        assert _locali([s.inizio for s in slot.cerca(o, r, ADESSO, OrologioFinto()).slot]) == attesi
 
 
 def test_griglia_modo_servizio_tutta_la_prestazione_nella_finestra() -> None:

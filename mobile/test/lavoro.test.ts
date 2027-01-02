@@ -272,6 +272,22 @@ describe("una giornata senza rete (CA-OPS-007-01, CA-ARC-009-01, CA-APP-010-01)"
     expect(errori).toEqual([]);
   });
 
+  it("se il telefono non riesce a salvare, la registrazione non c'è e non si vede come fatta; poi si riprova", async () => {
+    const l = nuovo();
+    await l.giro();
+    const inserisci = archivio.inserisci.bind(archivio);
+    archivio.inserisci = () => Promise.reject(new Error("disco pieno"));
+    await expect(l.registra("v-a", { azione: "arrivo" })).rejects.toThrow("disco pieno");
+    expect(stato(l, "v-a")).toBe("da_eseguire");
+    expect(l.istantanea().inAttesa).toHaveLength(0);
+    await l.giro();
+    expect(server.applicati.size).toBe(0);
+    archivio.inserisci = inserisci;
+    await l.registra("v-a", { azione: "arrivo" });
+    await l.giro();
+    expect([...server.applicati.values()].map((c) => c.type)).toEqual(["visit.arrival_confirmed"]);
+  });
+
   it("una conferma resta nota anche se l'app si chiude prima della rilettura e la rete sparisce", async () => {
     const l = nuovo();
     await l.giro();

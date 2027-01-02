@@ -488,6 +488,13 @@ def test_req_009_durata_piu_lunga_prima_gli_impatti_poi_la_conferma(amb: Amb, az
     assert r.status_code == 200, r.text
     d = leggi(amb, m, v)
     assert d["duration_s"] == 2700 and d["feasibility_state"] == "fattibile"
+    # CA-HUB-012-01: lo storico dice la durata di prima, quella nuova e il motivo
+    [(prima_dopo, motivo)] = amb.righe(
+        az,
+        "SELECT before_after_minimal, reason_code FROM operational_history_event WHERE event_type = 'visita.modificata'",
+    )
+    assert motivo == "richiesta_paziente"
+    assert (prima_dopo["before"]["durata_s"], prima_dopo["after"]["durata_s"]) == ("1800", "2700")
     [(occupata,)] = amb.righe(az, "SELECT upper(occupied_range) FROM vehicle_commitment WHERE active")
     assert occupata == datetime.fromisoformat(p["proposed"]["planned_return"])
     # la durata autorizzata della richiesta non cambia: e l'accordo di QUESTA visita
