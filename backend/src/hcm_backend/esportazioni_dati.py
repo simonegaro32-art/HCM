@@ -142,7 +142,7 @@ _OPERATORI = Definizione(
         "qualifiche": _c("Qualifiche", f"(SELECT string_agg(k.label, ', ' ORDER BY k.label) FROM operator_qualification x JOIN qualification k ON k.tenant_id = x.tenant_id AND k.id = x.qualification_id WHERE x.tenant_id = o.tenant_id AND x.operator_id = o.id AND {_APERTA})", 1.6),
         "dotazioni": _c("Attrezzature", f"(SELECT string_agg(DISTINCT k.label, ', ' ORDER BY k.label) FROM operator_equipment x JOIN equipment_type k ON k.tenant_id = x.tenant_id AND k.id = x.equipment_type_id WHERE x.tenant_id = o.tenant_id AND x.operator_id = o.id AND {_APERTA})", 1.6, base=False),
         "guida": _c("Può guidare", "o.driving_eligible", 0.7, tipo="si_no"),
-        "sede": _c("Sede principale", "(SELECT z.name FROM site z WHERE z.tenant_id = o.tenant_id AND z.id = o.main_site_id)", 1.2, base=False),
+        "sede": _c("Sede principale", "COALESCE((SELECT z.name FROM site z WHERE z.tenant_id = o.tenant_id AND z.id = o.main_site_id AND z.id = ANY(:sedi)), 'Un''altra sede')", 1.2, base=False),
         "stato": _c("Stato", "o.status", 0.8, voci=parole.STATI),
     },
     ("status", "qualification_id"),

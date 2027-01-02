@@ -12,6 +12,7 @@ import unicodedata
 import zlib
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from functools import lru_cache
 
 LARGA, ALTA, MARGINE = 842.0, 595.0, 40.0
 CORPO, INTERLINEA, BORDO = 8.5, 11.0, 4.0
@@ -60,24 +61,31 @@ def larghezza(testo: str, corpo: float, grassetto: bool = False) -> float:
     )
 
 
-def a_capo(testo: str, spazio: float, corpo: float, grassetto: bool = False) -> list[str]:
-    """Sulle parole; una parola piu lunga dello spazio si spezza."""
-    righe, corrente = [], ""
+@lru_cache(maxsize=64)  # la stessa riga si misura, si spezza e si scrive
+def a_capo(testo: str, spazio: float, corpo: float, grassetto: bool = False) -> tuple[str, ...]:
+    """Sulle parole; una parola piu lunga dello spazio si spezza. Somma le larghezze: un testo lungo costa quanto e lungo."""
+    righe: list[str] = []
+    corrente: list[str] = []
+    piena, vuoto = 0.0, larghezza(" ", corpo, grassetto)
     for parola in pulito(testo).split():
-        insieme = f"{corrente} {parola}" if corrente else parola
-        if larghezza(insieme, corpo, grassetto) <= spazio:
-            corrente = insieme
+        larga = larghezza(parola, corpo, grassetto)
+        if corrente and piena + vuoto + larga <= spazio:
+            corrente.append(parola)
+            piena += vuoto + larga
             continue
         if corrente:
-            righe.append(corrente)
-        while len(parola) > 1 and larghezza(parola, corpo, grassetto) > spazio:
-            n = len(parola) - 1
-            while n > 1 and larghezza(parola[:n], corpo, grassetto) > spazio:
-                n -= 1
+            righe.append(" ".join(corrente))
+        while len(parola) > 1 and larga > spazio:
+            n, presa = 1, larghezza(parola[0], corpo, grassetto)
+            while (
+                n < len(parola) - 1 and (di_piu := presa + larghezza(parola[n], corpo, grassetto)) <= spazio
+            ):
+                n, presa = n + 1, di_piu
             righe.append(parola[:n])
             parola = parola[n:]
-        corrente = parola
-    return [*righe, corrente] if corrente or not righe else righe
+            larga = larghezza(parola, corpo, grassetto)
+        corrente, piena = [parola], larga
+    return (*righe, " ".join(corrente)) if corrente or not righe else tuple(righe)
 
 
 def _stringa(testo: str) -> bytes:

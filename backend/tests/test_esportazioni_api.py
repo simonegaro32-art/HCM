@@ -136,6 +136,13 @@ def test_ca_hub_013_fuori_sede_e_negato(amb: Amb, v: SimpleNamespace) -> None:
               "VALUES (%s, %s, %s, %s, tstzrange('2030-01-01', '2030-02-01'), %s) RETURNING 1", v.az.id, v.visita.ops[0], v.sede, v.az.s2, v.d)  # fmt: skip
     r = esporta(amb, v, "visite", VISITE, h, "xlsx", v.az.s2, filters={"operator_id": v.visita.ops[0]}, **PERIODO)  # fmt: skip
     [filtri] = [x[1] for x in leggi_xlsx(r.content)["Informazioni"] if x[0] == "Filtri"]
+    # il nome di una sede che non e fra le sue non esce, come nell'elenco degli operatori
+    sue = righe(esporta(amb, v, "operatori", ["codice", "sede"], h, sede=v.az.s2))
+    assert (
+        {x[0]: x[1] for x in sue}["ALTROVE1"]
+        != "Un'altra sede"
+        == next(x[1] for x in sue if x[0] != "ALTROVE1")
+    )
     assert str(filtri).startswith("operatore: ") and "non più" not in str(filtri)
     # la Direzione con due sedi esporta solo quella attiva
     assert codici(esporta(amb, v, "visite", VISITE, sede=v.az.s2, **PERIODO))[0] == 409

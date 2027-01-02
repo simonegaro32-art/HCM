@@ -218,11 +218,11 @@ class TroppiModelli(account.ConflittoRisorsa):
 _LOCK = text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))")
 _TEMPO = text(f"SET LOCAL statement_timeout = {LETTURA_MS}")
 _NOMI = text(
-    "SELECT 'service_id', c.name FROM service_catalog c WHERE c.tenant_id = :t AND c.id = CAST(:service_id AS uuid) "
+    "SELECT 'service_id', c.name FROM service_catalog c WHERE c.tenant_id = :t AND c.id = CAST(:service_id AS uuid) "  # noqa: S608
     "UNION ALL SELECT 'qualification_id', k.label FROM qualification k WHERE k.tenant_id = :t AND k.id = CAST(:qualification_id AS uuid) "
     "UNION ALL SELECT 'operator_id', o.last_name || ' ' || o.first_name FROM operator o WHERE o.tenant_id = :t "
     f"AND o.id = CAST(:operator_id AS uuid) AND (o.main_site_id = ANY(:sedi) OR {messaggi.SEDE_ADESSO} = :s) "
-    "UNION ALL SELECT 'vehicle_id', v.code FROM vehicle v WHERE v.tenant_id = :t AND v.id = CAST(:vehicle_id AS uuid) AND v.site_id = ANY(:sedi)"  # noqa: S608
+    "UNION ALL SELECT 'vehicle_id', v.code FROM vehicle v WHERE v.tenant_id = :t AND v.id = CAST(:vehicle_id AS uuid) AND v.site_id = ANY(:sedi)"
 )
 _MIO = "tenant_id = :t AND account_id = :a AND template_kind = 'operativa'"
 _MODELLI = text(
@@ -346,7 +346,12 @@ class ServizioEsportazioni:
             nome, fuso_ = (await conn.execute(visite.SEDE, {"t": t, "s": s})).one()
             fuso, adesso = ZoneInfo(fuso_), self.orologio()
             qui = adesso.astimezone(fuso)
-            valori: dict[str, Any] = {**r.filters.model_dump(), "ora": adesso, "oggi": qui.date()}
+            valori: dict[str, Any] = {
+                **r.filters.model_dump(),
+                "ora": adesso,
+                "oggi": qui.date(),
+                "sedi": sorted(attore.site_ids),
+            }
             if r.period_start and r.period_end:
                 if (
                     not (2000 <= r.period_start.year and r.period_end.year <= 2200)
