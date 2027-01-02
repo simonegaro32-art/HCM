@@ -488,6 +488,19 @@ def test_anonimizzare_un_account_cancella_i_suoi_dati_dell_hub(amb: Amb, az: Azi
         assert amb.client.put(u, headers={**chi, **se("0")}, json={"panels": pannelli}).status_code == 200
         presenza = {"aggregate_type": "richiesta", "aggregate_id": rid, "action": "apri"}
         assert amb.client.post(url(amb, m, "edit-presence"), headers=chi, json=presenza).status_code == 200
+    with psycopg.connect(amb.owner) as c:  # di chi e stato in Direzione e adesso non lo e piu (0072)
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        for chi_id in (a, m.d):
+            c.execute(
+                "INSERT INTO report_run (id, tenant_id, account_id, site_ids, question, created_at, expires_at) "
+                "VALUES (gen_random_uuid(), %s, %s, %s, '{}', now(), now() + interval '1 hour')",
+                (az.id, chi_id, [m.sede]),
+            )
+            c.execute(
+                "INSERT INTO export_template (tenant_id, account_id, template_kind, label, spec, format) "
+                "VALUES (%s, %s, 'direzionale', 'Mensile', '{}', 'pdf')",
+                (az.id, chi_id),
+            )
     ver = amb.righe(az, "SELECT version FROM account WHERE id = %s", a)[0][0]
     r = amb.client.post(
         f"/api/v1/tenants/{az.id}/accounts/{a}/anonymize",
@@ -495,6 +508,13 @@ def test_anonimizzare_un_account_cancella_i_suoi_dati_dell_hub(amb: Amb, az: Azi
         json={"reason_code": "richiesta_interessato"},
     )
     assert r.status_code == 200, r.text
-    for t in ("personal_draft", "saved_view", "dashboard_preference", "edit_presence"):
+    for t in (
+        "personal_draft",
+        "saved_view",
+        "dashboard_preference",
+        "edit_presence",
+        "report_run",
+        "export_template",
+    ):
         assert amb.righe(az, f"SELECT account_id FROM {t}") == [(m.d,)], "resta solo cio che e di altri"  # noqa: S608
     svuota_privacy_di_prova(amb.owner)

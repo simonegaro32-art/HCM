@@ -1,7 +1,8 @@
 """Code e priorità dei job con RabbitMQ e PostgreSQL reali (CA-ARC-007-01; ARCH-VAL-002, ARCH-VAL-009).
 
-Worker Celery avviati nel processo di test con gli stessi due pool della produzione:
-"urgente" (solo p1, 1 slot) e "ordinario" (p2, p3, p4, 2 slot). Handler di prova sintetici.
+Worker Celery avviati nel processo di test con gli stessi pool della produzione:
+"urgente" (solo p1, 1 slot), "ordinario" (p2, p3, 2 slot) e "statistiche" (solo p4, 1 slot).
+Handler di prova sintetici.
 """
 
 from __future__ import annotations
@@ -50,6 +51,7 @@ def ambiente(owner_dsn: str, app_dsn: str) -> Iterator[str]:
     workers = [
         avvia_worker("urgente", jobs.CODE_URGENTI, 1, app_dsn),
         avvia_worker("ordinario", jobs.CODE_ORDINARIE, 2, app_dsn),
+        avvia_worker("statistiche", jobs.CODE_STATISTICHE, 1, app_dsn),
     ]
     time.sleep(4)
     assert all(w.poll() is None for w in workers), "worker non partiti"

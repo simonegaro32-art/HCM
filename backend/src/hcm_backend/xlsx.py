@@ -17,6 +17,7 @@ Errori con codice fisso (`XlsxNonValido.codice`): `file_non_xlsx`, `file_dannegg
 `file_troppo_grande`, `troppe_righe`.
 """
 
+# ruff: noqa: E501 (XML)
 from __future__ import annotations
 
 import io
@@ -321,6 +322,133 @@ def scrivi(nome_foglio: str, righe: Sequence[Sequence[str]]) -> bytes:
     with zipfile.ZipFile(uscita, "w", zipfile.ZIP_DEFLATED) as z:
         for nome, contenuto in voci.items():
             info = zipfile.ZipInfo(nome, date_time=(2026, 1, 1, 0, 0, 0))  # byte stabili: stesso modello
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, contenuto)
+    return uscita.getvalue()
+
+
+# --- scrittura di piu fogli con numeri (W-REP-007) --------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Cella:
+    """Testo o numero vero. `cifre`: quante se ne mostrano (il valore resta intero); `unita`: scritta accanto dal formato."""
+
+    valore: str | float | None
+    grassetto: bool = False
+    a_capo: bool = False
+    cifre: int = 0
+    unita: str = ""
+
+
+@dataclass(frozen=True)
+class FoglioNuovo:
+    nome: str
+    righe: Sequence[Sequence[Cella]]
+    larghezze: Sequence[float]
+
+
+_TESTA = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+_M = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_P = "http://schemas.openxmlformats.org/package/2006"
+
+
+def _xml_valido(s: str) -> str:
+    """XML 1.0 non ammette i caratteri di controllo, nemmeno con un codice."""
+    return _esc("".join(c if c.isprintable() else " " for c in s))
+
+
+def _formato(c: Cella) -> str:
+    cifre = "#,##0" + ("." + "0" * c.cifre if c.cifre else "")
+    if not c.unita:
+        return cifre
+    return f'{cifre}"{"" if c.unita == "%" else " "}{c.unita}"'  # fra virgolette il segno % non moltiplica per cento
+
+
+def scrivi_fogli(fogli: Sequence[FoglioNuovo]) -> bytes:
+    """Un `.xlsx` con piu fogli: testi in linea e numeri veri, mai una formula."""
+    stili: dict[tuple[str, bool, bool], int] = {("", False, False): 0}
+    parti: dict[str, str] = {}
+    for n, f in enumerate(fogli, start=1):
+        righe = []
+        for r, riga in enumerate(f.righe, start=1):
+            celle = ""
+            for i, c in enumerate(riga):
+                if c.valore is None:
+                    continue
+                testo = isinstance(c.valore, str)
+                chiave = ("" if testo else _formato(c), c.grassetto, c.a_capo)
+                stile = stili.setdefault(chiave, len(stili))
+                dove = f'<c r="{nome_colonna(i)}{r}" s="{stile}"'
+                if isinstance(c.valore, str):
+                    celle += f'{dove} t="inlineStr"><is><t xml:space="preserve">{_xml_valido(c.valore)}</t></is></c>'
+                else:
+                    celle += f"{dove}><v>{c.valore!r}</v></c>"
+            righe.append(f'<row r="{r}">{celle}</row>')
+        colonne = "".join(
+            f'<col min="{i}" max="{i}" width="{w}" customWidth="1"/>'
+            for i, w in enumerate(f.larghezze, start=1)
+        )
+        parti[f"xl/worksheets/sheet{n}.xml"] = (
+            f'{_TESTA}<worksheet xmlns="{_M}"><cols>{colonne}</cols><sheetData>{"".join(righe)}</sheetData></worksheet>'
+        )
+    formati = list(dict.fromkeys(k[0] for k in stili if k[0]))
+    xf = "".join(
+        f'<xf numFmtId="{164 + formati.index(numero) if numero else 0}" fontId="{int(grassetto)}" fillId="0" borderId="0" xfId="0" '
+        f'applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment vertical="top" wrapText="{int(a_capo)}"/></xf>'
+        for numero, grassetto, a_capo in stili
+    )
+    carattere = '<sz val="11"/><name val="Calibri"/>'
+    parti["xl/styles.xml"] = (
+        f'{_TESTA}<styleSheet xmlns="{_M}">'
+        + (
+            f'<numFmts count="{len(formati)}">'
+            + "".join(f'<numFmt numFmtId="{164 + i}" formatCode="{_esc(x)}"/>' for i, x in enumerate(formati))
+            + "</numFmts>"
+            if formati
+            else ""
+        )
+        + f'<fonts count="2"><font>{carattere}</font><font><b/>{carattere}</font></fonts>'
+        '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
+        '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+        '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+        f'<cellXfs count="{len(stili)}">{xf}</cellXfs></styleSheet>'
+    )
+    elenco = "".join(
+        f'<sheet name="{_esc(f.nome)}" sheetId="{n}" r:id="rId{n}"/>' for n, f in enumerate(fogli, start=1)
+    )
+    parti["xl/workbook.xml"] = (
+        f'{_TESTA}<workbook xmlns="{_M}" xmlns:r="{_R}"><sheets>{elenco}</sheets></workbook>'
+    )
+    legami = "".join(
+        f'<Relationship Id="rId{n}" Type="{_R}/worksheet" Target="worksheets/sheet{n}.xml"/>'
+        for n in range(1, len(fogli) + 1)
+    )
+    parti["xl/_rels/workbook.xml.rels"] = (
+        f'{_TESTA}<Relationships xmlns="{_P}/relationships">{legami}'
+        f'<Relationship Id="rId{len(fogli) + 1}" Type="{_R}/styles" Target="styles.xml"/></Relationships>'
+    )
+    parti["_rels/.rels"] = (
+        f'{_TESTA}<Relationships xmlns="{_P}/relationships">'
+        f'<Relationship Id="rId1" Type="{_R}/officeDocument" Target="xl/workbook.xml"/></Relationships>'
+    )
+    tipo = "application/vnd.openxmlformats-officedocument.spreadsheetml"
+    pezzi = "".join(
+        f'<Override PartName="/xl/worksheets/sheet{n}.xml" ContentType="{tipo}.worksheet+xml"/>'
+        for n in range(1, len(fogli) + 1)
+    )
+    tipi = (
+        f'{_TESTA}<Types xmlns="{_P}/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        f'<Override PartName="/xl/workbook.xml" ContentType="{tipo}.sheet.main+xml"/>'
+        f'<Override PartName="/xl/styles.xml" ContentType="{tipo}.styles+xml"/>{pezzi}</Types>'
+    )
+    uscita = io.BytesIO()
+    with zipfile.ZipFile(uscita, "w", zipfile.ZIP_DEFLATED) as z:
+        for nome, contenuto in {"[Content_Types].xml": tipi, **parti}.items():
+            info = zipfile.ZipInfo(nome, date_time=(2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             z.writestr(info, contenuto)
     return uscita.getvalue()

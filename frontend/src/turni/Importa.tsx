@@ -4,6 +4,7 @@
 // conservato dal server. Chi perde turni è un avviso da confermare con una casella. Il file può seguire il modello standard
 // o un formato proprio dell'azienda (W-CFG-008, pagina «Formati Excel»): l'elenco mostra solo i formati attivi.
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent } from "react";
+import { salvaFile } from "../api/salvaFile";
 import { Messaggio } from "../componenti/moduli";
 import type { Operatore } from "../operatori/api";
 import { oggiSede, piuGiorni } from "../veicoli/calendario";
@@ -16,19 +17,6 @@ const AZIONE: Record<string, string> = { nuovo: "nuovo turno", sostituito: "turn
 
 function ore(minuti: number): string {
   return `${Math.floor(minuti / 60)}:${String(minuti % 60).padStart(2, "0")}`;
-}
-
-/** Download di un Blob con un nome fisso (l'URL temporaneo si revoca subito dopo). */
-function salva(blob: Blob, nome: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = nome;
-  link.rel = "noopener";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
 }
 
 export default function Importa({ ctx, suConfermato }: { ctx: ContestoTurni; suConfermato: () => void }) {
@@ -84,7 +72,7 @@ export default function Importa({ ctx, suConfermato }: { ctx: ContestoTurni; suC
   async function modello() {
     setErrore(undefined);
     const e = await scaricaModello(client, tenantId, siteId);
-    if (e.tipo === "ok") salva(e.dati, "modello-turni.xlsx");
+    if (e.tipo === "ok") salvaFile(e.dati, "modello-turni.xlsx");
     else setErrore(ctxRef.current.fallimento(e, "Il download del modello"));
   }
 

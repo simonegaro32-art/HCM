@@ -2,23 +2,30 @@
 // menu si vede a quel ruolo, il server decide (403). Ogni numero dice su quanti fatti è calcolato e che cosa vuol dire; un dato che manca si
 // dice a parole. Nessun calcolo qui: periodo, sedi e filtri mostrati sopra le tabelle sono quelli della risposta, non quelli del modulo.
 // Che cosa vedere, in che ordine e le viste salvate sono di chi guarda (DEC-204).
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Profilo } from "../api/accesso";
 import type { Client } from "../api/client";
 import { elencoPrestazioni, type Prestazione } from "../cataloghi/api";
 import { Messaggio, Selezione } from "../componenti/moduli";
 import { PRIORITA, testoPriorita, TESTO_RETE } from "../richieste/testi";
 import {
-  calcola, data, GRUPPI, leggiRegistro, oggiIn, PERIODI, piuGiorni, STATO_PERIODO, testoErroreStatistiche, type Domanda, type EsitoStatistiche, type Periodo, type Registro,
+  calcola, data, GRUPPI, leggiRegistro, oggiIn, PERIODI, piuGiorni, STATO_PERIODO, testoErroreStatistiche, type Calcolato, type Domanda, type Periodo, type Registro,
 } from "../statistiche/api";
+import Approfondisci from "../statistiche/Approfondisci";
 import { Andamento, DuePeriodi, FraSedi } from "../statistiche/Confronti";
 import Disponi from "../statistiche/Disponi";
+import Report from "../statistiche/Report";
+import { oraFino } from "../statistiche/reportApi";
 import Risultato from "../statistiche/Risultato";
+import Scarica from "../statistiche/Scarica";
 import { componi, CONFRONTA, giorniScelti, leggiDisposizione, MOSTRA, PARTENZA, PASSI, salvaDisposizione, scelteDa, vistaDa, type Confronta, type Disposizione, type Mostra, type Pannello, type Passo, type Scelte, type Vista } from "../statistiche/scelte";
 import Tariffe from "../statistiche/Tariffe";
 import Viste from "../statistiche/Viste";
 
 interface Props { client: Client; profilo: Profilo; sessioneScaduta: () => void; fuso?: string | undefined }
+
+/** Una risposta con le scelte che l'hanno chiesta: le righe sopra i numeri e «Torna indietro» vengono da qui, non dal modulo. */
+interface Risposta { esito: Calcolato; domanda: Domanda; scelte: Scelte }
 
 const TIPI = [{ valore: "singola", testo: "Singole" }, { valore: "ricorrente", testo: "Ricorrenti" }];
 const TUTTI: Pannello[] = [...GRUPPI.map((g) => ({ panel: g.gruppo, visible: true })), { panel: "motivi", visible: true }];
@@ -40,7 +47,12 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
   const [giro, setGiro] = useState(0);
   const [scelte, setScelte] = useState<Scelte>(PARTENZA);
   const [inCorso, setInCorso] = useState(false);
-  const [risposta, setRisposta] = useState<{ esito: EsitoStatistiche; domanda: Domanda } | null>(null);
+  const [inCoda, setInCoda] = useState(false);
+  const [risposta, setRisposta] = useState<Risposta | null>(null);
+  // da dove si è arrivati approfondendo, dalla prima risposta in poi
+  const [strada, setStrada] = useState<Risposta[]>([]);
+  const [erroreStrada, setErroreStrada] = useState<string | undefined>();
+  const [report, setReport] = useState(false);
   const [tariffe, setTariffe] = useState(false);
   const [tariffeCambiate, setTariffeCambiate] = useState(false);
   const invio = useRef<AbortController | null>(null);
@@ -76,26 +88,55 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
   const pannelli = disposizione?.panels ?? TUTTI;
   const pronta = registro ? componi(scelte, registro, pannelli, fuso) : null;
 
-  async function invia(e: FormEvent) {
-    e.preventDefault();
-    if (!registro || inCorso) return;
-    const ora = componi(scelte, registro, pannelli, fuso); // rifatta adesso: dopo mezzanotte «mese scorso» può essere un altro
-    if ("errore" in ora) return setErrore(ora.errore);
-    const { domanda } = ora;
+  /** Chiede i numeri; ciò che non va torna a chi chiama, che lo scrive accanto al pulsante premuto. */
+  async function chiedi(s: Scelte, domanda: Domanda, prima: Risposta[]): Promise<string | undefined> {
     const c = new AbortController();
     invio.current = c;
     setInCorso(true);
     setErrore(undefined);
+    setErroreStrada(undefined);
     setAvviso(undefined);
     setFatto(undefined);
-    const r = await calcola(client, tenant, domanda, c.signal);
-    if (c.signal.aborted) return;
+    const r = await calcola(client, tenant, domanda, c.signal, () => setInCoda(true)).catch((): { tipo: "rete" } => ({ tipo: "rete" }));
+    if (c.signal.aborted) return undefined;
     setInCorso(false);
-    if (r.tipo === "scaduta") return sessioneScaduta();
-    if (r.tipo !== "ok") return setErrore(r.tipo === "rete" ? TESTO_RETE("Il calcolo") : testoErroreStatistiche(r.problema));
+    setInCoda(false);
+    if (r.tipo === "scaduta") { sessioneScaduta(); return undefined; }
+    if (r.tipo !== "ok") return r.tipo === "rete" ? TESTO_RETE("Il calcolo") : testoErroreStatistiche(r.problema);
     setTariffeCambiate(false);
-    setRisposta({ esito: r.dati, domanda });
+    setStrada(prima);
+    setRisposta({ esito: r.dati, domanda, scelte: s });
+    return undefined;
   }
+  async function invia(e: FormEvent) {
+    e.preventDefault();
+    if (!registro || inCorso) return;
+    const ora = componi(scelte, registro, pannelli, fuso); // rifatta adesso: dopo mezzanotte «mese scorso» può essere un altro
+    setErrore("errore" in ora ? ora.errore : await chiedi(scelte, ora.domanda, []));
+  }
+  const smetti = () => { invio.current?.abort(); setInCorso(false); setInCoda(false); };
+  async function approfondisci(parte: Partial<Scelte>) {
+    if (!registro || !risposta || inCorso) return;
+    const { esito } = risposta;
+    // i giorni della risposta: dopo mezzanotte «mese scorso» non deve cambiare sotto i piedi
+    const s: Scelte = { ...risposta.scelte, periodo: "date", da: esito.period_start, a: piuGiorni(esito.period_end, -1), ...parte };
+    const ora = componi(s, registro, pannelli, fuso);
+    if ("errore" in ora) return setErroreStrada(ora.errore);
+    const prima = scelte;
+    setScelte(s);
+    const sbaglio = await chiedi(s, ora.domanda, [...strada, risposta]);
+    if (!sbaglio) return;
+    setScelte(prima);
+    setErroreStrada(sbaglio);
+  }
+  const indietro = () => {
+    const p = strada.at(-1);
+    if (!p || inCorso) return;
+    setScelte(p.scelte);
+    setStrada(strada.slice(0, -1));
+    setErroreStrada(undefined);
+    setRisposta(p);
+  };
 
   async function scrivi(panels: Pannello[], views: Vista[], testo: string): Promise<boolean> {
     if (!disposizione || salvo) return false;
@@ -132,6 +173,12 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
     );
   }
   if (tariffe) return <Tariffe client={client} tenantId={tenant} sessioneScaduta={sessioneScaduta} suCambiate={() => setTariffeCambiate(true)} suTorna={() => setTariffe(false)} />;
+  if (report) {
+    return (
+      <Report client={client} tenantId={tenant} sessioneScaduta={sessioneScaduta} registro={registro} prestazioni={senzaPrestazioni ? null : prestazioni} pannelli={pannelli} fuso={fuso}
+        daSalvare={(nome) => (pronta && "errore" in pronta ? pronta.errore : vistaDa(scelte, nome, false))} suTorna={() => setReport(false)} />
+    );
+  }
   const tutte = registro.sites.map((s) => s.id);
   const sedi = scelte.sedi ?? tutte;
   const giorni = giorniScelti(scelte, fuso);
@@ -154,7 +201,7 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
   return (
     <section>
       <h1>Statistiche</h1>
-      <p>Come sono andate le visite in un periodo, per una o più sedi, quanto sono stati impegnati operatori e mezzi, e quanto costano e rendono le visite. I numeri si calcolano al momento e non vengono salvati.</p>
+      <p>Come sono andate le visite in un periodo, per una o più sedi, quanto sono stati impegnati operatori e mezzi, e quanto costano e rendono le visite. I numeri si calcolano al momento; restano disponibili per un'ora, solo per te, così puoi scaricarli.</p>
       <Messaggio testo={errDisposizione} />
       <Messaggio testo={fatto} tipo="ok" />
       {disposizione && (
@@ -209,7 +256,14 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
           <button type="submit" className="primaria" disabled={inCorso}>{inCorso ? "Calcolo in corso…" : "Calcola"}</button>
           {disposizione && <button type="button" aria-expanded={dispongo} disabled={salvo} onClick={() => { setFatto(undefined); setDispongo((v) => !v); }}>Disponi la pagina</button>}
           <button type="button" disabled={inCorso} onClick={() => setTariffe(true)}>Tariffe per costi e ricavi</button>
+          <button type="button" disabled={inCorso} onClick={() => setReport(true)}>Report</button>
         </div>
+        {inCoda && (
+          <div className="azioni">
+            <p role="status">È un calcolo lungo: può servire qualche minuto. I numeri compaiono qui sotto appena sono pronti.</p>
+            <button type="button" onClick={smetti}>Non aspettare</button>
+          </div>
+        )}
       </form>
       {risposta && (
         <>
@@ -217,7 +271,10 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
           {vecchia && <Messaggio testo="Attenzione: hai cambiato le scelte qui sopra. I numeri qui sotto sono ancora quelli di prima: premi Calcola per aggiornarli." />}
           {tariffeCambiate && !vecchia && <Messaggio testo="Attenzione: hai cambiato le tariffe. Costi e ricavi qui sotto sono ancora quelli di prima: premi Calcola per aggiornarli." />}
           <Messaggio testo={STATO_PERIODO[risposta.esito.period_state]} />
-          <Numeri {...risposta} registro={registro} pannelli={pannelli} prestazioni={prestazioni} fuso={fuso} />
+          {strada.length > 0 && <div className="azioni"><button type="button" disabled={inCorso} onClick={indietro}>Torna ai numeri di prima</button></div>}
+          <Numeri {...risposta} registro={registro} pannelli={pannelli} prestazioni={prestazioni} fuso={fuso}
+            file={<Scarica key={risposta.esito.query_id} client={client} tenantId={tenant} sessioneScaduta={sessioneScaduta} calcolo={{ id: risposta.esito.query_id, da: risposta.esito.period_start, dopo: risposta.esito.period_end }} />}
+            strade={<Approfondisci key={`strade-${risposta.esito.query_id}`} esito={risposta.esito} definizioni={registro.items} passo={risposta.domanda.comparison?.kind === "andamento" ? risposta.domanda.comparison.step : null} inCorso={inCorso} errore={erroreStrada} suVai={(p) => void approfondisci(p)} />} />
         </>
       )}
     </section>
@@ -225,7 +282,7 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
 }
 
 /** Sedi, filtri e ora dei dati, poi la forma che risponde alla domanda fatta: quella della risposta, non quella scelta ora nel modulo. */
-function Numeri({ esito, domanda, registro, pannelli, prestazioni, fuso }: { esito: EsitoStatistiche; domanda: Domanda; registro: Registro; pannelli: Pannello[]; prestazioni: Prestazione[]; fuso: string }) {
+function Numeri({ esito, domanda, scelte, registro, pannelli, prestazioni, fuso, file, strade }: Risposta & { file: ReactNode; strade: ReactNode; registro: Registro; pannelli: Pannello[]; prestazioni: Prestazione[]; fuso: string }) {
   const f = esito.filters;
   const filtri = [
     f.service_id ? `prestazione ${prestazioni.find((p) => p.id === f.service_id)?.name ?? "scelta"}` : "", f.priority ? `priorità ${testoPriorita(f.priority).toLowerCase()}` : "", f.kind ? `solo richieste ${f.kind === "singola" ? "singole" : "ricorrenti"}` : "",
@@ -239,7 +296,10 @@ function Numeri({ esito, domanda, registro, pannelli, prestazioni, fuso }: { esi
       <p>
         {esito.sites.length === 1 ? "Sede" : "Sedi"}: {esito.sites.map((s) => s.name).join(", ")}. {filtri.length ? `Filtri: ${filtri.join(", ")}.` : "Nessun filtro."} Dati aggiornati alle {ora} del {data(oggiIn(fuso, letti))}.
       </p>
-      {!c ? <Risultato {...comuni} /> : c.kind === "periodo" ? <DuePeriodi {...comuni} /> : c.kind === "sedi" ? <FraSedi {...comuni} /> : <Andamento esito={esito} definizioni={registro.items} passo={c.step} />}
+      {file}
+      <p className="aiuto">Nel file ci sono gli stessi numeri, con periodo, sedi, filtri e definizioni. Puoi scaricarlo fino alle {oraFino(esito.available_until, fuso)}.</p>
+      {strade}
+      {!c ? <Risultato {...comuni} /> : c.kind === "periodo" ? <DuePeriodi {...comuni} /> : c.kind === "sedi" ? <FraSedi {...comuni} indicatore={scelte.indicatore} /> : <Andamento esito={esito} definizioni={registro.items} passo={c.step} />}
     </>
   );
 }

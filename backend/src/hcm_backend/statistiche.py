@@ -6,10 +6,10 @@ HCM-04 PER-057; HCM-08 API-015 `T/reporting/metrics`, `T/reporting/queries`; HCM
 - Periodo [inizio, fine) nel calendario di ogni sede: i giorni del cambio dell'ora durano 23 o 25 ore.
 - Tre istruzioni SQL di lettura: visite, operatori mezzi e viaggi (`statistiche_risorse.py`), costi e ricavi (`statistiche_economia.py`). I numeri dello stesso
   gruppo vedono gli stessi fatti e nessun rapporto unisce due gruppi. Si fa solo quella che serve agli indicatori chiesti. Si legge a richiesta: niente si
-  ricalcola in sottofondo, niente si salva, nessuna chiamata a servizi esterni.
+  ricalcola da solo, nessuna chiamata a servizi esterni. Il risultato resta per poco, solo per chi l'ha chiesto (`statistiche_report.py`).
 - Confronti (DEC-202, DEC-203): un altro periodo, le sedi una per una, o l'andamento per giorno, settimana o mese. Ogni parte e una lettura
   a se dai fatti, con gli stessi filtri: niente si ricava sommando o sottraendo le altre parti (STAT-006, STAT-014). Le letture seguono una
-  dopo l'altra: se nel frattempo un fatto cambia, le parti possono differire dal totale di quel fatto.
+  dopo l'altra ma vedono la stessa fotografia dei fatti.
 - Coorti (STAT-003): richieste per data di ingresso e sede che le ha ricevute; prestazioni per data richiesta; visite per orario
   concordato. Il recupero di una visita non eseguita resta la stessa prestazione (§4).
 - Nessun nome, nessun id di persona o di visita nella risposta; nessuna dimensione per operatore.
@@ -194,7 +194,7 @@ class RepRegistro(BaseModel):
 
 _SEDI = text("SELECT id, name, timezone FROM site WHERE tenant_id = :t AND id = ANY(:sedi) ORDER BY name, id")
 
-_PRESTAZIONE = text("SELECT 1 FROM service_catalog WHERE tenant_id = :t AND id = :i")
+_PRESTAZIONE = text("SELECT name FROM service_catalog WHERE tenant_id = :t AND id = :i")
 
 
 _RICEVUTA = "CAST(r.intake_at AT TIME ZONE x.fuso AS date)"
@@ -408,6 +408,16 @@ class _Lettore:
         return letto
 
 
+def mandato(attore: identita.Attore, chiave: str = CH_STATISTICHE) -> frozenset[uuid.UUID]:
+    """Le sedi di cui `attore` puo vedere le statistiche; 403 se non e della Direzione."""
+    if attore.ruolo != identita.DIREZIONE:
+        raise account.NonConsentito("ruolo_non_consentito", oggetto=chiave)
+    sedi = frozenset(s for s in attore.site_ids if permessi.consentito(attore, chiave, s))
+    if not sedi:
+        raise account.NonConsentito("permesso_negato", oggetto=chiave)
+    return sedi
+
+
 class ServizioStatistiche:
     tempo_massimo_ms, tempo_totale_ms, attesa_massima_s = TEMPO_MASSIMO_MS, TEMPO_TOTALE_MS, ATTESA_MASSIMA_S
 
@@ -443,12 +453,7 @@ class ServizioStatistiche:
         attore = await identita.carica_attore(conn, sessione, self.orologio())
         if attore is None:
             raise account.NonAutenticato("sessione_non_valida")
-        if attore.ruolo != identita.DIREZIONE:
-            raise account.NonConsentito("ruolo_non_consentito", oggetto=CH_STATISTICHE)
-        sedi = frozenset(s for s in attore.site_ids if permessi.consentito(attore, CH_STATISTICHE, s))
-        if not sedi:
-            raise account.NonConsentito("permesso_negato", oggetto=CH_STATISTICHE)
-        return attore, sedi
+        return attore, mandato(attore)
 
     async def verifica_direzione(self, sessione: Sessione) -> None:
         """Dipendenza della rotta: chi non e Direzione riceve 403 registrato anche con un corpo malformato."""
@@ -473,84 +478,126 @@ class ServizioStatistiche:
                 items=indicatori.definizioni(),
             )
 
-    async def interroga(self, sessione: Sessione, domanda: RepDomanda) -> RepEsito:
+    @asynccontextmanager
+    async def lettura(self, sessione: Sessione) -> AsyncIterator[AsyncConnection]:
+        """Un posto e una transazione per leggere: tutte le istruzioni vedono la stessa fotografia dei fatti (STAT-021)."""
         try:
             async with (
                 self._posto(sessione.tenant_id),
                 account.registra_negazioni(self.registro, sessione, A_CONSULTA, "azienda"),
-                contesto.transazione_async(self.engine, sessione) as conn,
+                contesto.transazione_async(fotografia(self.engine), sessione) as conn,
             ):
-                return await self._interroga(conn, sessione, domanda)
+                yield conn
         except AttesaConnessione as exc:  # nessuna connessione libera: non e un errore del calcolo
             raise LettureInCoda(M_OCCUPATE) from exc
         except DBAPIError as exc:
-            if getattr(exc.orig, "sqlstate", None) == _ANNULLATA_PER_TEMPO:
+            if finito_il_tempo(exc):
                 raise LetturaTroppoLenta(M_LENTA) from exc
             raise
 
-    async def _interroga(self, conn: AsyncConnection, sessione: Sessione, domanda: RepDomanda) -> RepEsito:
-        # solo per questa transazione; la compilazione JIT qui costa piu della lettura
-        await conn.execute(text(f"SET LOCAL statement_timeout = {int(self.tempo_massimo_ms)}"))
-        await conn.execute(text("SET LOCAL jit = off"))
-        # la stessa istruzione si ripete per ogni parte: dopo cinque volte il database userebbe un piano che non guarda le date e le sedi
-        # chieste, molto piu lento (misurato: 10 secondi invece di 2 su un anno)
-        await conn.execute(text("SET LOCAL plan_cache_mode = force_custom_plan"))
-        attore, mandato = await self.direzione(conn, sessione)
-        da, a, f, confronto = domanda.period_start, domanda.period_end, domanda.filters, domanda.comparison
-        _controlla(da, a, "period_end")
-        tutti = {*indicatori.REGISTRO, *indicatori.ELENCHI}
-        chieste = frozenset(domanda.metrics or tutti)
-        if not chieste <= tutti:
-            raise account.RichiestaNonValida("indicatore_sconosciuto", campo="metrics")
-        scelte = mandato if domanda.site_ids is None else frozenset(domanda.site_ids)
-        if not scelte <= mandato:
-            raise account.NonTrovato(M_SEDE, None, None, CH_STATISTICHE)
-        sedi = (await conn.execute(_SEDI, {"t": attore.tenant_id, "sedi": sorted(scelte)})).all()
-        if f.service_id is not None:
-            cerca = {"t": attore.tenant_id, "i": f.service_id}
-            if (await conn.execute(_PRESTAZIONE, cerca)).first() is None:
-                raise account.NonTrovato(M_PRESTAZIONE, None, None, CH_STATISTICHE)
-        # prima di leggere: che cosa si confronta, e se si puo
-        confrontate = chieste & indicatori.CONFRONTABILI
-        parti: list[tuple[Sequence[Sede], date, date, RepSede | None]] = []
-        if confronto is not None and not confrontate:
-            raise account.RichiestaNonValida("indicatore_non_confrontabile", campo="metrics")
-        if isinstance(confronto, RepConfrontoPeriodo):
-            _controlla(confronto.period_start, confronto.period_end, "comparison")
-            parti = [(sedi, confronto.period_start, confronto.period_end, None)]
-        elif isinstance(confronto, RepConfrontoSedi):
-            if len(sedi) < 2:
-                raise account.RichiestaNonValida("confronto_con_una_sede", campo="comparison")
-            parti = [([s], da, a, RepSede(id=s[0], name=s[1])) for s in sedi]
-        elif confronto is not None:
-            parti = [(sedi, x, y, None) for x, y in pezzi(da, a, confronto.step)]
-        if len(parti) > PARTI_MASSIME:
-            raise account.RichiestaNonValida("confronto_troppo_lungo", campo="comparison")
-        ora = self.orologio()
-        lettore = _Lettore(conn, attore.tenant_id, f, ora, self.tempo_massimo_ms, self.tempo_totale_ms)
-        tutto = await lettore.leggi(sedi, da, a, chieste)
-        lette: list[RepParte] = []
-        for insieme, x, y, sede in parti:
-            p = await lettore.leggi(insieme, x, y, confrontate)
-            diverse = None
-            if isinstance(confronto, RepConfrontoPeriodo):
-                questo = [m for m in tutto.misure if m.metric_key in confrontate]
-                diverse = indicatori.differenze(questo, p.misure, tutto.stato == p.stato == "concluso")
-            lette.append(
-                RepParte(period_start=x, period_end=y, period_state=p.stato, site=sede, results=p.misure, differences=diverse, missing_rates=p.mancanti)
-            )  # fmt: skip
-        return RepEsito(
-            period_start=da,
-            period_end=a,
-            period_state=tutto.stato,
-            sites=[RepSede(id=s[0], name=s[1]) for s in sedi],
-            filters=f,
-            data_as_of=ora,
-            metric_version=indicatori.VERSIONE,
-            results=tutto.misure,
-            reasons=tutto.motivi,
-            qualifications=tutto.qualifiche,
-            services=tutto.prestazioni,
-            missing_rates=tutto.mancanti,
-            parts=None if confronto is None else lette,
-        )
+
+def fotografia(engine: AsyncEngine) -> AsyncEngine:
+    """Lo stesso motore, con transazioni che vedono i fatti com'erano alla prima istruzione."""
+    return engine.execution_options(isolation_level="REPEATABLE READ")
+
+
+def finito_il_tempo(exc: DBAPIError) -> bool:
+    return getattr(exc.orig, "sqlstate", None) == _ANNULLATA_PER_TEMPO
+
+
+Parte = tuple[Sequence[Sede], date, date, RepSede | None]
+
+
+@dataclass(frozen=True)
+class Preparata:
+    """Una domanda controllata: sedi del mandato, indicatori del registro, parti ammesse."""
+
+    domanda: RepDomanda
+    sedi: Sequence[Sede]
+    chieste: frozenset[str]
+    parti: list[Parte]
+
+    @property
+    def giorni(self) -> int:
+        """Quanti giorni si leggono in tutto, parti comprese."""
+        d = self.domanda
+        return (d.period_end - d.period_start).days + sum((a - da).days for _, da, a, _ in self.parti)
+
+
+async def prepara(
+    conn: AsyncConnection, tenant: uuid.UUID, mandato: frozenset[uuid.UUID], domanda: RepDomanda
+) -> Preparata:
+    """Prima di leggere: che cosa si chiede, e se si puo."""
+    da, a, f, confronto = domanda.period_start, domanda.period_end, domanda.filters, domanda.comparison
+    _controlla(da, a, "period_end")
+    tutti = {*indicatori.REGISTRO, *indicatori.ELENCHI}
+    chieste = frozenset(domanda.metrics or tutti)
+    if not chieste <= tutti:
+        raise account.RichiestaNonValida("indicatore_sconosciuto", campo="metrics")
+    scelte = mandato if domanda.site_ids is None else frozenset(domanda.site_ids)
+    if not scelte <= mandato:
+        raise account.NonTrovato(M_SEDE, None, None, CH_STATISTICHE)
+    sedi = (await conn.execute(_SEDI, {"t": tenant, "sedi": sorted(scelte)})).all()
+    if f.service_id is not None and await nome_prestazione(conn, tenant, f.service_id) is None:
+        raise account.NonTrovato(M_PRESTAZIONE, None, None, CH_STATISTICHE)
+    parti: list[Parte] = []
+    if confronto is not None and not chieste & indicatori.CONFRONTABILI:
+        raise account.RichiestaNonValida("indicatore_non_confrontabile", campo="metrics")
+    if isinstance(confronto, RepConfrontoPeriodo):
+        _controlla(confronto.period_start, confronto.period_end, "comparison")
+        parti = [(sedi, confronto.period_start, confronto.period_end, None)]
+    elif isinstance(confronto, RepConfrontoSedi):
+        if len(sedi) < 2:
+            raise account.RichiestaNonValida("confronto_con_una_sede", campo="comparison")
+        parti = [([s], da, a, RepSede(id=s[0], name=s[1])) for s in sedi]
+    elif confronto is not None:
+        parti = [(sedi, x, y, None) for x, y in pezzi(da, a, confronto.step)]
+    if len(parti) > PARTI_MASSIME:
+        raise account.RichiestaNonValida("confronto_troppo_lungo", campo="comparison")
+    return Preparata(domanda, sedi, chieste, parti)
+
+
+async def nome_prestazione(conn: AsyncConnection, tenant: uuid.UUID, id_: uuid.UUID) -> str | None:
+    nome: str | None = (await conn.execute(_PRESTAZIONE, {"t": tenant, "i": id_})).scalar_one_or_none()
+    return nome
+
+
+async def calcola(
+    conn: AsyncConnection, tenant: uuid.UUID, p: Preparata, ora: datetime, lettura_ms: float, totale_ms: float
+) -> RepEsito:
+    """Le letture e i conti. Alla fine la transazione non ha piu un limite di tempo per istruzione."""
+    # solo per questa transazione; la compilazione JIT qui costa piu della lettura
+    await conn.execute(text("SET LOCAL jit = off"))
+    # la stessa istruzione si ripete per ogni parte: dopo cinque volte il database userebbe un piano che non guarda le date e le sedi
+    # chieste, molto piu lento (misurato: 10 secondi invece di 2 su un anno)
+    await conn.execute(text("SET LOCAL plan_cache_mode = force_custom_plan"))
+    d = p.domanda
+    confrontate = p.chieste & indicatori.CONFRONTABILI
+    lettore = _Lettore(conn, tenant, d.filters, ora, lettura_ms, totale_ms)
+    tutto = await lettore.leggi(p.sedi, d.period_start, d.period_end, p.chieste)
+    lette: list[RepParte] = []
+    for insieme, x, y, sede in p.parti:
+        q = await lettore.leggi(insieme, x, y, confrontate)
+        diverse = None
+        if isinstance(d.comparison, RepConfrontoPeriodo):
+            questo = [m for m in tutto.misure if m.metric_key in confrontate]
+            diverse = indicatori.differenze(questo, q.misure, tutto.stato == q.stato == "concluso")
+        lette.append(
+            RepParte(period_start=x, period_end=y, period_state=q.stato, site=sede, results=q.misure, differences=diverse, missing_rates=q.mancanti)
+        )  # fmt: skip
+    await conn.execute(text("SET LOCAL statement_timeout = 0"))
+    return RepEsito(
+        period_start=d.period_start,
+        period_end=d.period_end,
+        period_state=tutto.stato,
+        sites=[RepSede(id=s[0], name=s[1]) for s in p.sedi],
+        filters=d.filters,
+        data_as_of=ora,
+        metric_version=indicatori.VERSIONE,
+        results=tutto.misure,
+        reasons=tutto.motivi,
+        qualifications=tutto.qualifiche,
+        services=tutto.prestazioni,
+        missing_rates=tutto.mancanti,
+        parts=None if d.comparison is None else lette,
+    )

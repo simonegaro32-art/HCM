@@ -77,13 +77,13 @@ export function DuePeriodi(p: Props) {
   );
 }
 
-export function FraSedi(p: Props) {
+export function FraSedi(p: Props & { /** L'indicatore da cui si arriva: il primo nel grafico. */ indicatore: string }) {
   const parti = useMemo(() => p.esito.parts ?? [], [p.esito]);
   const perSede = useMemo(() => parti.map((x) => new Map(x.results.map((m) => [chiave(m), m]))), [parti]);
   const perChiave = useMemo(() => new Map(p.definizioni.map((d) => [d.metric_key, d])), [p.definizioni]);
   const righe = p.pannelli.filter((x) => x.visible).flatMap(({ panel }) => (panel === "motivi" ? [] : righeDi(panel, p.esito.results, perChiave).righe));
   const [scelto, setScelto] = useState("");
-  const r = righe.find((x) => chiave(x.m) === scelto) ?? righe[0];
+  const r = righe.find((x) => chiave(x.m) === scelto) ?? righe.find((x) => x.m.metric_key === p.indicatore) ?? righe[0];
   return (
     <>
       <p>Una colonna per sede, in ordine di nome. «Tutte insieme» è calcolato sui fatti di tutte le sedi scelte: una percentuale non è la media delle sedi, e chi ha lavorato in due sedi conta una volta sola.</p>

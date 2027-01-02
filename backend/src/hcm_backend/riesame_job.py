@@ -59,6 +59,7 @@ from hcm_backend import (
     scadenze,
     simulatore_mezzi,
     slot,
+    statistiche_report,
     stime,
     urgenze_chat,
     viaggi,
@@ -260,6 +261,7 @@ def programma_azienda(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:
     if ultima is None or adesso - ultima >= RIPUBBLICA_OGNI:  # pubblicazioni perse, worker caduti
         jobs.riconcilia(dsn, tenant, RIPUBBLICA_OGNI.total_seconds())
         _ULTIMA_RIPUBBLICAZIONE[tenant] = adesso
+    asyncio.run(_report(dsn, tenant))
     for lavoro in asyncio.run(_mezzi(dsn, tenant, adesso)):
         nuovi += 1
         previsioni_job.pubblica(tenant, lavoro)
@@ -273,6 +275,16 @@ async def _urgenze(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:
     engine = motore(dsn)
     try:
         return await urgenze_chat.programma(engine, tenant, adesso)
+    finally:
+        await engine.dispose()
+
+
+async def _report(dsn: str, tenant: uuid.UUID) -> None:
+    """I risultati delle statistiche durano poco: quelli scaduti si cancellano anche se nessuno apre piu la pagina (DEC-205)."""
+    engine = motore(dsn)
+    try:
+        async with contesto.transazione_async(engine, tenant) as conn:
+            await statistiche_report.pulisci(conn, tenant)
     finally:
         await engine.dispose()
 

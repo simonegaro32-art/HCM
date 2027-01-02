@@ -1891,6 +1891,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/reporting/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Statistiche Report Elenco
+         * @description I report chiesti da poco da chi chiama, pronti o in preparazione. Dopo si cancellano da soli.
+         */
+        get: operations["statistiche_report_elenco"];
+        put?: never;
+        /**
+         * Statistiche Report Prepara
+         * @description Prepara un report con un nome, in coda a bassa priorita. Solo a richiesta: nessun invio.
+         */
+        post: operations["statistiche_report_prepara"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/reporting/exports/{query_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Statistiche Report File
+         * @description Il file di un calcolo pronto: PDF, Excel o CSV con gli stessi numeri. Vale anche per le domande
+         *     fatte dalla pagina. Ruolo e sedi si ricontrollano a ogni file.
+         */
+        get: operations["statistiche_report_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/reporting/metrics": {
         parameters: {
             query?: never;
@@ -1922,12 +1967,34 @@ export interface paths {
         put?: never;
         /**
          * Statistiche Interroga
-         * @description Calcola gli indicatori adesso, per un periodo e una o piu sedi del proprio mandato, senza salvarli.
+         * @description Calcola gli indicatori adesso, per un periodo e una o piu sedi del proprio mandato.
          *     Un dato che non si puo calcolare ha `value` nullo e il motivo in `quality`, mai zero.
          *     Con `comparison` si aggiungono le `parts`: un altro periodo, le sedi una per una
-         *     o l'andamento nel tempo.
+         *     o l'andamento nel tempo. Una domanda lunga va in coda e risponde 202. Il risultato resta
+         *     a disposizione di chi l'ha chiesto per poco tempo; una domanda nuova si ricalcola sempre.
          */
         post: operations["statistiche_interroga"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/reporting/queries/{query_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Statistiche Calcolo
+         * @description A che punto e un calcolo di chi chiama e, se e pronto, il risultato.
+         *     404 se e scaduto o se una delle sue sedi non e piu nel mandato.
+         */
+        get: operations["statistiche_calcolo"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1960,6 +2027,54 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/reporting/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Statistiche Modelli
+         * @description I modelli di report di chi chiama, in ordine di nome.
+         */
+        get: operations["statistiche_modelli"];
+        put?: never;
+        /**
+         * Statistiche Modello Crea
+         * @description Salva un modello personale: solo le scelte. Non prepara nessun report.
+         */
+        post: operations["statistiche_modello_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/reporting/templates/{template_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Statistiche Modello Elimina
+         * @description Elimina un proprio modello (`If-Match` = versione).
+         */
+        delete: operations["statistiche_modello_elimina"];
+        options?: never;
+        head?: never;
+        /**
+         * Statistiche Modello Cambia
+         * @description Sostituisce nome, scelte e formato di un proprio modello (`If-Match` = versione).
+         */
+        patch: operations["statistiche_modello_cambia"];
         trace?: never;
     };
     "/api/v1/tenants/{tenant_id}/retention/legal-holds": {
@@ -10711,6 +10826,59 @@ export interface components {
             step: "giorno" | "settimana" | "mese";
         };
         /**
+         * RepCalcolato
+         * @description Il risultato di una domanda leggera. Con `query_id` si scarica il file con gli stessi numeri, fino ad `available_until`.
+         */
+        RepCalcolato: {
+            /**
+             * Available Until
+             * Format: date-time
+             */
+            available_until: string;
+            /**
+             * Data As Of
+             * Format: date-time
+             */
+            data_as_of: string;
+            filters: components["schemas"]["RepFiltri"];
+            /** Metric Version */
+            metric_version: string;
+            /** Missing Rates */
+            missing_rates: components["schemas"]["RepTariffaMancante"][] | null;
+            /** Parts */
+            parts: components["schemas"]["RepParte"][] | null;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Period State
+             * @enum {string}
+             */
+            period_state: "concluso" | "in_corso" | "futuro";
+            /** Qualifications */
+            qualifications: components["schemas"]["RepQualifica"][] | null;
+            /**
+             * Query Id
+             * Format: uuid
+             */
+            query_id: string;
+            /** Reasons */
+            reasons: components["schemas"]["RepMotivo"][] | null;
+            /** Results */
+            results: components["schemas"]["RepMisura"][];
+            /** Services */
+            services: components["schemas"]["RepPrestazione"][] | null;
+            /** Sites */
+            sites: components["schemas"]["RepSede"][];
+        };
+        /**
          * RepConfrontoPeriodo
          * @description Le stesse sedi e gli stessi filtri in un altro periodo; `period_end` escluso.
          */
@@ -10840,6 +11008,14 @@ export interface components {
             /** Site Ids */
             site_ids?: string[] | null;
         };
+        /**
+         * RepElenco
+         * @description I report chiesti da poco da chi chiama, dal piu nuovo; senza i numeri.
+         */
+        RepElenco: {
+            /** Items */
+            items: components["schemas"]["RepLavoro"][];
+        };
         /** RepEsito */
         RepEsito: {
             /**
@@ -10890,6 +11066,47 @@ export interface components {
             service_id?: string | null;
         };
         /**
+         * RepLavoro
+         * @description Un calcolo, pronto o no. `result` solo se e `pronto`; `error` solo se e `fallito`.
+         */
+        RepLavoro: {
+            /**
+             * Available Until
+             * Format: date-time
+             */
+            available_until: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error */
+            error: ("troppo_lento" | "non_consentito" | "non_valido" | "non_riuscito") | null;
+            /** Label */
+            label: string | null;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Query Id
+             * Format: uuid
+             */
+            query_id: string;
+            result?: components["schemas"]["RepEsito"] | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "in_attesa" | "in_corso" | "pronto" | "fallito";
+        };
+        /**
          * RepMisura
          * @description `numerator` nella stessa unita di `value`, tranne che per le percentuali (conteggio). Nessun arrotondamento.
          */
@@ -10913,6 +11130,44 @@ export interface components {
             unit: "richieste" | "prestazioni" | "visite" | "percento" | "minuti" | "ore" | "ore_persona" | "ore_mezzo" | "km" | "rientri" | "persone" | "mezzi" | "euro" | "euro_visita";
             /** Value */
             value: number | null;
+        };
+        /** RepModelli */
+        RepModelli: {
+            /** Items */
+            items: components["schemas"]["RepModello"][];
+        };
+        /** RepModello */
+        RepModello: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "pdf" | "xlsx" | "csv";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Panels */
+            panels: (("domanda" | "esiti" | "puntualita" | "durata" | "attesa" | "urgenze" | "continuita" | "operatori" | "mezzi" | "viaggi" | "costi" | "margini") | "motivi")[];
+            /** Version */
+            version: number;
+            view: components["schemas"]["RepVista"];
+        };
+        /**
+         * RepModelloScelte
+         * @description `view`: periodo proposto, sedi, filtri e confronto, come una vista salvata; il suo `label` e il nome del modello. `panels`: i gruppi di
+         *     indicatori nel report.
+         */
+        RepModelloScelte: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "pdf" | "xlsx" | "csv";
+            /** Panels */
+            panels: (("domanda" | "esiti" | "puntualita" | "durata" | "attesa" | "urgenze" | "continuita" | "operatori" | "mezzi" | "viaggi" | "costi" | "margini") | "motivi")[];
+            view: components["schemas"]["RepVista"];
         };
         /**
          * RepMotivo
@@ -11055,6 +11310,15 @@ export interface components {
             sites: components["schemas"]["RepSede"][];
             /** Version */
             version: string;
+        };
+        /**
+         * RepReport
+         * @description Un report con un nome: si prepara sempre in coda.
+         */
+        RepReport: {
+            /** Label */
+            label: string;
+            query: components["schemas"]["RepDomanda"];
         };
         /** RepSede */
         RepSede: {
@@ -22416,6 +22680,231 @@ export interface operations {
             };
         };
     };
+    statistiche_report_elenco: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepElenco"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    statistiche_report_prepara: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepReport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepLavoro"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    statistiche_report_file: {
+        parameters: {
+            query: {
+                format: "pdf" | "xlsx" | "csv";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                query_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Il file nel formato chiesto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                    "text/csv; charset=utf-8": string;
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     statistiche_indicatori: {
         parameters: {
             query?: never;
@@ -22508,7 +22997,86 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RepEsito"];
+                    "application/json": components["schemas"]["RepCalcolato"];
+                };
+            };
+            /** @description Calcolo lungo, messo in coda: si segue con `query_id` */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepLavoro"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    statistiche_calcolo: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                query_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepLavoro"];
                 };
             };
             /** @description Non autenticato */
@@ -22696,6 +23264,355 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    statistiche_modelli: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepModelli"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    statistiche_modello_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepModelloScelte"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepModello"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    statistiche_modello_elimina: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                template_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    statistiche_modello_cambia: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                template_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepModelloScelte"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepModello"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

@@ -448,6 +448,7 @@ def test_il_costo_non_scrive_niente(amb: Amb, m: SimpleNamespace) -> None:
     prima = righe()
     assert leggi(amb, m)["ECO-11 total"] == circa(20.2)
     cambiate = {n for n, k in righe().items() if k != prima[n]}
-    assert cambiate <= {"security_audit_event"}, cambiate
+    # `report_run`: il risultato appena letto, che resta un'ora (DEC-205); non e una scrittura contabile
+    assert cambiate <= {"security_audit_event", "report_run"}, cambiate
     assert "economic_rate_revision" in prima
     assert not [n for n in prima if any(p in n for p in ("invoice", "payroll", "ledger", "fattur", "budget"))]

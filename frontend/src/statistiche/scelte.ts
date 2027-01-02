@@ -45,6 +45,9 @@ function mesiPrima(iso: string, n: number): string {
 }
 export const quantiGiorni = (da: string, dopo: string) => Math.round((Date.parse(dopo) - Date.parse(da)) / 86_400_000);
 
+/** Il passo più fine che sta nel grafico: al massimo 31 punti, come il server. */
+export const passoPer = (da: string, dopo: string): Passo => { const g = quantiGiorni(da, dopo); return g <= 31 ? "giorno" : g <= 30 * 7 ? "settimana" : "mese"; };
+
 /** L'altro periodo, con la fine esclusa. Prima di un mese intero viene il mese intero prima; prima di dieci giorni, i dieci giorni prima. */
 export function altroPeriodo(da: string, dopo: string, come: Exclude<Confronta, "date">): { period_start: string; period_end: string } {
   if (come === "anno_prima") {

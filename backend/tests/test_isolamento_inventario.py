@@ -133,6 +133,8 @@ ATTESE = {
     "personal_draft",  # W-HUB-010, W-HUB-015, W-HUB-001, W-HUB-011 (0052)
     "saved_view",
     "dashboard_preference",
+    "report_run",  # W-REP-007, W-REP-009 (0072)
+    "export_template",
     "edit_presence",
     "travel_estimate",  # W-OPT-013 (0054)
     "occurrence_cancellation",  # W-HUB-008, W-HUB-007, W-HUB-024, W-HUB-032 (0051)

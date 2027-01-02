@@ -115,7 +115,7 @@ class StatoCode(Collector):
             with Connection(url, connect_timeout=5) as conn:
                 conn.ensure_connection(max_retries=1)
                 canale = conn.default_channel
-                for coda in jobs.CODE_URGENTI + jobs.CODE_ORDINARIE:
+                for coda in jobs.CODE:
                     ok = canale.queue_declare(queue=coda, passive=True)
                     messaggi.add_metric([coda], ok.message_count)
                     consumatori.add_metric([coda], ok.consumer_count)

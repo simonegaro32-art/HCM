@@ -89,6 +89,10 @@ strada AS MATERIALIZED (
         l.planned_arrival - make_interval(secs => l.buffer_s) AS fine, l.planned_arrival - make_interval(secs => l.buffer_s + l.nominal_travel_s) AS partenza
     FROM giri g JOIN route_leg l ON l.tenant_id = :t AND l.route_block_id = g.id WHERE g.completo
 ),
+-- con il tratto di tariffa in cui la tratta comincia; a parte, perche `_molte` valga prima di dividere i chilometri fra le visite
+tratte AS MATERIALIZED (
+    SELECT s.giro, s.periodo, s.partenza, s.metri, e.dal FROM strada s JOIN tempi e ON e.fuso = s.fuso AND e.quando @> s.partenza {_molte("s.giro")}
+),
 pause AS MATERIALIZED (
     SELECT r.site_id, r.operator_id, range_agg(s.period) AS ore
     FROM shift_revision r JOIN shift_segment s ON s.tenant_id = r.tenant_id AND s.shift_revision_id = r.id AND s.kind = 'pausa'
@@ -122,9 +126,9 @@ quantita AS (
     SELECT p.giro, 'servizio', p.visit_id, p.operator_id, p.qualification_id, e.dal, {_ore("p.quando * e.quando")}, {_ore("p.quando * e.quando * g.periodo")}
     FROM posti p JOIN giri g ON g.id = p.giro JOIN tempi e ON e.fuso = g.fuso AND e.quando && p.quando
     UNION ALL
-    SELECT s.giro, 'chilometri', q.visit_id, NULL, NULL, e.dal, s.metri * COALESCE(q.quota, 1) / 1000,
+    SELECT s.giro, 'chilometri', q.visit_id, NULL, NULL, s.dal, s.metri * COALESCE(q.quota, 1) / 1000,
         CASE WHEN s.periodo @> s.partenza THEN s.metri * COALESCE(q.quota, 1) / 1000 ELSE 0 END
-    FROM strada s JOIN tempi e ON e.fuso = s.fuso AND e.quando @> s.partenza LEFT JOIN quote_mezzo q ON q.giro = s.giro
+    FROM tratte s LEFT JOIN quote_mezzo q ON q.giro = s.giro
 ),
 costi AS MATERIALIZED (
     SELECT q.giro, q.tipo, q.visit_id, q.qualification_id,
