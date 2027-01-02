@@ -30,6 +30,7 @@ Il server usa tre processi invece di uno: chi cerca gli orari non rallenta più 
 - Un telefono che non legge poteva fermare gli avvisi di tutti quelli collegati allo stesso processo: ora si stacca dopo 5 secondi e si ricollega.
 - Molti accessi insieme potevano esaurire la memoria del server, e un controllo della password che non partiva valeva come password sbagliata.
 - A database spento le letture rispondevano con un errore generico.
+- Un container dell'API fermato e riacceso non ripartiva: la cartella delle misure non era più scrivibile. L'ha trovato la CI, nella prova di ripristino del database.
 - L'allarme «servizio delle strade fermo» sarebbe rimasto acceso dopo la morte di un processo.
 
 ## Revisioni

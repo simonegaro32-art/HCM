@@ -45,7 +45,8 @@ wait_ready() {
     if curl -fsS "http://127.0.0.1:${port}/health/ready" >/dev/null 2>&1; then return 0; fi
     sleep 2
   done
-  echo "FAIL: /health/ready non pronta sulla porta ${port}"; return 1
+  echo "FAIL: /health/ready non pronta sulla porta ${port}"
+  dc logs --tail 40 api; return 1
 }
 
 echo "== 1. avvio"

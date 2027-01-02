@@ -222,7 +222,8 @@ services:
       <<: *ambiente-app
       WEB_CONCURRENCY: ${HCM_API_PROCESSI:-3}
       PROMETHEUS_MULTIPROC_DIR: /run/hcm-metriche
-    tmpfs: [/tmp, /run/hcm-metriche]
+    # `mode` esplicito: senza, quando il container fermato riparte la cartella torna di root e l'API non si avvia.
+    tmpfs: ["/tmp:mode=1777", "/run/hcm-metriche:mode=1777"]
     ports:
       - "127.0.0.1:${HCM_API_PORT:-8000}:8000"
     # Limiti di risorse (INF-006): valori provvisori per dev/CI, il dimensionamento resta TBD-25.
