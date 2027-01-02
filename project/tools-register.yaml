@@ -116,7 +116,7 @@ skill:
       pa_10_rinnovo_revoca: aggiornamento = nuova PR con il nuovo commit; revoca = togliere le 2 cartelle
     - nome: ui-ux-pro-max
       stato: ADMITTED
-      decisione: DEC-61 (2026-12-08)
+      decisione: DEC-61 (2026-12-08), modificata da DEC-219 (2027-01-02)
       uso: archivio di consigli UI/UX da consultare (accessibilità, moduli, tocco, grafici, React e React Native); prevale hcm-design
       pa_01_fonte: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill, .claude/skills/ui-ux-pro-max, commit dcb7d30481a199b2c34d8b55316a2e5b44c6fcc7
       pa_02_licenza: MIT (copia LICENSE nella cartella)
