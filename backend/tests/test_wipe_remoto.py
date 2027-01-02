@@ -522,8 +522,12 @@ QUERY = {
     "statistiche_report_file": "?format=pdf",  # W-REP-007
 }
 
+_MODELLO_ELENCO = {"label": "x", "dataset": "veicoli", "columns": ["codice"], "format": "csv"}
 
 CORPI_FISSI: dict[str, dict[str, Any]] = {  # corpi con vincoli che lo schema OpenAPI non esprime
+    "esportazioni_file": {"dataset": "veicoli", "columns": ["codice"], "format": "csv"},  # W-HUB-013
+    "esportazioni_modello_crea": _MODELLO_ELENCO,
+    "esportazioni_modello_cambia": _MODELLO_ELENCO,
     "account_crea": {
         "username": "mario.rossi", "display_name": "Mario Rossi", "role_code": "operatore",
         "site_ids": [str(uuid.uuid4())],

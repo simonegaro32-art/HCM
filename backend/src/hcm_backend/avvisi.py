@@ -13,7 +13,8 @@ Regole (VALORI PROVVISORI, da confermare dal titolare; soglie da calibrare, TBD-
 - `secondo_fattore_reimpostato` (informativa, D9): ogni reset RIUSCITO del TOTP di un account da parte di un
   responsabile (`account.reset_totp`), raggruppato per account bersaglio e ora.
 - `export_anomalo` (media, W-SEC-012): almeno 3 esportazioni consentite (azione che inizia con
-  `PREFISSO_EXPORT`) dello stesso attore in 60 minuti. Nessuna sospensione, nessun blocco: solo l'avviso.
+  `PREFISSO_EXPORT`, o con `PREFISSO_ESPORTA_PERSONE`: W-HUB-013) dello stesso attore in 60 minuti. Nessuna
+  sospensione, nessun blocco: solo l'avviso.
 - `dispositivo_intervento` (W-SEC-012): revoca (informativa) o cancellazione remota (media) del dispositivo
   di un operatore da parte di D o A; soggetto l'operatore.
 - `accessi_negati_ripetuti` (media): 10 negazioni di uno stesso attore verificato in 15 minuti.
@@ -61,6 +62,9 @@ AZIONE_RESET_TOTP = "account.reset_totp"
 # W-SEC-012. Prefisso delle azioni di esportazione (le rotte `privacy.export*` arrivano con W-SEC-011, che
 # deve usare questa costante). Soglia e finestra provvisorie (TBD-22).
 PREFISSO_EXPORT = "privacy.export"
+# W-HUB-013: esportazioni operative con dati di persone (visite, pazienti, operatori, storico, comunicazioni)
+PREFISSO_ESPORTA_PERSONE = "esportazioni.persone"
+PREFISSI_EXPORT = (PREFISSO_EXPORT, PREFISSO_ESPORTA_PERSONE)
 FINESTRA_EXPORT = timedelta(minutes=60)
 SOGLIA_EXPORT = 3
 # Codici di azione di `dispositivi_altrui` (duplicati qui: `avvisi` non importa i moduli di dominio).
@@ -93,7 +97,8 @@ _CONTA_NEGATI = text(
 )
 _CONTA_EXPORT = text(
     "SELECT count(*) FROM security_audit_event WHERE tenant_id = :t AND actor_ref = :a "
-    "AND outcome = 'consentito' AND starts_with(action_code, :prefisso) "
+    "AND outcome = 'consentito' AND (starts_with(action_code, :prefisso) "
+    "OR starts_with(action_code, :persone)) "
     "AND occurred_at > clock_timestamp() - :finestra"
 )
 _CONTA_LOGIN = text(
@@ -139,7 +144,7 @@ async def valuta(
             await _crea(conn, evento, evento_id, DISPOSITIVO_INTERVENTO, "informativa", soggetto)
         if evento.action_code == AZIONE_DISPOSITIVO_WIPE:
             await _crea(conn, evento, evento_id, DISPOSITIVO_INTERVENTO, "media", soggetto, ":wipe")
-        if evento.action_code.startswith(PREFISSO_EXPORT) and evento.actor_ref is not None:
+        if evento.action_code.startswith(PREFISSI_EXPORT) and evento.actor_ref is not None:
             esportazioni = (
                 await conn.execute(
                     _CONTA_EXPORT,
@@ -147,6 +152,7 @@ async def valuta(
                         "t": evento.tenant_ref,
                         "a": evento.actor_ref,
                         "prefisso": PREFISSO_EXPORT,
+                        "persone": PREFISSO_ESPORTA_PERSONE,
                         "finestra": FINESTRA_EXPORT,
                     },
                 )

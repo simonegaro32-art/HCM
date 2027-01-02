@@ -11,6 +11,7 @@ const Quadro = lazy(() => import("../hub/Quadro"));
 const Visite = lazy(() => import("../hub/Visite"));
 const Cerca = lazy(() => import("../hub/Cerca"));
 const StoricoSede = lazy(() => import("../hub/StoricoSede"));
+const Esporta = lazy(() => import("../hub/Esporta"));
 const Bozze = lazy(() => import("../hub/Bozze"));
 
 function Appunto() {
@@ -26,10 +27,10 @@ function Appunto() {
   );
 }
 
-type Pagina = "inizio" | "visite" | "cerca" | "storico" | "bozze" | "eventi" | "parametri";
+type Pagina = "inizio" | "visite" | "cerca" | "storico" | "esporta" | "bozze" | "eventi" | "parametri";
 const PAGINE: { id: Pagina; nome: string }[] = [
   { id: "inizio", nome: "Inizio" }, { id: "visite", nome: "Visite" }, { id: "cerca", nome: "Cerca" }, { id: "storico", nome: "Storico" },
-  { id: "bozze", nome: "Bozze" }, { id: "eventi", nome: "Eventi" }, { id: "parametri", nome: "Parametri" },
+  { id: "esporta", nome: "Esporta" }, { id: "bozze", nome: "Bozze" }, { id: "eventi", nome: "Eventi" }, { id: "parametri", nome: "Parametri" },
 ];
 
 export default function Lavoro({ client, paginaIniziale, visitaIniziale, vai }: { client: Client; paginaIniziale?: "parametri" | undefined; /** Visita da aprire subito, arrivando da un'altra area. */ visitaIniziale?: string | undefined; /** Destinazioni fuori da quest'area. */ vai(m: Exclude<Meta, { t: "visita" }>): void }) {
@@ -52,6 +53,7 @@ export default function Lavoro({ client, paginaIniziale, visitaIniziale, vai }: 
         {pagina === "visite" && <Visite key={visita?.n ?? 0} client={client} vai={naviga} iniziale={visita} suInvio={setInInvio} />}
         {pagina === "cerca" && <Cerca client={client} vai={naviga} />}
         {pagina === "storico" && <StoricoSede client={client} />}
+        {pagina === "esporta" && <Esporta client={client} />}
         {pagina === "bozze" && <Bozze client={client} vai={naviga} />}
         {pagina === "eventi" && <Eventi client={client} />}
         {pagina === "parametri" && <Parametri client={client} />}

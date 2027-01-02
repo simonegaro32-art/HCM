@@ -391,7 +391,7 @@ class ServizioAgenda:
                 periodo = visite.confini(da, a, ZoneInfo("UTC"))
                 await passaggi.manda_passaggi(conn, attore.tenant_id, op, *periodo, adesso)
             for s in sedi:
-                nome, fuso = (await conn.execute(visite._SEDE, {"t": attore.tenant_id, "s": s})).one()
+                nome, fuso = (await conn.execute(visite.SEDE, {"t": attore.tenant_id, "s": s})).one()
                 z = ZoneInfo(fuso)
                 oggi = adesso.astimezone(z).date()
                 # un giorno di tolleranza: l'orologio del telefono e un'altra sede possono stare gia su un altro giorno

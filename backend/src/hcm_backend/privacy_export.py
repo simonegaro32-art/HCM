@@ -17,7 +17,9 @@ Regole:
   risultati precedenti.
 - Contenuto in M03 (PROVVISORIO): dati dell'account (id, username, nome, email verificata, ruolo, stato,
   stato privacy, date, versione), sedi attive (id, codice, nome) ed eventi di stato (stati, codice del
-  motivo, data). NON include: la nota libera del motivo (puo contenere dati di terzi), l'autore dell'evento
+  motivo, data). Dalla versione 2 (M10) dice anche quante comunicazioni ha scritto la persona e in che periodo, divise
+  fra canale di sede, messaggi individuali, annunci pubblicati e aperti e file mandati: mai i testi, i titoli o i nomi
+  dei file, che parlano di altri (DEC-211). NON include: la nota libera del motivo (puo contenere dati di terzi), l'autore dell'evento
   (un terzo), altri account, credenziali, sessioni, dispositivi, ne l'audit di sicurezza (SEC-POL-019).
 - Audit nella STESSA transazione, azione `privacy.export.account` (inizia con `avvisi.PREFISSO_EXPORT`: la
   regola `export_anomalo` di W-SEC-012 scatta davvero), solo codici e UUID: mai un dato dell'export.
@@ -25,11 +27,12 @@ Regole:
   valutazione e fino al commit: due esportazioni concorrenti dello stesso attore non contano a vuoto.
 """
 
+# ruff: noqa: E501 (testo lungo)
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
@@ -45,7 +48,7 @@ from hcm_backend.cancellazione_account import (
 from hcm_backend.realtime import Sessione
 
 A_EXPORT = f"{avvisi.PREFISSO_EXPORT}.account"
-VERSIONE_FORMATO = "1"
+VERSIONE_FORMATO = "2"
 _LOCK = text("SELECT pg_advisory_xact_lock(hashtextextended(:chiave, 0))")
 _ACCOUNT = text(
     "SELECT a.id, a.username_normalized, a.display_name, a.verified_email, a.role_code, a.status, "
@@ -60,6 +63,17 @@ _SEDI = text(
 _EVENTI = text(
     "SELECT e.from_status, e.to_status, e.reason_code, e.recorded_at FROM account_status_event e "
     "WHERE e.tenant_id = :t AND e.account_id = :id ORDER BY e.recorded_at, e.id"
+)
+_COMUNICAZIONI = text(
+    "SELECT x.tipo, count(*), min(x.quando), max(x.quando) FROM ("
+    "SELECT CASE c.kind WHEN 'sede' THEN 'messaggi_canale_sede' ELSE 'messaggi_individuali' END AS tipo, m.sent_at AS quando "
+    "FROM chat_message m JOIN conversation c ON c.tenant_id = m.tenant_id AND c.id = m.conversation_id "
+    "WHERE m.tenant_id = :t AND m.author_account_id = :id "
+    "UNION ALL SELECT 'annunci_pubblicati', n.published_at FROM announcement n WHERE n.tenant_id = :t AND n.author_account_id = :id "
+    "UNION ALL SELECT 'annunci_aperti', v.first_opened_at FROM announcement_view v WHERE v.tenant_id = :t AND v.account_id = :id "
+    "UNION ALL SELECT 'file_mandati', f.created_at FROM communication_file f JOIN communication_attachment k "
+    "ON k.tenant_id = f.tenant_id AND k.file_id = f.id WHERE f.tenant_id = :t AND f.author_account_id = :id) x "
+    "GROUP BY x.tipo ORDER BY x.tipo"
 )
 
 
@@ -98,6 +112,17 @@ class EventoStatoEsportato(BaseModel):
     recorded_at: datetime
 
 
+class ComunicazioniEsportate(BaseModel):
+    """Quante e in che periodo: nessun testo, perche dentro puo esserci chiunque (DEC-211)."""
+
+    kind: Literal[
+        "messaggi_canale_sede", "messaggi_individuali", "annunci_pubblicati", "annunci_aperti", "file_mandati"
+    ]
+    count: int
+    first_at: datetime
+    last_at: datetime
+
+
 class EsportazioneAccount(BaseModel):
     """L'export: restituito direttamente, mai salvato. Solo i dati dell'interessato (nessun terzo)."""
 
@@ -107,6 +132,7 @@ class EsportazioneAccount(BaseModel):
     account: DatiAccountEsportati
     sites: list[SedeEsportata]
     status_events: list[EventoStatoEsportato]
+    communications: list[ComunicazioniEsportate]
 
 
 class ServizioEsportazione:
@@ -192,4 +218,8 @@ class ServizioEsportazione:
             ),
             sites=sedi,
             status_events=eventi,
+            communications=[
+                ComunicazioniEsportate(kind=r[0], count=r[1], first_at=r[2], last_at=r[3])
+                for r in await conn.execute(_COMUNICAZIONI, p)
+            ],
         )

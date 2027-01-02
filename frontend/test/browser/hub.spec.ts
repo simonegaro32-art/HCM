@@ -1123,3 +1123,42 @@ test("archivio dei messaggi: si cerca, si rilegge e si torna solo con la tastier
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);
 });
+
+test("esporta: si scelgono elenco, colonne e formato e si scarica solo con la tastiera; testo ingrandito senza tagli; niente nell'indirizzo", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true });
+  await api.pronto;
+  const col = (key: string, label: string, base = true) => ({ key, label, default: base });
+  const modello = { id: "ef000000-0000-4000-8000-000000000001", version: 1, label: "Visite urgenti della settimana", dataset: "visite", columns: ["inizio", "paziente", "operatori"], format: "xlsx", filters: { priority: "urgente" }, period: "prossimi_7" };
+  const corpi: unknown[] = [];
+  await page.route("**/export-templates", (r) => r.fulfill({ json: { items: [modello], unusable: [] } }));
+  await page.route("**/sites/*/exports", (r) => {
+    if (r.request().method() === "POST") { corpi.push(r.request().postDataJSON()); return r.fulfill({ contentType: "text/csv", body: "Inizio\r\n" }); }
+    return r.fulfill({ json: { max_days: 366, max_rows: 5000, max_pdf_columns: 8, items: [{ dataset: "visite", label: "Visite", needs_period: true, note: "", filters: ["visit_state", "priority", "service_id", "operator_id", "vehicle_id"], columns: [
+      col("inizio", "Inizio concordato"), col("durata", "Durata (min)"), col("paziente", "Paziente"), col("indirizzo", "Indirizzo", false), col("telefono", "Telefono", false), col("prestazione", "Prestazione"), col("operatori", "Operatori"), col("veicolo", "Veicolo"), col("stato", "Stato"), col("iniziata", "Inizio effettivo", false),
+    ] }] } });
+  });
+  await page.goto("/");
+  const premi = async (nome: string) => { await page.getByRole("button", { name: nome, exact: true }).focus(); await page.keyboard.press("Enter"); };
+  await premi("Esporta");
+  await premi("Usa: Visite urgenti della settimana");
+  await expect(page.getByRole("heading", { name: /^Che cosa esportare, dal modello/ })).toBeFocused();
+  await page.getByRole("checkbox", { name: "Indirizzo" }).focus();
+  await page.keyboard.press("Space");
+  await page.getByLabel("Formato").focus();
+  await page.keyboard.type("CSV");
+  const attesa = page.waitForEvent("download");
+  await premi("Scarica il file");
+  expect((await attesa).suggestedFilename()).toMatch(/^visite_\d{4}-\d\d-\d\d_\d{4}-\d\d-\d\d\.csv$/);
+  await expect(page.getByText(/^Fatto: il file è nei download/)).toBeVisible();
+  expect(corpi).toMatchObject([{ dataset: "visite", columns: ["inizio", "paziente", "indirizzo", "operatori"], format: "csv", filters: { priority: "urgente" } }]);
+  const scatto = async (nome: string) => { if (process.env["HCM_SCATTI"]) await page.screenshot({ path: `${process.env["HCM_SCATTI"]}/${nome}.png`, fullPage: true }); };
+  await scatto("esporta");
+  for (const width of [640, 390]) { // 640: come un ingrandimento al 200%
+    await page.setViewportSize({ width, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  await scatto("esporta-390");
+  expect(new URL(page.url()).search).toBe("");
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});

@@ -142,11 +142,25 @@ class Foglio:
         self.y -= 10
         self.titolo(titolo, 11)
         self._riga(testa, larghe, True)
-        for r in righe:
-            if not self._spazio(self._altezza(r, larghe, False)):
-                self._riga(testa, larghe, True)
-            self._riga(r, larghe, False)
+        pezzi = int((ALTA - 2 * MARGINE - alta - 5) // INTERLINEA)  # quante linee stanno in una pagina
+        for intera in righe:
+            for r in self._a_pezzi(intera, larghe, pezzi):
+                if not self._spazio(self._altezza(r, larghe, False)):
+                    self._riga(testa, larghe, True)
+                self._riga(r, larghe, False)
         self.y -= 4
+
+    @staticmethod
+    def _a_pezzi(riga: Riga, larghe: Sequence[float], linee: int) -> list[Riga]:
+        """Una riga piu alta della pagina (un messaggio lungo) continua in quella dopo: niente si perde oltre il bordo."""
+        celle = [a_capo(t, w - 2 * BORDO, CORPO) for (t, _), w in zip(riga, larghe, strict=True)]
+        alte = max(map(len, celle))
+        if alte <= linee:
+            return [riga]
+        return [
+            [(" ".join(c[i : i + linee]), d) for c, (_, d) in zip(celle, riga, strict=True)]
+            for i in range(0, alte, linee)
+        ]
 
     @staticmethod
     def _altezza(riga: Riga, larghe: Sequence[float], grassetto: bool) -> float:
