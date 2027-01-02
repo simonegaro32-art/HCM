@@ -31,6 +31,7 @@ from hcm_backend.main import create_app
 from tests.account_ambiente import azienda_nuova
 from tests.auth_ambiente import CHIAVE_TICKET, CHIAVE_TOTP, PWD, utente
 from tests.conftest import BROKER_URL
+from tests.privacy_ambiente import svuota_privacy_di_prova
 from tests.test_realtime import conferma, porta_libera, ricevi
 
 pytestmark = [pytest.mark.db, pytest.mark.broker]
@@ -88,6 +89,7 @@ def amb(owner_dsn: str, app_dsn: str, tmp_path_factory: pytest.TempPathFactory) 
     finally:
         p.terminate()
         p.wait(timeout=30)
+        svuota_privacy_di_prova(owner_dsn)
         migrate.run(owner_dsn, "downgrade", "base")
 
 
@@ -161,10 +163,16 @@ def test_chi_perde_un_ambito_lo_perde_su_ogni_processo(amb: SimpleNamespace, sce
     assert [ricevi(ws) for ws in scena.ws] == [{"kind": "session_revoked"}] * SOCKET
 
 
-def test_una_sospensione_chiude_su_ogni_processo(amb: SimpleNamespace, scena: SimpleNamespace) -> None:
+@pytest.mark.parametrize(
+    ("comando", "motivo"),
+    [("suspend", "prova"), ("restrict", "richiesta_interessato"), ("anonymize", "richiesta_interessato")],
+)
+def test_sospendere_limitare_o_anonimizzare_chiude_su_ogni_processo(
+    amb: SimpleNamespace, scena: SimpleNamespace, comando: str, motivo: str
+) -> None:
     conto = f"http://{amb.base}/api/v1/tenants/{scena.az.id}/accounts/{scena.a_id}"
     etag = httpx.get(conto, headers=scena.d, timeout=20).headers["etag"]
-    r = httpx.post(f"{conto}/suspend", headers={**scena.d, "If-Match": etag}, json={"reason_code": "prova"}, timeout=20)  # fmt: skip
+    r = httpx.post(f"{conto}/{comando}", headers={**scena.d, "If-Match": etag}, json={"reason_code": motivo}, timeout=20)  # fmt: skip
     assert r.status_code == 200, r.text
     assert [ricevi(ws) for ws in scena.ws] == [{"kind": "session_revoked"}] * SOCKET
 

@@ -5899,10 +5899,7 @@ def create_app(
         esito = await funzione(sessione, account_id, dati, versione)
         response.headers["ETag"] = f'"{esito.version}"'
         if esito.applied:  # dopo il commit: i WebSocket dell'account si chiudono
-            try:
-                await hub.revoca_account(sessione.tenant_id, account_id)
-            except Exception as exc:  # lo stato e gia committato: la risposta non deve fallire
-                osservabilita.log().warning("account.revoca_ws_fallita", errore=exc.__class__.__name__)
+            await revoca_account_dopo_commit(sessione.tenant_id, account_id)
         return esito
 
     @app.post(
@@ -6009,10 +6006,7 @@ def create_app(
         response.headers["ETag"] = f'"{esito.version}"'
         response.headers["Cache-Control"] = "no-store"
         if esito.applied:
-            try:
-                await hub.revoca_account(sessione.tenant_id, esito.account_id)
-            except Exception as exc:  # lo stato e gia committato: la risposta non deve fallire
-                osservabilita.log().warning("account.revoca_ws_fallita", errore=exc.__class__.__name__)
+            await revoca_account_dopo_commit(sessione.tenant_id, esito.account_id)
         return esito
 
     # --- Blocco legale di conservazione (W-HIS-003; HCM-08 API-024; DEC-49: solo la Direzione) ---

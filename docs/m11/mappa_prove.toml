@@ -2304,7 +2304,7 @@ copertura = "parziale"
 prove = [
   "backend/tests/test_piu_processi.py::test_un_avviso_arriva_una_volta_a_chiunque_qualunque_processo_lo_tenga",
   "backend/tests/test_piu_processi.py::test_chi_perde_un_ambito_lo_perde_su_ogni_processo",
-  "backend/tests/test_piu_processi.py::test_una_sospensione_chiude_su_ogni_processo",
+  "backend/tests/test_piu_processi.py::test_sospendere_limitare_o_anonimizzare_chiude_su_ogni_processo",
   "backend/tests/test_piu_processi.py::test_un_cambio_password_chiude_le_connessioni_vecchie_su_ogni_processo_e_non_le_nuove",
   "backend/tests/test_piu_processi.py::test_le_misure_sommano_i_processi_e_sopravvivono_a_chi_le_espone",
   "backend/tests/test_piu_processi.py::test_un_posto_per_azienda_e_due_in_tutto_anche_fra_processi",

@@ -26,7 +26,7 @@ Il server usa tre processi invece di uno: chi cerca gli orari non rallenta più 
 
 ## Difetti trovati e corretti
 
-- Con più processi, chi perdeva un permesso o una sede, veniva sospeso o cambiava password restava collegato agli avvisi sugli altri processi fino a 60 secondi. Gli avvisi portano solo codici, e ogni altra richiesta era già rifiutata.
+- Con più processi, chi perdeva un permesso o una sede, veniva sospeso, limitato o anonimizzato, o cambiava password restava collegato agli avvisi sugli altri processi fino a 60 secondi. Gli avvisi portano solo codici, e ogni altra richiesta era già rifiutata.
 - Un telefono che non legge poteva fermare gli avvisi di tutti quelli collegati allo stesso processo: ora si stacca dopo 5 secondi e si ricollega.
 - Molti accessi insieme potevano esaurire la memoria del server, e un controllo della password che non partiva valeva come password sbagliata.
 - A database spento le letture rispondevano con un errore generico.
@@ -36,7 +36,10 @@ Il server usa tre processi invece di uno: chi cerca gli orari non rallenta più 
 
 - `domain-architect` (DEC-26): dieci rilievi, tutti corretti o scritti in DEC-217; sei voci della mappa erano troppo ottimiste, ora tre sono parziali e le altre hanno la prova che mancava.
 - `/code-review high`: cinque rilievi, tutti corretti.
-@@REVISIONI@@
+- `silent-failure-hunter`: quattro rilievi, tutti corretti. Il più serio: dopo un invio dall'esito incerto si potevano cambiare i campi e rischiare due conferme diverse; ora i campi restano fermi e si rimanda lo stesso invio, oppure si chiude e la pagina rilegge.
+- `pr-test-analyzer`: sei prove mancanti o deboli, tutte aggiunte.
+- `/security-review`: un rilievo medio, corretto: limitare o anonimizzare una persona chiudeva gli avvisi solo sul processo che rispondeva. Ora su tutti, con la prova.
+- Dopo queste correzioni la sicurezza non è stata ripassata da capo: le righe cambiate usano la stessa funzione della sospensione.
 
 Eseguiti in locale: prove delle parti toccate, harness, RLS, ruff, mypy, integrità della baseline. NOT_RUN in locale: suite completa del server, container, app ed emulatore: li esegue la CI.
 
