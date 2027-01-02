@@ -175,6 +175,12 @@ function archivioSpia() {
       mutazioni.push("rimuovi:" + id);
       return base.rimuoviSe(id, atteso);
     },
+    tieniConfermata: (v, ricevuta) => base.tieniConfermata(v, ricevuta),
+    rimettiConfermate: async (a, r) => {
+      mutazioni.push("rimetti");
+      return base.rimettiConfermate(a, r);
+    },
+    scordaConfermate: (primaDi) => base.scordaConfermate(primaDi),
   };
   return { archivio, mutazioni };
 }

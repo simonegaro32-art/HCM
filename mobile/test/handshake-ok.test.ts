@@ -60,7 +60,7 @@ const bio: Biometria = {
 type Modo = "ok" | "rete" | number | "json_non_valido" | "json_non_risposta";
 
 function setup() {
-  const s = { modo: "ok" as Modo, refreshOk: true, attesa: null as Promise<void> | null, handshake: 0 };
+  const s = { modo: "ok" as Modo, refreshOk: true, attesa: null as Promise<void> | null, handshake: 0, ripristino: null as object | null, ripresi: [] as unknown[], guasto: false };
   const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(new Request(input, init).url).pathname;
     if (url === "/api/v1/auth/refresh") {
@@ -79,6 +79,7 @@ function setup() {
         presented_grant_status: "assente",
         device_revoked: false,
         offline_grant_expires_at: iso(T0 + 8 * ORA),
+        restore: s.ripristino,
         grants: [{ id: "g1", site_id: "s1", issued_at: iso(T0), expires_at: iso(T0 + 8 * ORA) }],
       });
     }
@@ -92,12 +93,16 @@ function setup() {
   const ident = new Mem();
   const titoli = new TitoliMem();
   let n = 0;
-  const g = new GestoreAccesso({
+  const g: GestoreAccesso = new GestoreAccesso({
     baseUrl: BASE,
     archivio: refresh,
     identita: ident,
     biometria: bio,
     contaPendenti: async () => 0,
+    suRipristino: async (i, r) => {
+      if (s.guasto) throw new Error("disco pieno");
+      s.ripresi.push([i.accountId, r, g.handshakeRiuscito]);
+    },
     titolo: { archivio: titoli, installazione: new Inst(), nuovoUuid: () => `uuid-${++n}` },
     fetchImpl: impl,
     ora: () => T0,
@@ -120,6 +125,18 @@ describe("handshakeRiuscito sul GestoreAccesso vero", () => {
     const x = setup();
     expect(x.g.handshakeRiuscito).toBe(false);
     await x.g.avvia();
+    expect(x.g.handshakeRiuscito).toBe(true);
+  });
+
+  it("server ripristinato: le registrazioni tornano in coda PRIMA che l'invio si riapra (SY-10)", async () => {
+    const x = setup();
+    x.s.ripristino = { recovered_to: iso(T0 - 2 * ORA), reopened_at: iso(T0 - ORA) };
+    x.s.guasto = true;
+    await x.g.avvia();
+    expect(x.g.handshakeRiuscito).toBe(false); // non riuscito a rimetterle: niente parte prima di loro
+    x.s.guasto = false;
+    await x.g.handshake();
+    expect(x.s.ripresi).toEqual([[IDENT.accountId, { da: T0 - 2 * ORA - 5 * 60_000, a: T0 - ORA }, false]]);
     expect(x.g.handshakeRiuscito).toBe(true);
   });
 

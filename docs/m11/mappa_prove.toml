@@ -1284,9 +1284,12 @@ prove = [
   "backend/tests/test_riconciliazione_cancellazioni.py::test_dopo_il_ripristino_il_dato_ricompare_e_la_riconciliazione_lo_anonimizza_di_nuovo",
   "scripts/ci/compose_smoke.sh::PASS: database ripristinato al punto scelto",
   "scripts/ci/compose_smoke.sh::MISURA: RPO",
+  "backend/tests/test_ripristino.py::test_st_13_cio_che_e_stato_tolto_dopo_il_punto_resta_tolto",
+  "backend/tests/test_ripristino_telefoni.py::test_sy_10_niente_perso_e_niente_doppio",
+  "backend/tests/test_metriche.py::test_archivio_spento_si_vede_col_ruolo_dell_applicazione",
 ]
-manca = "Provato su un solo computer e con pochi dati; manca la coda di un telefono rimasto senza rete durante il ripristino (SY-10) e lo staging"
-quando = ["M11 ondata 4"]
+manca = "Provato su una macchina sola: mancano le copie cifrate in un altro luogo, la prova in staging e quella periodica (TBD-25)"
+quando = ["M12"]
 
 [requisiti.REQ-SEC-014]
 copertura = "parziale"
@@ -1581,9 +1584,11 @@ prove = [
   "tests/harness/test_cancelli_ci.py::test_la_release_passa_da_tutta_la_ci_e_non_pubblica_nulla",
   "backend/tests/test_integrity.py::test_migrations_upgrade_downgrade_upgrade",
   "tests/harness/test_merge_pr.py::test_red_ci_refused",
+  "backend/tests/test_versione_annullata.py::test_annullata_la_versione_nuova_si_lavora_con_la_precedente_e_poi_si_riprova",
+  "backend/tests/test_versione_annullata.py::test_l_app_della_versione_precedente_lavora_col_server_nuovo",
 ]
-manca = "Non è provata la versione precedente dell'app dopo una migrazione e il suo annullamento"
-quando = ["M11 ondata 4"]
+manca = "Manca lo staging automatico con l'approvazione di una persona prima della produzione"
+quando = ["M12"]
 
 [requisiti.REQ-ARC-015]
 copertura = "assente"
@@ -1623,7 +1628,7 @@ prove = [
   "backend/tests/test_benchmark.py::test_nessuna_violazione_e_l_esito_atteso",
   "tests/harness/test_mappa_prove.py::test_la_mappa_vera_torna_e_la_tabella_e_aggiornata",
 ]
-manca = "È l'attività di M11: mancano ripristino, sicurezza, accessibilità e UAT completa (ondate 4-7)"
+manca = "È l'attività di M11: mancano sicurezza, accessibilità e UAT completa (ondate 5-7)"
 quando = ["M11 ondata 7"]
 
 [requisiti.REQ-ARC-020]
@@ -1799,9 +1804,13 @@ prove = [
 ]
 
 [scenari.SY-10]
-copertura = "assente"
-manca = "Ripristino del database mentre un telefono è ancora senza rete: mai provato"
-quando = ["M11 ondata 4"]
+copertura = "completa"
+prove = [
+  "backend/tests/test_ripristino_telefoni.py::test_sy_10_niente_perso_e_niente_doppio",
+  "backend/tests/test_ripristino_telefoni.py::test_sy_10_titolo_nato_dopo_il_punto_va_in_ufficio_e_non_si_perde",
+  "backend/tests/test_ripristino_telefoni.py::test_sy_10_chi_e_stato_sospeso_dopo_il_punto_non_rientra_con_la_coda",
+  "mobile/test/ripristino.test.ts::ciò che il server ha dimenticato riparte prima del resto, con gli stessi id e nell'ordine in cui è stato fatto",
+]
 
 [scenari.FT-01]
 copertura = "completa"
@@ -1872,41 +1881,44 @@ prove = [
 ]
 
 [scenari.FT-09]
-copertura = "parziale"
+copertura = "completa"
 prove = [
   "backend/tests/test_integrity.py::test_migrations_upgrade_downgrade_upgrade",
   "tests/harness/test_cancelli_ci.py::test_la_release_passa_da_tutta_la_ci_e_non_pubblica_nulla",
+  "backend/tests/test_versione_annullata.py::test_annullata_la_versione_nuova_si_lavora_con_la_precedente_e_poi_si_riprova",
+  "backend/tests/test_versione_annullata.py::test_la_migrazione_nuova_lascia_lavorare_la_versione_precedente",
+  "backend/tests/test_versione_annullata.py::test_una_migrazione_che_si_ferma_a_meta_non_lascia_niente_e_si_continua_a_lavorare",
 ]
-manca = "Manca la prova di una versione sbagliata e del ritorno alla precedente"
-quando = ["M11 ondata 4"]
 
 [scenari.FT-10]
-copertura = "parziale"
+copertura = "completa"
 prove = [
   "backend/tests/test_metriche.py::test_backup_failure_keeps_last_success",
   "scripts/ci/compose_smoke.sh::coda bloccata e backup fallito arrivano",
+  "backend/tests/test_metriche.py::test_archivio_spento_si_vede_col_ruolo_dell_applicazione",
+  "backend/tests/test_metriche.py::test_archivia_solo_file_interi_e_non_sovrascrive",
+  "scripts/ci/compose_smoke.sh::PASS: archivio fermo visto dalle metriche",
+  "scripts/ci/compose_smoke.sh::PASS: perso il disco del database",
 ]
-manca = "Manca l'allarme quando l'archivio dei registri resta indietro, cioè il rischio di perdere più di 5 minuti"
-quando = ["M11 ondata 4"]
 
 [scenari.FT-11]
-copertura = "parziale"
+copertura = "completa"
 prove = [
   "backend/tests/test_backup_oggetti.py::test_copy_and_restore_after_loss",
   "backend/tests/test_backup_oggetti.py::test_consistency_flags_missing_orphan_and_altered",
   "scripts/ci/compose_smoke.sh::PASS: database ripristinato al punto scelto",
+  "backend/tests/test_ripristino.py::test_ft_11_il_secondo_fattore_si_legge_solo_con_la_chiave_giusta",
+  "backend/tests/test_ripristino_telefoni.py::test_sy_10_niente_perso_e_niente_doppio",
 ]
-manca = "Manca il ripristino con le chiavi di cifratura e le ricevute dei telefoni"
-quando = ["M11 ondata 4"]
 
 [scenari.FT-12]
-copertura = "parziale"
+copertura = "completa"
 prove = [
   "mobile/test/porta-offline.test.ts::dopo la scadenza, entro 2 h: la visita aperta si chiude, altro no; la coda non si cancella",
   "mobile/test/coda.test.ts::conserva le operazioni offline e le invia in ordine quando torna la rete",
+  "backend/tests/test_ripristino_telefoni.py::test_ft_12_guasto_lungo_si_lavora_sul_giro_noto_fino_alla_scadenza_del_titolo",
+  "backend/tests/test_ripristino_telefoni.py::test_ft_12_dopo_il_guasto_i_telefoni_tornano_tutti_insieme",
 ]
-manca = "Manca un guasto lungo con più telefoni che tornano insieme"
-quando = ["M11 ondata 4"]
 
 [scenari.ST-01]
 copertura = "completa"
@@ -2010,12 +2022,13 @@ manca = "Provato sugli account; l'esportazione dei dati di un account non elenca
 quando = ["M11 ondata 5", "titolare"]
 
 [scenari.ST-13]
-copertura = "parziale"
+copertura = "completa"
 prove = [
   "backend/tests/test_riconciliazione_cancellazioni.py::test_dopo_il_ripristino_il_dato_ricompare_e_la_riconciliazione_lo_anonimizza_di_nuovo",
+  "backend/tests/test_ripristino.py::test_st_13_cio_che_e_stato_tolto_dopo_il_punto_resta_tolto",
+  "backend/tests/test_ripristino.py::test_telefono_registrato_e_revocato_dopo_il_punto",
+  "scripts/ci/compose_smoke.sh::PASS: accesso tolto dopo il punto ancora tolto",
 ]
-manca = "Provate le cancellazioni; le revoche successive al punto di ripristino no"
-quando = ["M11 ondata 4"]
 
 [scenari.ST-14]
 copertura = "completa"
@@ -2479,15 +2492,15 @@ prove = [
 ]
 
 [scenari.ARCH-VAL-021]
-copertura = "parziale"
+copertura = "completa"
 prove = [
   "scripts/ci/compose_smoke.sh::PASS: database ripristinato al punto scelto",
   "backend/tests/test_backup_oggetti.py::test_consistency_flags_missing_orphan_and_altered",
   "backend/tests/test_riconciliazione_cancellazioni.py::test_dopo_il_ripristino_il_dato_ricompare_e_la_riconciliazione_lo_anonimizza_di_nuovo",
   "scripts/ci/compose_smoke.sh::MISURA: RPO",
+  "backend/tests/test_ripristino.py::test_st_13_cio_che_e_stato_tolto_dopo_il_punto_resta_tolto",
+  "scripts/ci/compose_smoke.sh::PASS: perso il disco del database",
 ]
-manca = "Mancano le revoche successive al punto di ripristino e la misura di RPO e RTO con molti dati"
-quando = ["M11 ondata 4"]
 
 [scenari.ARCH-VAL-022]
 copertura = "parziale"
@@ -2500,14 +2513,14 @@ manca = "Manca lo staging (DEC-17): provato con i container in CI"
 quando = ["M12"]
 
 [scenari.ARCH-VAL-023]
-copertura = "parziale"
+copertura = "completa"
 prove = [
   "tests/harness/test_cancelli_ci.py::test_un_solo_controllo_non_verde_ferma_l_unione",
   "tests/harness/test_cancelli_ci.py::test_la_release_passa_da_tutta_la_ci_e_non_pubblica_nulla",
   "backend/tests/test_integrity.py::test_migrations_upgrade_downgrade_upgrade",
+  "backend/tests/test_versione_annullata.py::test_annullata_la_versione_nuova_si_lavora_con_la_precedente_e_poi_si_riprova",
+  "backend/tests/test_versione_annullata.py::test_una_migrazione_che_si_ferma_a_meta_non_lascia_niente_e_si_continua_a_lavorare",
 ]
-manca = "Manca la prova di una versione nuova annullata"
-quando = ["M11 ondata 4"]
 
 [scenari.ARCH-VAL-024]
 copertura = "parziale"

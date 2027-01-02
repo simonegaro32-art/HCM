@@ -247,5 +247,8 @@
  },
  "tests/test_esportazioni_api.py": 50,
  "tests/test_esportazioni_file.py": 2,
+ "tests/test_ripristino.py": 60,
+ "tests/test_ripristino_telefoni.py": 60,
+ "tests/test_versione_annullata.py": 35,
  "tests/test_migrazione_0073.py": 6
 }

@@ -78,4 +78,38 @@ tests:
           - exp_labels: {severita: media, servizio: geocoding}
             exp_annotations:
               riepilogo: "Consumo del provider geocoding nell'ultima ora oltre il doppio della media"
-
+  # Archivio (FT-10): il ritardo di un momento non avvisa, quello che dura si.
+  - interval: 30s
+    input_series:
+      - series: 'hcm_archivio_segmenti_in_attesa'
+        values: '0 1 0 0 1x10'
+      - series: 'hcm_archivio_fallito'
+        values: '0 1 0 0 1x10'
+      - series: 'hcm_archivio_attivo'
+        values: '1x10 0x5'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: ArchivioIndietro, exp_alerts: []}
+      - {eval_time: 4m, alertname: ArchivioIndietro, exp_alerts: []}
+      - eval_time: 5m
+        alertname: ArchivioIndietro
+        exp_alerts:
+          - exp_labels: {severita: critica}
+            exp_annotations:
+              riepilogo: "L'archivio del database è indietro di 1 file: un guasto adesso farebbe perdere più di 5 minuti di lavoro"
+      - {eval_time: 2m, alertname: ArchivioFallito, exp_alerts: []}
+      - eval_time: 3m
+        alertname: ArchivioFallito
+        exp_alerts:
+          - exp_labels: {severita: critica}
+            exp_annotations: {riepilogo: "Il database non riesce a scrivere nell'archivio"}
+      - {eval_time: 5m, alertname: ArchivioSpento, exp_alerts: []}
+      - eval_time: 6m
+        alertname: ArchivioSpento
+        exp_alerts:
+          - exp_labels: {severita: critica}
+            exp_annotations: {riepilogo: "L'archivio continuo del database è spento: si può tornare solo all'ultimo backup"}
+      - eval_time: 7m
+        alertname: ArchivioNonLeggibile
+        exp_alerts:
+          - exp_labels: {severita: alta}
+            exp_annotations: {riepilogo: "Non si sa se l'archivio del database funziona"}

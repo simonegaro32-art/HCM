@@ -151,6 +151,11 @@ export interface OpzioniGestore {
    * disco) e l'invio non si riabilita finché non riesce.
    */
   readonly suRevoca?: (identita: Identita) => Promise<void>;
+  /**
+   * Il server è stato ripristinato (DEC-222): rimette in coda ciò che può aver dimenticato. Chiamata a ogni handshake che lo dice,
+   * PRIMA di riaprire l'invio, perché quelle voci vengono prima delle altre. Se lancia, l'invio resta chiuso e si ritenta.
+   */
+  readonly suRipristino?: (identita: Identita, r: { readonly da: number; readonly a: number }) => Promise<unknown>;
   /** Titolo offline (W-OFF-003). Assente: l'handshake non parte (es. test dell'accesso). */
   readonly titolo?: OpzioniTitolo;
   /** Cancellazione remota. Richiede `titolo` (serve l'identificativo dell'installazione). */
@@ -855,10 +860,21 @@ export class GestoreAccesso {
     const applicato = await this.scrivi(g, identita, nuovo);
     // Solo se il titolo è davvero stato salvato e applicato, nella stessa sessione e senza cadute di rete.
     // Se una revoca precedente non è ancora stata applicata alle voci, l'invio resta chiuso finché non riesce.
-    if (applicato && g === this.generazione && c === this.connessione && (await this.revocaApplicata(identita))) {
+    if (applicato && g === this.generazione && c === this.connessione && (await this.revocaApplicata(identita)) && (await this.ripristinoApplicato(identita, risposta.ripristino))) {
       if (g === this.generazione && c === this.connessione) this.handshakeOk = true;
     }
     this.notificaTitolo();
+  }
+
+  private async ripristinoApplicato(identita: Identita, r: { readonly da: number; readonly a: number } | null): Promise<boolean> {
+    if (r === null) return true;
+    try {
+      await this.o.suRipristino?.(identita, r);
+      return true;
+    } catch (e) {
+      console.error(`hcm_errore_locale dove=ripristino tipo=${e instanceof Error ? e.name : typeof e}`);
+      return false;
+    }
   }
 
   /** Il server rifiuta la sessione anche dopo un rinnovo riuscito: stessa uscita del 401 sul rinnovo. */

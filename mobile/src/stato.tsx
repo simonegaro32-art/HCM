@@ -20,7 +20,7 @@ import { ArchivioCopieSqlite } from "./lavoro/archivio-sqlite";
 import { cancellaCopie, senzaCopie } from "./lavoro/copia-pura";
 import { conFilePronti, Lavoro } from "./lavoro/lavoro-pura";
 import { ArchivioSqlite } from "./sync/archivio-sqlite";
-import { Coda, type Porta } from "./sync/coda";
+import { Coda, TENUTA_CONFERMATE_MS, type Porta } from "./sync/coda";
 import { trasportoHttp } from "./sync/trasporto";
 
 /** Ogni quanto l'app, se è davanti, invia ciò che è in attesa e si aggiorna: una visita confermata compare entro 30 secondi. */
@@ -118,6 +118,13 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
   /** Coda corrente: la marcatura di revoca usa la STESSA istanza del giro di invio (attende il giro in volo). */
   const codaRef = useRef<Coda | null>(null);
   const ambitoCoda = useRef<Identita | null>(null);
+  const codaDi = (ambito: Identita): Coda => {
+    const aperto = dbRef.current;
+    if (aperto === null) throw new Error("database non pronto");
+    const c = codaRef.current;
+    const stessa = c !== null && ambitoCoda.current?.tenantId === ambito.tenantId && ambitoCoda.current.accountId === ambito.accountId;
+    return stessa ? c : new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore), ambito, nuovoId: randomUUID });
+  };
   const gestore: GestoreAccesso = useMemo(
     () =>
       new GestoreAccesso({
@@ -136,6 +143,7 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
           cancellaDati: async (ambito) => {
             const { db } = await ottieniDb();
             await cancellaCopie(new ArchivioCopieSqlite(db), new ArchivioMarchioSqlite(db), new ArchivioFileSqlite(db));
+            await new ArchivioSqlite(db).scordaConfermate(Number.MAX_SAFE_INTEGER);
             await new ArchivioFileSqlite(db).cancellaTutto(); // anche quelli non partiti: le registrazioni restano, le foto no (DEC-184)
             // Tutti gli account del telefono (indice persistente), non solo il corrente; e, per le installazioni
             // scritte prima dell'indice, anche le chiavi dell'account corrente.
@@ -152,16 +160,8 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
           // In attesa e "da verificare": le voci revocate contano come non inviate (il logout resta impedito).
           return new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore), ambito, nuovoId: randomUUID }).nonInviate();
         },
-        suRevoca: async (ambito) => {
-          const aperto = dbRef.current;
-          if (aperto === null) throw new Error("database non pronto");
-          const c = codaRef.current;
-          const stessa = c !== null && ambitoCoda.current?.tenantId === ambito.tenantId && ambitoCoda.current.accountId === ambito.accountId;
-          await (stessa
-            ? c
-            : new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore), ambito, nuovoId: randomUUID })
-          ).marcaDaVerificare();
-        },
+        suRevoca: async (ambito) => void (await codaDi(ambito).marcaDaVerificare()),
+        suRipristino: (ambito, r) => codaDi(ambito).riprendi(r),
       }),
     [],
   );
@@ -176,6 +176,7 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
     ottieniDb().then(
       (aperto) => {
         dbRef.current = aperto;
+        void new ArchivioSqlite(aperto.db).scordaConfermate(Date.now() - TENUTA_CONFERMATE_MS).catch((e: unknown) => segnalaErrore("confermate", e));
         if (attivo) setDb(aperto);
       },
       (e: unknown) => {

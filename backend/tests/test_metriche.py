@@ -5,6 +5,7 @@ Etichette a bassa cardinalità: solo il nome della coda, mai ID di tenant, perso
 
 from __future__ import annotations
 
+import subprocess
 import uuid
 from pathlib import Path
 
@@ -61,3 +62,65 @@ def test_blocked_queue_visible_as_messages_without_consumers() -> None:
 
 def test_api_metric_labels_are_low_cardinality() -> None:
     assert metriche.API_DURATA._labelnames == ("metodo", "rotta", "classe")
+
+
+# --- archivio continuo del database (FT-10, DEC-223) ---------------------------------------------------
+
+
+def test_archivio_irraggiungibile_e_una_metrica_non_un_errore() -> None:
+    v = valori(metriche.StatoArchivio("postgresql://nessuno@127.0.0.1:1/x"))
+    assert v == {("hcm_archivio_leggibile", ()): 0}
+
+
+@pytest.mark.db
+def test_archivio_spento_si_vede_col_ruolo_dell_applicazione(app_dsn: str) -> None:
+    v = valori(metriche.StatoArchivio(app_dsn))  # il PostgreSQL delle prove non archivia
+    assert v[("hcm_archivio_leggibile", ())] == 1 and v[("hcm_archivio_attivo", ())] == 0
+    assert v[("hcm_archivio_segmenti_in_attesa", ())] == 0
+
+
+@pytest.mark.parametrize(
+    ("ultimo", "corrente", "attesa"),
+    [
+        ("000000010000000000000005", "000000010000000000000006", 0),  # a riposo
+        ("000000010000000000000005", "000000010000000000000008", 2),
+        ("0000000100000000000000FF", "000000010000000100000001", 1),
+        ("000000010000000000000005.00000028.backup", "000000010000000000000007", 1),
+        ("000000010000000000000007", "000000020000000000000007", 0),  # appena ripristinato
+        ("00000002.history", "000000020000000000000007", 0),
+        ("", "000000010000000000000007", 0),
+    ],
+)
+def test_file_in_attesa(monkeypatch: pytest.MonkeyPatch, ultimo: str, corrente: str, attesa: int) -> None:
+    class Finta:
+        def __enter__(self) -> Finta:
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+
+        def execute(self, _sql: str) -> Finta:
+            return self
+
+        def fetchone(self) -> tuple[bool, bool, str, str]:
+            return True, False, ultimo, corrente
+
+    monkeypatch.setattr("psycopg.connect", lambda *_a, **_k: Finta())
+    assert valori(metriche.StatoArchivio("x"))[("hcm_archivio_segmenti_in_attesa", ())] == attesa
+
+
+def test_archivia_solo_file_interi_e_non_sovrascrive(tmp_path: Path) -> None:
+    script = Path(__file__).parents[2] / "infrastructure/compose/postgres/archivia.sh"
+    wal, origine = tmp_path / "wal", tmp_path / "000000010000000000000001"
+    wal.mkdir()
+    origine.write_bytes(b"intero" * 1000)
+
+    def archivia() -> int:
+        comando = ["/bin/sh", str(script), str(origine), origine.name]
+        return subprocess.run(comando, env={"HCM_WAL": str(wal), "PATH": "/usr/bin:/bin"}).returncode  # noqa: S603
+
+    (wal / f".{origine.name}.parziale").write_bytes(b"int")  # caduto a meta copia
+    assert archivia() == 0 and (wal / origine.name).read_bytes() == origine.read_bytes()
+    assert archivia() == 0  # PostgreSQL puo ripeterlo
+    assert [f.name for f in wal.iterdir()] == [origine.name]
+    origine.write_bytes(b"altro")
+    assert archivia() != 0 and (wal / origine.name).read_bytes() == b"intero" * 1000

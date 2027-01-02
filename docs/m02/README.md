@@ -613,6 +613,8 @@ piano:
 
 ### Runbook di ripristino (dev/CI, da HCM-10 INF-027)
 
+> Dal 2027-01-02 (M11, DEC-222) il database si ripristina con `infrastructure/compose/ripristina.sh` e il runbook [docs/m11/Ripristino.md](../m11/Ripristino.md): i passi 1-3 e 6 a mano riaprirebbero accessi tolti dopo il punto. Qui restano validi gli allegati (passo 4).
+
 Solo un tecnico autorizzato, mai dall'hub. Con `F` = file env e `C` = `docker compose -f infrastructure/compose/compose.yaml --env-file F`:
 
 1. Fermare le scritture: `C stop api worker worker-urgente metriche`. Annotare l'ora dell'incidente.

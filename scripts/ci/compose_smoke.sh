@@ -246,33 +246,46 @@ metriche_backup="$(dc exec -T metriche python -c 'import urllib.request; print(u
 grep -qx 'hcm_backup_ultimo_esito 1.0' <<<"$metriche_backup" \
   || { echo "FAIL: esito del backup non esposto alle metriche"; exit 1; }
 echo "PASS: backup completo verificato (pg_verifybackup), allegati copiati con manifest, esito registrato"
+# Archivio fermo (FT-10): al posto del prossimo file c'e gia un file diverso. Si vede dalle metriche, e tolto l'ostacolo riprende da solo.
+archivio() { dc exec -T metriche python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:9100/metrics").read().decode())' | grep '^hcm_archivio_'; }
+aspetta_archivio() { for _ in $(seq 1 60); do grep -qx "$1" <<<"$(archivio || true)" && return; sleep 1; done; echo "FAIL: archivio, atteso $1"; archivio; exit 1; }
+aspetta_archivio 'hcm_archivio_attivo 1.0'
+aspetta_archivio 'hcm_archivio_fallito 0.0'
+ostacolo="$(psql_q 'select pg_walfile_name(pg_current_wal_lsn())')"
+dc exec -T db sh -c "echo altro > /wal/$ostacolo"
+psql_q "insert into prova_pitr (id) values (0)" >/dev/null
+psql_q "select pg_switch_wal()" >/dev/null
+psql_q "delete from prova_pitr where id = 0" >/dev/null
+aspetta_archivio 'hcm_archivio_fallito 1.0'
+aspetta_archivio 'hcm_archivio_segmenti_in_attesa 1.0'
+dc exec -T db rm "/wal/$ostacolo"
+aspetta_archivio 'hcm_archivio_segmenti_in_attesa 0.0'
+aspetta_archivio 'hcm_archivio_fallito 0.0'
+echo "PASS: archivio fermo visto dalle metriche, ripreso da solo"
 allegati_prima="$(psql_q 'select count(*) from tec_allegato')"
 policy_prima="$(psql_q 'select count(*) from pg_policies')"
 psql_q "insert into prova_pitr (id) values (2)" >/dev/null
+# Un'azienda con due persone: una perde l'accesso dopo il punto (ST-13).
+azienda=aaaaaaaa-0000-4000-8000-000000000001; tolta=aaaaaaaa-0000-4000-8000-000000000002; resta=aaaaaaaa-0000-4000-8000-000000000003
+psql_q "insert into tenant (id, code, name) values ('$azienda', 'ripristino', 'Azienda sintetica');
+        insert into account (id, tenant_id, username_normalized, display_name, role_code, status) values
+          ('$tolta', '$azienda', 'tolta', 'Nome sintetico', 'operatore', 'attivo'),
+          ('$resta', '$azienda', 'resta', 'Nome sintetico', 'direzione', 'attivo')" >/dev/null
 punto="$(psql_q "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '+00'")"
 sleep 1
-# Incidente: errore logico (righe cancellate per sbaglio), poi perdita del volume del database.
+psql_q "update account set status = 'sospeso', version = version + 1, auth_revision = auth_revision + 1 where id = '$tolta'" >/dev/null
+# Incidente: errore logico (righe cancellate per sbaglio), poi si torna indietro con la procedura intera.
 psql_q "delete from prova_pitr; delete from prova_persistenza;" >/dev/null
 incidente="$(date +%s)"
-segmento="$(psql_q 'select pg_walfile_name(pg_switch_wal())')"
-for _ in $(seq 1 30); do
-  [ "$(psql_q 'select last_archived_wal from pg_stat_archiver')" \> "$segmento" ] && break
-  [ "$(psql_q 'select last_archived_wal from pg_stat_archiver')" = "$segmento" ] && break
-  sleep 1
-done
 inizio="$(date +%s)"
-dc stop api worker worker-urgente worker-statistiche metriche db
-dc rm -f db >/dev/null
-docker volume rm "hcm-ci_pgdata" >/dev/null
-dc run --rm --no-deps ripristino "$punto"
-dc up -d --wait db
-for _ in $(seq 1 60); do [ "$(psql_q 'select pg_is_in_recovery()')" = "f" ] && break; sleep 1; done
-[ "$(psql_q 'select pg_is_in_recovery()')" = "f" ] || { echo "FAIL: recupero non concluso"; dc logs --tail 40 db; exit 1; }
-for p in restore_command recovery_target_time recovery_target_action; do psql_q "alter system reset $p" >/dev/null; done
-psql_q "select pg_reload_conf()" >/dev/null
-dc up -d api worker worker-urgente worker-statistiche metriche
+if infrastructure/compose/ripristina.sh "$ENV_FILE" "$punto"; then echo "FAIL: ripristino senza conferma"; exit 1; fi
+infrastructure/compose/ripristina.sh "$ENV_FILE" "$punto" --sostituisci || { echo "FAIL: ripristino"; dc logs --tail 40 db; exit 1; }
 wait_ready 18000
 fine="$(date +%s)"
+[ "$(psql_q "select string_agg(username_normalized || '=' || status, ',' order by username_normalized) from account where tenant_id = '$azienda'")" = "resta=attivo,tolta=sospeso" ] \
+  || { echo "FAIL: una sospensione successiva al punto è andata persa"; exit 1; }
+[ "$(psql_q "select count(*) from restore_event where tenant_id = '$azienda'")" = "1" ] || { echo "FAIL: i telefoni non sapranno del ripristino"; exit 1; }
+echo "PASS: accesso tolto dopo il punto ancora tolto, telefoni avvisati"
 [ "$(psql_q "select string_agg(id::text, ',' order by id) from prova_pitr")" = "1,2" ] \
   || { echo "FAIL: righe del punto di ripristino non coerenti"; exit 1; }
 [ "$(psql_q 'select nota from prova_persistenza where id = 1')" = "dato sintetico" ] \
@@ -284,6 +297,19 @@ ultimo="$(psql_q 'select extract(epoch from max(scritto_il))::bigint from prova_
 rpo=$((incidente - ultimo)); rto=$((fine - inizio))
 echo "MISURA: RPO ${rpo} s (obiettivo 300), RTO ${rto} s (obiettivo 7200), dalla perdita all'API pronta"
 [ "$rpo" -le 300 ] && [ "$rto" -le 7200 ] || { echo "FAIL: RPO/RTO oltre gli obiettivi preliminari"; exit 1; }
+# Peggio ancora: si perde il disco del database, subito dopo un primo ripristino. Si torna fin dove arriva l'archivio.
+psql_q "update account set status = 'sospeso', version = version + 1, auth_revision = auth_revision + 1 where id = '$resta';
+        insert into account (id, tenant_id, username_normalized, display_name, role_code, status)
+          values (gen_random_uuid(), '$azienda', 'nuova', 'Nome sintetico', 'direzione', 'attivo')" >/dev/null
+segmento="$(psql_q 'select pg_walfile_name(pg_switch_wal())')"
+for _ in $(seq 1 30); do [[ ! "$(psql_q 'select last_archived_wal from pg_stat_archiver')" < "$segmento" ]] && break; sleep 1; done
+dc kill db >/dev/null; dc rm -f db >/dev/null; docker volume rm hcm-ci_pgdata >/dev/null
+infrastructure/compose/ripristina.sh "$ENV_FILE" ultimo --sostituisci || { echo "FAIL: ripristino dopo la perdita del disco"; dc logs --tail 40 db; exit 1; }
+wait_ready 18000
+[ "$(psql_q "select string_agg(username_normalized || '=' || status, ',' order by username_normalized) from account where tenant_id = '$azienda'")" = "nuova=attivo,resta=sospeso,tolta=sospeso" ] \
+  || { echo "FAIL: dati perduti con il disco"; exit 1; }
+[ "$(psql_q "select count(*) from restore_event where tenant_id = '$azienda'")" = "2" ] || { echo "FAIL: i telefoni non sapranno del secondo ripristino"; exit 1; }
+echo "PASS: perso il disco del database, ripristinato fin dove arriva l'archivio"
 righe="$(psql_q "copy (select tenant_id, id, stato, sha256 from tec_allegato) to stdout with csv")"
 coerenza="$(dc run --rm -T backup-oggetti verifica <<<"$righe")" || { echo "FAIL: allegati incoerenti"; echo "$coerenza"; exit 1; }
 # Perdita dello storage: oggetti pubblicati cancellati, poi ripristinati dalla copia e ricontrollati.

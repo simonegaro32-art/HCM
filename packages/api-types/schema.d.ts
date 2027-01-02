@@ -7597,6 +7597,8 @@ export interface components {
              * @enum {string}
              */
             presented_grant_status: "valido" | "scaduto" | "revocato" | "assente";
+            /** @description Il server e stato ripristinato negli ultimi sette giorni: il telefono rimanda, con gli stessi id, le registrazioni confermate fra `recovered_to` e `reopened_at` (DEC-222). Quelle rimaste rispondono `duplicate`. */
+            restore?: components["schemas"]["RipristinoNoto"] | null;
             /** Scope Revision */
             scope_revision: number;
             /**
@@ -12589,6 +12591,22 @@ export interface components {
          * @description Corpo (facoltativo) di `POST .../legal-holds/{id}/release`: nessun campo.
          */
         RilascioBloccoLegale: Record<string, never>;
+        /**
+         * RipristinoNoto
+         * @description Il server e tornato indietro (INF-027): cio che aveva confermato fra i due istanti puo mancare.
+         */
+        RipristinoNoto: {
+            /**
+             * Recovered To
+             * Format: date-time
+             */
+            recovered_to: string;
+            /**
+             * Reopened At
+             * Format: date-time
+             */
+            reopened_at: string;
+        };
         /**
          * RisoluzioneAvviso
          * @description Corpo di `POST .../alerts/{id}/resolve`: un codice fisso, mai testo libero.

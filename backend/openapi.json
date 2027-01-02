@@ -6663,6 +6663,17 @@
             "title": "Presented Grant Status",
             "type": "string"
           },
+          "restore": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RipristinoNoto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Il server e stato ripristinato negli ultimi sette giorni: il telefono rimanda, con gli stessi id, le registrazioni confermate fra `recovered_to` e `reopened_at` (DEC-222). Quelle rimaste rispondono `duplicate`."
+          },
           "scope_revision": {
             "title": "Scope Revision",
             "type": "integer"
@@ -19187,6 +19198,27 @@
         "description": "Corpo (facoltativo) di `POST .../legal-holds/{id}/release`: nessun campo.",
         "properties": {},
         "title": "RilascioBloccoLegale",
+        "type": "object"
+      },
+      "RipristinoNoto": {
+        "description": "Il server e tornato indietro (INF-027): cio che aveva confermato fra i due istanti puo mancare.",
+        "properties": {
+          "recovered_to": {
+            "format": "date-time",
+            "title": "Recovered To",
+            "type": "string"
+          },
+          "reopened_at": {
+            "format": "date-time",
+            "title": "Reopened At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recovered_to",
+          "reopened_at"
+        ],
+        "title": "RipristinoNoto",
         "type": "object"
       },
       "RisoluzioneAvviso": {

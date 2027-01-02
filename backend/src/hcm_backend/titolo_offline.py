@@ -164,6 +164,11 @@ _REVOCA_SESSIONI_DISPOSITIVO = text(
     "WHERE tenant_id = :t AND device_id = :d AND revoked_at IS NULL AND absolute_expires_at > :now "
     "RETURNING id"
 )
+# Con piu ripristini basta l'intervallo che li contiene: rimandare in piu non fa danni (DEC-222)
+MEMORIA_RIPRISTINO = timedelta(days=7)
+_RIPRISTINO = text(
+    "SELECT min(recovered_to), max(reopened_at) FROM restore_event WHERE tenant_id = :t AND reopened_at > :da"
+)
 
 
 class RichiestaHandshake(BaseModel):
@@ -211,6 +216,13 @@ class EsitoConfermaWipe(BaseModel):
     pending_count: int
 
 
+class RipristinoNoto(BaseModel):
+    """Il server e tornato indietro (INF-027): cio che aveva confermato fra i due istanti puo mancare."""
+
+    recovered_to: datetime
+    reopened_at: datetime
+
+
 class EsitoHandshake(BaseModel):
     server_time: datetime
     scope_revision: int
@@ -229,6 +241,14 @@ class EsitoHandshake(BaseModel):
         description=(
             "`richiesto`: il dispositivo cancella i dati locali e conferma con `POST /me/sync/wipe-ack`"
             " (DEC-43, DEC-44). Con il wipe richiesto non ci sono titoli nuovi."
+        ),
+    )
+    restore: RipristinoNoto | None = Field(
+        default=None,
+        description=(
+            "Il server e stato ripristinato negli ultimi sette giorni: il telefono rimanda, con gli stessi "
+            "id, le registrazioni confermate fra `recovered_to` e `reopened_at` (DEC-222). Quelle rimaste "
+            "rispondono `duplicate`."
         ),
     )
 
@@ -408,6 +428,9 @@ class ServizioTitoloOffline:
                     )
                     await self._registra(conn, attore, A_EMISSIONE, nuovo, "offline_grant", "", sede)
             await self._registra(conn, attore, A_HANDSHAKE, dispositivo, "device", f"titolo_{stato}")
+            indietro = (
+                await conn.execute(_RIPRISTINO, {"t": attore.tenant_id, "da": adesso - MEMORIA_RIPRISTINO})
+            ).one()
         return EsitoHandshake(
             server_time=adesso,
             scope_revision=int(attore.revisione or 0),
@@ -416,6 +439,9 @@ class ServizioTitoloOffline:
             offline_grant_expires_at=min((n.expires_at for n in nuovi), default=None),
             grants=nuovi,
             wipe=wipe,
+            restore=None
+            if indietro[0] is None
+            else RipristinoNoto(recovered_to=indietro[0], reopened_at=indietro[1]),
         )
 
     @staticmethod

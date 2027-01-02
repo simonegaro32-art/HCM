@@ -33,6 +33,30 @@ groups:
         labels: {severita: alta}
         annotations:
           riepilogo: "Nessun backup riuscito nelle ultime 26 ore"
+      # Archivio continuo (FT-10, DEC-223): finche e indietro, un guasto fa perdere piu dei 5 minuti ammessi.
+      - alert: ArchivioIndietro
+        expr: hcm_archivio_segmenti_in_attesa > 0
+        for: 3m
+        labels: {severita: critica}
+        annotations:
+          riepilogo: "L'archivio del database è indietro di {{ $value }} file: un guasto adesso farebbe perdere più di 5 minuti di lavoro"
+      - alert: ArchivioFallito
+        expr: hcm_archivio_fallito == 1
+        for: 1m
+        labels: {severita: critica}
+        annotations:
+          riepilogo: "Il database non riesce a scrivere nell'archivio"
+      - alert: ArchivioSpento
+        expr: hcm_archivio_attivo == 0
+        labels: {severita: critica}
+        annotations:
+          riepilogo: "L'archivio continuo del database è spento: si può tornare solo all'ultimo backup"
+      - alert: ArchivioNonLeggibile
+        expr: hcm_archivio_leggibile == 0 or absent(hcm_archivio_leggibile)
+        for: 5m
+        labels: {severita: alta}
+        annotations:
+          riepilogo: "Non si sa se l'archivio del database funziona"
   - name: hcm-servizi
     rules:
       - alert: MetricheNonRaccolte

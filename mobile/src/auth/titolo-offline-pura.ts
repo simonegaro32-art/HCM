@@ -92,7 +92,12 @@ export interface RispostaHandshake {
   /** `richiesto`: il server chiede la cancellazione dei dati del telefono (DEC-43). Altro valore o assente: `null`. */
   readonly wipe: "richiesto" | null;
   readonly grants: readonly GrantLocale[];
+  /** Il server è stato ripristinato (DEC-222): le registrazioni confermate fra i due istanti (ora sua) si rimandano. */
+  readonly ripristino: { readonly da: number; readonly a: number } | null;
 }
+
+/** Il server conferma un poco dopo aver ricevuto: ciò che ha ricevuto appena prima del punto può averlo scritto dopo. */
+export const MARGINE_RIPRISTINO_MS = 5 * 60_000;
 
 /** Legge la risposta del server; `null` se la forma non è quella del contratto (nessun cambiamento locale). */
 export function leggiRisposta(corpo: unknown): RispostaHandshake | null {
@@ -115,7 +120,13 @@ export function leggiRisposta(corpo: unknown): RispostaHandshake | null {
     if (typeof r["id"] !== "string" || typeof r["site_id"] !== "string" || exp === null) return null;
     grants.push({ id: r["id"], siteId: r["site_id"], expiresAt: exp });
   }
-  return { serverTime, presentedGrantStatus: stato, deviceRevoked: c["device_revoked"], wipe: c["wipe"] === "richiesto" ? "richiesto" : null, grants };
+  // Illeggibile = risposta non valida: ignorarlo perderebbe in silenzio le registrazioni.
+  const r = c["restore"] as Record<string, unknown> | null | undefined;
+  const da = ms(r?.["recovered_to"]);
+  const a = ms(r?.["reopened_at"]);
+  if (r !== null && r !== undefined && (da === null || a === null)) return null;
+  const ripristino = da === null || a === null ? null : { da: da - MARGINE_RIPRISTINO_MS, a };
+  return { ripristino, serverTime, presentedGrantStatus: stato, deviceRevoked: c["device_revoked"], wipe: c["wipe"] === "richiesto" ? "richiesto" : null, grants };
 }
 
 function unisci(a: readonly string[], b: readonly string[]): string[] {

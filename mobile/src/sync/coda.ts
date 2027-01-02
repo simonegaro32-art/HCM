@@ -13,6 +13,8 @@
  *   resta in coda in stato "conflitto" con il motivo, per una scelta umana;
  * - le voci partono nell'ordine in cui sono state fatte: nessuna supera quella prima, anche se è in attesa di un nuovo tentativo;
  * - fa eccezione una voce che aspetta i suoi file (`pronta`, DEC-183): non parte, non viene contata come tentativo e non ferma le altre;
+ * - una voce confermata resta da parte ancora tre giorni (`TENUTA_CONFERMATE_MS`): se il server viene ripristinato a un'ora precedente la
+ *   dimentica, e il telefono la rimanda con lo stesso id (DEC-222). Chi l'aveva ancora risponde "duplicato";
  * - errori di rete: nuovo tentativo con attesa esponenziale limitata, che chi chiama può saltare quando il server è tornato;
  * - ogni voce appartiene a un account (tenant_id, account_id; W-APP-011): la coda lavora
  *   solo sull'ambito dell'account autenticato, le voci altrui restano cifrate ma non si
@@ -61,6 +63,15 @@ export interface Voce {
   readonly motivo: string | null;
 }
 
+/** Per quanto il telefono sa ancora rimandare ciò che il server aveva confermato. */
+export const TENUTA_CONFERMATE_MS = 72 * 3_600_000;
+
+/** Il server è tornato indietro: ciò che aveva ricevuto fra i due istanti (ora del server) può non averlo più. */
+export interface Ripristino {
+  readonly da: number;
+  readonly a: number;
+}
+
 export interface Archivio {
   inserisci(voce: Voce): Promise<void>;
   /** Tutte le voci, nell'ordine in cui sono state inserite: l'orologio del telefono può tornare indietro. */
@@ -71,6 +82,12 @@ export interface Archivio {
   rimuovi(id: string): Promise<void>;
   /** Rimuove solo se la voce è ancora nello stato atteso; `false` se no (es. nel frattempo da_verificare). */
   rimuoviSe(id: string, statoAtteso: StatoVoce): Promise<boolean>;
+  /** Il server ha questa voce da `ricevuta` (ora sua): se ne tiene una copia da parte, com'è adesso in coda. */
+  tieniConfermata(voce: Voce, ricevuta: number): Promise<void>;
+  /** Le confermate dell'account in quell'intervallo tornano in coda, prima delle altre e nel loro ordine. Ritorna quante. */
+  rimettiConfermate(ambito: Ambito, r: Ripristino): Promise<number>;
+  /** Cancella le copie ricevute dal server prima di quell'istante, di ogni account. */
+  scordaConfermate(primaDi: number): Promise<void>;
 }
 
 export interface VoceInviata {
@@ -83,9 +100,10 @@ export interface VoceInviata {
 }
 
 export type Esito =
-  | { readonly id: string; readonly esito: "applicato" }
-  | { readonly id: string; readonly esito: "duplicato" }
-  | { readonly id: string; readonly esito: "conflitto"; readonly motivo: string }
+  /** `ricevuta`: quando il server l'ha ricevuta, ora sua. */
+  | { readonly id: string; readonly esito: "applicato"; readonly ricevuta?: number }
+  | { readonly id: string; readonly esito: "duplicato"; readonly ricevuta?: number }
+  | { readonly id: string; readonly esito: "conflitto"; readonly motivo: string; readonly ricevuta?: number }
   | { readonly id: string; readonly esito: "rifiutato"; readonly motivo: string }
   /** Il server non può ancora applicarla: si ritenta con lo stesso id. */
   | { readonly id: string; readonly esito: "attesa"; readonly motivo: string };
@@ -283,6 +301,14 @@ export class Coda {
     });
   }
 
+  /** Dopo un ripristino del server (DEC-222): le voci che può aver dimenticato tornano in coda. Ripetibile. */
+  async riprendi(r: Ripristino): Promise<number> {
+    return this.inSerie(async () => {
+      await this.giroCorrente;
+      return this.archivio.rimettiConfermate(this.ambito, r);
+    });
+  }
+
   async conflitti(): Promise<Voce[]> {
     return (await this.proprie()).filter((v) => v.stato === "conflitto");
   }
@@ -362,6 +388,7 @@ export class Coda {
       } else if (esito.esito === "applicato" || esito.esito === "duplicato") {
         try {
           await this.suConferma(voce);
+          await this.archivio.tieniConfermata(voce, esito.ricevuta ?? adesso);
         } catch (e) {
           errore = e;
           await this.rinvia(voce, adesso);
@@ -371,11 +398,20 @@ export class Coda {
         // Condizionale: se nel frattempo è "da_verificare" la voce resta (la riconcilia il server, duplicato per ID).
         if (await this.archivio.rimuoviSe(voce.id, voce.stato)) confermate += 1;
       } else {
+        // Un conflitto il server lo conserva per l'ufficio: dopo un ripristino va rimandato anche quello.
+        if (esito.esito === "conflitto") {
+          try {
+            await this.archivio.tieniConfermata(voce, esito.ricevuta ?? adesso);
+          } catch (e) {
+            errore = e; // la voce resta comunque sul telefono, con il suo motivo
+          }
+        }
         if (await this.archivio.aggiornaSe({ ...voce, stato: "conflitto", motivo: `${esito.esito}: ${esito.motivo}` }, voce.stato)) {
           conflitti += 1;
         }
       }
     }
+    if (confermate > 0) await this.archivio.scordaConfermate(adesso - TENUTA_CONFERMATE_MS).catch((e: unknown) => { errore = e; });
     return { inviate: pronte.length, confermate, conflitti, daRitentare, erroreRete: false, bloccato: false, ...(errore !== undefined ? { errore } : {}) };
   }
 }
@@ -392,7 +428,8 @@ export function bersaglio(voce: Voce): string | null {
 
 /** Archivio in memoria, per i test e per la demo senza dispositivo. */
 export class ArchivioMemoria implements Archivio {
-  private readonly voci = new Map<string, Voce>();
+  private voci = new Map<string, Voce>();
+  readonly confermate = new Map<string, { readonly voce: Voce; readonly ricevuta: number }>();
 
   async inserisci(voce: Voce): Promise<void> {
     if (this.voci.has(voce.id)) throw new Error(`ID già presente: ${voce.id}`);
@@ -423,4 +460,26 @@ export class ArchivioMemoria implements Archivio {
     this.voci.delete(id);
     return true;
   }
+
+  async tieniConfermata(voce: Voce, ricevuta: number): Promise<void> {
+    this.confermate.delete(voce.id);
+    this.confermate.set(voce.id, { voce, ricevuta });
+  }
+
+  async rimettiConfermate(ambito: Ambito, r: Ripristino): Promise<number> {
+    const tornano = [...this.confermate.values()].filter(
+      ({ voce: v, ricevuta }) => v.tenantId === ambito.tenantId && v.accountId === ambito.accountId && ricevuta >= r.da && ricevuta < r.a,
+    );
+    const nuove = tornano.filter(({ voce: v }) => (this.voci.get(v.id)?.stato ?? "conflitto") === "conflitto").map(({ voce }) => daCapo(voce));
+    for (const { voce } of tornano) this.confermate.delete(voce.id);
+    for (const v of nuove) this.voci.delete(v.id);
+    this.voci = new Map([...nuove.map((v) => [v.id, v] as const), ...this.voci]);
+    return nuove.length;
+  }
+
+  async scordaConfermate(primaDi: number): Promise<void> {
+    for (const [id, c] of this.confermate) if (c.ricevuta < primaDi) this.confermate.delete(id);
+  }
 }
+
+const daCapo = (v: Voce): Voce => ({ ...v, tentativi: 0, prossimoTentativo: 0 });

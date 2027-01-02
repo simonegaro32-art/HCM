@@ -26,11 +26,13 @@ const CONFERMATO = new Set(["applied", "duplicate"]);
 
 function leggiEsito(r: unknown): Esito | null {
   if (typeof r !== "object" || r === null) return null;
-  const { client_event_id: id, outcome, code } = r as Record<string, unknown>;
+  const { client_event_id: id, outcome, code, received_at } = r as Record<string, unknown>;
   if (typeof id !== "string") return null;
   const motivo = typeof code === "string" ? code : "sconosciuto";
-  if (CONFERMATO.has(String(outcome))) return { id, esito: outcome === "applied" ? "applicato" : "duplicato" };
-  if (outcome === "conflict") return { id, esito: "conflitto", motivo };
+  const ms = typeof received_at === "string" ? Date.parse(received_at) : NaN;
+  const ricevuta = Number.isFinite(ms) ? { ricevuta: ms } : {};
+  if (CONFERMATO.has(String(outcome))) return { id, esito: outcome === "applied" ? "applicato" : "duplicato", ...ricevuta };
+  if (outcome === "conflict") return { id, esito: "conflitto", motivo, ...ricevuta };
   if (outcome === "rejected") return { id, esito: "rifiutato", motivo };
   if (outcome === "dependency_pending") return { id, esito: "attesa", motivo };
   return null;

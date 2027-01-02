@@ -69,7 +69,7 @@ services:
     mem_limit: 128m
     pids_limit: 32
 
-  db:
+  db: &db
     image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a # 16.16
     command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/tls/server.crt", "-c", "ssl_key_file=/tls/server.key",
               "-c", "ssl_min_protocol_version=TLSv1.3", "-c", "hba_file=/etc/hcm/pg_hba.conf",
@@ -77,7 +77,7 @@ services:
               # Fino a 25 connessioni per processo dell'API (pagine 10, piattaforma 10, allegati 5), piu i lavori (DEC-217).
               "-c", "max_connections=200",
               # Archivio WAL continuo per il ripristino a un istante (W-SEC-013): un segmento almeno ogni 60 s.
-              "-c", "archive_mode=on", "-c", "archive_command=test ! -f /wal/%f && cp %p /wal/%f",
+              "-c", "archive_mode=on", "-c", "archive_command=sh /etc/hcm/archivia.sh %p %f",
               "-c", "archive_timeout=60"]
     environment:
       POSTGRES_DB: hcm
@@ -100,6 +100,7 @@ services:
       - walarchivio:/wal
       - tls:/tls:ro
       - ./postgres/pg_hba.conf:/etc/hcm/pg_hba.conf:ro
+      - ./postgres/archivia.sh:/etc/hcm/archivia.sh:ro
       - ./postgres/01_ruoli.sh:/docker-entrypoint-initdb.d/01_ruoli.sh:ro
     depends_on:
       certificati:
@@ -181,9 +182,8 @@ services:
     mem_limit: 512m
     pids_limit: 64
 
-  # Ripristino a un istante (W-SEC-013, runbook in docs/m02): solo su volume dati vuoto, db fermo.
-  #   docker compose ... run --rm --no-deps ripristino "2026-12-02 18:00:00+00"
-  ripristino:
+  # Ripristino a un istante (W-SEC-013): solo su volume dati vuoto, db fermo. Lo chiama `ripristina.sh`, che fa l'intera procedura.
+  ripristino: &ripristino
     image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a # 16.16
     profiles: [strumenti]
     entrypoint: ["/bin/sh", "/script/ripristino.sh"]
@@ -195,6 +195,51 @@ services:
     restart: "no"
     cpus: 1.0
     mem_limit: 512m
+    pids_limit: 64
+
+  # Database d'esame (DEC-222): lo stato piu recente, ricostruito a parte per sapere che cosa e stato tolto dopo il punto scelto. Prende
+  # il nome `db` (il certificato vale per quello) mentre quello vero e fermo. Legge i WAL e non ne scrive.
+  ripristino-esame:
+    <<: *ripristino
+    volumes:
+      - ./postgres/ripristino.sh:/script/ripristino.sh:ro
+      - pgdataesame:/var/lib/postgresql/data
+      - backupdb:/backup:ro
+
+  db-esame:
+    <<: *db
+    profiles: [strumenti]
+    command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/tls/server.crt", "-c", "ssl_key_file=/tls/server.key",
+              "-c", "ssl_min_protocol_version=TLSv1.3", "-c", "hba_file=/etc/hcm/pg_hba.conf", "-c", "max_connections=200",
+              "-c", "archive_mode=off"]
+    volumes:
+      - pgdataesame:/var/lib/postgresql/data
+      - walarchivio:/wal:ro
+      - tls:/tls:ro
+      - ./postgres/pg_hba.conf:/etc/hcm/pg_hba.conf:ro
+    restart: "no"
+    networks:
+      interna:
+        aliases: [db]
+
+  # Dopo il ripristino, prima di riaprire (DEC-222): proprietario dello schema, perche nessun ruolo dell'applicazione puo farlo.
+  #   docker compose ... run --rm -T riconciliazione esporta | riconcilia --punto ... | verifica
+  riconciliazione:
+    <<: *app
+    profiles: [strumenti]
+    entrypoint: ["python", "-m", "hcm_backend.ripristino"]
+    command: ["verifica"]
+    environment:
+      HCM_ENVIRONMENT: ${HCM_ENVIRONMENT:-dev}
+      HCM_DATABASE_URL: postgresql://hcm_migrator:${HCM_DB_MIGRATOR_PASSWORD:?imposta HCM_DB_MIGRATOR_PASSWORD nel file env}@db:5432/hcm?sslmode=verify-full&sslrootcert=/run/hcm-tls/ca.crt
+      HCM_TOTP_CHIAVE: ${HCM_TOTP_CHIAVE:?imposta HCM_TOTP_CHIAVE nel file env (almeno 32 caratteri, diversa dalla chiave dei ticket)}
+      HCM_TOTP_CHIAVI_PRECEDENTI: ${HCM_TOTP_CHIAVI_PRECEDENTI:-}
+    depends_on: {}
+    restart: "no"
+    healthcheck:
+      disable: true
+    cpus: 0.5
+    mem_limit: 256m
     pids_limit: 64
 
   # Copia degli allegati con manifest SHA-256 e controllo di coerenza con il database (W-SEC-013).
@@ -397,6 +442,7 @@ services:
 
 volumes:
   pgdata:
+  pgdataesame:
   storagedata:
   rabbitmqdata:
   statobackup:

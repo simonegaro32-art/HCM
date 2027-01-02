@@ -4,6 +4,7 @@
 - Code: messaggi in attesa e consumatori per coda, letti dal broker a ogni raccolta.
 - Backup: esito dell'ultimo backup e ora dell'ultimo successo, da un file di stato scritto dal
   processo di backup (`registra_backup`).
+- Archivio continuo del database: acceso, fallito, quanti file aspettano (DEC-223).
 Etichette a bassa cardinalità: mai ID di tenant, pazienti, operatori, visite o sessioni.
 
 - Piu processi dell'API (DEC-217): con `PROMETHEUS_MULTIPROC_DIR` ogni processo scrive i suoi conti in quella
@@ -102,6 +103,59 @@ class StatoBackup(Collector):
             yield ultimo
 
 
+def _segmento(nome: str) -> int | None:
+    """Posizione di un file dell'archivio (16 MB l'uno), senza la timeline; None per i file `.history`."""
+    try:
+        return int(nome[8:16], 16) * 256 + int(nome[16:24], 16)
+    except ValueError:
+        return None
+
+
+class StatoArchivio(Collector):
+    """L'archivio continuo di PostgreSQL, da cui dipende quanto si perde in un guasto (FT-10; DEC-223).
+
+    Conta i file gia pieni che l'archivio non ha ancora: zero quando il database riposa."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+    def collect(self) -> Iterator[GaugeMetricFamily]:
+        import psycopg  # import locale: l'API non apre questa connessione
+
+        leggibile = GaugeMetricFamily("hcm_archivio_leggibile", "1 se lo stato dell'archivio si legge")
+        try:
+            with psycopg.connect(self.url, connect_timeout=5, options="-c statement_timeout=5000") as conn:
+                riga = conn.execute(
+                    "SELECT current_setting('archive_mode') <> 'off' AND "
+                    "(SELECT setting::int BETWEEN 1 AND 300 FROM pg_settings "
+                    "WHERE name = 'archive_timeout'), "
+                    "COALESCE(last_failed_time > COALESCE(last_archived_time, '-infinity'), false), "
+                    "COALESCE(last_archived_wal, ''), pg_walfile_name(pg_current_wal_lsn()) "
+                    "FROM pg_stat_archiver"
+                ).fetchone()
+        except Exception as exc:  # database giu: lo dice la metrica, non un'eccezione
+            osservabilita.log().warning("metriche.archivio_non_leggibile", errore=exc.__class__.__name__)
+            riga = None
+        leggibile.add_metric([], 0 if riga is None else 1)
+        yield leggibile
+        if riga is None:
+            return
+        ultimo, corrente = _segmento(riga[2]), _segmento(riga[3])
+        attesa = 0 if ultimo is None or corrente is None else max(0, corrente - ultimo - 1)
+        for nome, testo, valore in (
+            (
+                "hcm_archivio_attivo",
+                "1 se l'archivio e acceso e chiude un file ogni 5 minuti",
+                riga[0],
+            ),
+            ("hcm_archivio_fallito", "1 se l'ultimo tentativo di archiviare e fallito", riga[1]),
+            ("hcm_archivio_segmenti_in_attesa", "File pieni che l'archivio non ha ancora", attesa),
+        ):
+            m = GaugeMetricFamily(nome, testo)
+            m.add_metric([], float(valore))
+            yield m
+
+
 class StatoCode(Collector):
     """Legge dal broker messaggi pronti e consumatori di ogni coda (dichiarazione passiva)."""
 
@@ -162,6 +216,8 @@ def serve(porta: int) -> None:
     osservabilita.configura("metriche")
     REGISTRY.register(StatoCode())
     REGISTRY.register(StatoBackup())
+    if url := os.environ.get("HCM_DATABASE_URL"):
+        REGISTRY.register(StatoArchivio(url))
     avvia_server(porta)
     osservabilita.log().info("metriche.avviato", porta=porta)
     fine = threading.Event()

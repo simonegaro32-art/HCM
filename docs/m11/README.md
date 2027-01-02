@@ -10,7 +10,7 @@ Questo file è l'**indice** di M11: evidenze, revisioni e residui stanno in `pac
 | Prerequisiti | G-M06, G-M07, G-M08, G-M09 e G-M10 firmati il 2027-01-02, dopo l'avvio: partenza anticipata su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2027-01-02 |
 | Ondate | 7 |
-| Decisioni | Ondate = DEC-212; ondata 1 = DEC-213; ondata 2 = DEC-214…216; ondata 3 = DEC-217 e DEC-218 |
+| Decisioni | Ondate = DEC-212; ondata 1 = DEC-213; ondata 2 = DEC-214…216; ondata 3 = DEC-217 e DEC-218; ondata 4 = DEC-222…224 |
 | Gate | G-M11: non ancora preparato |
 | Revisione baseline | 1.1 |
 
@@ -22,3 +22,4 @@ Questo file è l'**indice** di M11: evidenze, revisioni e residui stanno in `pac
 | 1 | W-SEC-015 Cancelli della CI (stesso record) | IN_PROGRESS: resto nell'ondata 5 | come sopra |
 | 2 | W-ARC-019 Dati in più misure e tempi (record: [W-ARC-019_ondata2.md](pacchetti/W-ARC-019_ondata2.md); misure: [benchmark/](benchmark/README.md)) | IN_PROGRESS: il pacchetto si chiude nell'ondata 7 | PASS della sola ondata 2, e solo con `ci-ok` verde della sua PR |
 | 3 | W-ARC-019 Carico oltre il limite e guasti (record: [W-ARC-019_ondata3.md](pacchetti/W-ARC-019_ondata3.md); misure: [benchmark/](benchmark/README.md)) | IN_PROGRESS: il pacchetto si chiude nell'ondata 7 | PASS della sola ondata 3, e solo con `ci-ok` verde della sua PR |
+| 4 | W-SEC-013 Ripristino, W-ARC-014 versione annullata, W-ARC-019 (record: [W-ARC-019_ondata4.md](pacchetti/W-ARC-019_ondata4.md); runbook: [Ripristino.md](Ripristino.md)) | IN_PROGRESS: W-ARC-019 si chiude nell'ondata 7; di W-SEC-013 e W-ARC-014 resta lo staging (M12) | PASS della sola ondata 4, e solo con `ci-ok` verde della sua PR |
