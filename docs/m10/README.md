@@ -10,7 +10,7 @@ Questo file è l'**indice** di M10: evidenze, revisioni e residui stanno in `pac
 | Prerequisiti | G-M06, G-M07, G-M08 e G-M09 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2027-01-01 |
 | Ondate | 6 |
-| Decisioni | Ondate = DEC-191; ondata 1 = DEC-192…194; ondata 2 = DEC-195…197; ondata 3 = DEC-198…201; ondata 4 = DEC-202…204 |
+| Decisioni | Ondate = DEC-191; ondata 1 = DEC-192…194; ondata 2 = DEC-195…197; ondata 3 = DEC-198…201; ondata 4 = DEC-202…204; ondata 5 = DEC-205…208 |
 | Gate | G-M10: NOT_RUN, nell'ondata 6 |
 | Revisione baseline | 1.1 |
 
@@ -19,13 +19,13 @@ Questo file è l'**indice** di M10: evidenze, revisioni e residui stanno in `pac
 | Ondata | W | Stato implementazione | Stato verifica |
 |---|---|---|---|
 | 1 | W-REP-002 Indicatori sulle visite (record dell'ondata: [W-REP-002.md](pacchetti/W-REP-002.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata |
-| 1 | W-REP-001 Statistiche della Direzione | IMPLEMENTED salvo l'esportazione (ondata 5); personalizzazione aggiunta nell'ondata 4 | come sopra |
-| 1 | W-REP-006 Più sedi | IMPLEMENTED salvo esportazione e approfondimento (ondata 5); confronti aggiunti nell'ondata 4 | come sopra |
+| 1 | W-REP-001 Statistiche della Direzione | IMPLEMENTED; esportazione aggiunta nell'ondata 5; personalizzazione aggiunta nell'ondata 4 | come sopra |
+| 1 | W-REP-006 Più sedi | IMPLEMENTED; esportazione e approfondimento aggiunti nell'ondata 5; confronti aggiunti nell'ondata 4 | come sopra |
 | 1 | W-REP-008 Nessun obiettivo di prestazione | IMPLEMENTED | come sopra |
-| 1 | W-REP-009 Calcolo su richiesta | IMPLEMENTED per richiesta e limiti; lavori P4 e cache nell'ondata 5 | come sopra, CA parziale |
+| 1 | W-REP-009 Calcolo su richiesta | IMPLEMENTED; lavori P4 e risultati temporanei aggiunti nell'ondata 5 | come sopra |
 | 2 | W-REP-004 Uso di operatori e mezzi (record dell'ondata: [W-REP-004.md](pacchetti/W-REP-004.md)) | IMPLEMENTED; andamento nel tempo aggiunto nell'ondata 4 | PASS solo con `ci-ok` verde della PR dell'ondata |
 | 2 | W-REP-003 Chilometri e viaggi | IMPLEMENTED; costo logistico (KPI-LOG-10) aggiunto nell'ondata 3 | come sopra |
 | 3 | W-REP-005 Costi, ricavi e margini stimati (record dell'ondata: [W-REP-005.md](pacchetti/W-REP-005.md)) | IMPLEMENTED; confronti aggiunti nell'ondata 4 | PASS solo con `ci-ok` verde della PR dell'ondata |
 | 4 | W-REP-001, W-REP-006 Pagina personale, confronti e andamento (record dell'ondata: [W-REP-001.md](pacchetti/W-REP-001.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata |
-| 5 | W-REP-007 | NOT_STARTED | NOT_RUN |
+| 5 | W-REP-007 Report e file, W-REP-009 (resto), approfondimento di W-REP-006 (record dell'ondata: [W-REP-007.md](pacchetti/W-REP-007.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata |
 | 6 | W-HUB-013, UA-10, demo e guida | NOT_STARTED | NOT_RUN |
