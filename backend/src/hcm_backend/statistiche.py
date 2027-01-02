@@ -483,17 +483,25 @@ class ServizioStatistiche:
         """Un posto e una transazione per leggere: tutte le istruzioni vedono la stessa fotografia dei fatti (STAT-021)."""
         try:
             async with (
+                attesa(),
                 self._posto(sessione.tenant_id),
                 account.registra_negazioni(self.registro, sessione, A_CONSULTA, "azienda"),
                 contesto.transazione_async(fotografia(self.engine), sessione) as conn,
             ):
                 yield conn
-        except AttesaConnessione as exc:  # nessuna connessione libera: non e un errore del calcolo
-            raise LettureInCoda(M_OCCUPATE) from exc
         except DBAPIError as exc:
             if finito_il_tempo(exc):
                 raise LetturaTroppoLenta(M_LENTA) from exc
             raise
+
+
+@asynccontextmanager
+async def attesa() -> AsyncIterator[None]:
+    """Nessuna connessione libera: non e un errore del calcolo, si riprova tra poco."""
+    try:
+        yield
+    except AttesaConnessione as exc:
+        raise LettureInCoda(M_OCCUPATE) from exc
 
 
 def fotografia(engine: AsyncEngine) -> AsyncEngine:

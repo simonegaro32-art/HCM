@@ -159,6 +159,19 @@ test("un approfondimento che non si può fare lo dice lì accanto e lascia tutto
   expect(screen.queryByText(/hai cambiato le scelte/)).toBeNull();
 });
 
+test("smettere di aspettare un approfondimento lascia le scelte dei numeri che si vedono", async () => {
+  let giri = 0;
+  monta({ calcolo: () => (giri++ ? inCoda() : json(200, esitoStat())), stato: () => json(200, lavoroStat({ state: "in_attesa", result: null })) });
+  await apri();
+  clic("Calcola");
+  await screen.findByRole("heading", { name: "Approfondisci" });
+  clic("Vedi sede per sede");
+  await screen.findByText(/È un calcolo lungo/);
+  clic("Non aspettare");
+  await waitFor(() => expect((screen.getByLabelText("Che cosa vedere") as HTMLSelectElement).value).toBe("numeri"));
+  expect(screen.queryByText(/hai cambiato le scelte/)).toBeNull();
+});
+
 const apriReport = async () => { await apri(); clic("Report"); await screen.findByRole("heading", { name: "Modelli" }); };
 
 test("salvare un modello dalle scelte della pagina; nome vuoto, nome già usato", async () => {
@@ -243,7 +256,7 @@ test("report non riusciti, coda piena, elenco che non si aggiorna", async () => 
   expect(await screen.findByText(/servirebbe troppo tempo/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Scarica/ })).toBeNull();
   clic("Prepara: Mensile");
-  expect(screen.getByText(/una sede o una prestazione che non c'è più/)).toBeTruthy();
+  expect(screen.getByText(/una sede o una prestazione che non c'è più.*per tutte le tue sedi/)).toBeTruthy();
   clic("Prepara il report");
   expect(await screen.findByText(/un'altra statistica è in corso/)).toBeTruthy();
   rotto = true;

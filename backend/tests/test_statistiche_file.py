@@ -146,6 +146,20 @@ def test_confronti_altro_periodo_sedi_e_andamento() -> None:
     prime = [r[0] for r in fogli["Report"] if r]
     assert "dal 01/09/2026 al 30/09/2026 (non cominciato)" in prime and "Tutto il periodo" in prime
     assert any(str(p).startswith("Attenzione: il periodo non è ancora finito") for p in prime)
+    # un totale parziale accanto a uno intero si dice, in tutti e due i file da leggere
+    casi: tuple[dict[str, Any], ...] = ({"site": SEDE}, {"differences": []}, {})
+    for p in casi:
+        _, fogli, testo = tre(
+            esito(
+                parts=[parte(**p, results=MISURE), parte(**p, results=MISURE[:2])][
+                    : 1 if "differences" in p else 2
+                ]
+            )
+        )
+        voce = SEDE["name"] if "site" in p else "dal 01/09/2026 al 30/09/2026"
+        frase = f"Dato parziale per «Margine diretto stimato»: {voce} (2 su 3), "
+        assert any(frase in str(c) for r in fogli["Report"] for c in r), p
+        assert "Dato parziale per «Margine diretto stimato»" in testo.replace("\n", " ")
 
 
 def test_un_numero_nascosto_resta_nascosto_in_tutti_i_file() -> None:

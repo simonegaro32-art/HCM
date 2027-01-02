@@ -35,7 +35,9 @@ _PRONTO = text(
     "UPDATE report_run SET result = CAST(:r AS jsonb), metric_version = :v, data_as_of = :letti, "
     f"expires_at = clock_timestamp() + CAST(:durata AS interval) {_ANCORA}"
 )
-_FALLITO = text(f"UPDATE report_run SET error_code = :e {_ANCORA}")
+_FALLITO = text(
+    f"UPDATE report_run SET error_code = :e, expires_at = clock_timestamp() + CAST(:durata AS interval) {_ANCORA}"
+)
 
 
 async def _calcola(conn: AsyncConnection, t: uuid.UUID, i: uuid.UUID) -> str:
@@ -80,7 +82,7 @@ async def esegui(engine: AsyncEngine, t: uuid.UUID, i: uuid.UUID) -> dict[str, A
     except (account.RichiestaNonValida, ValueError):  # il programma e cambiato mentre aspettava
         errore = "non_valido"
     async with contesto.transazione_async(engine, t) as conn:
-        await conn.execute(_FALLITO, {"t": t, "i": i, "e": errore})
+        await conn.execute(_FALLITO, {"t": t, "i": i, "e": errore, "durata": statistiche_report.DURATA})
     return {"esito": errore}
 
 

@@ -25,7 +25,7 @@ import Viste from "../statistiche/Viste";
 interface Props { client: Client; profilo: Profilo; sessioneScaduta: () => void; fuso?: string | undefined }
 
 /** Una risposta con le scelte che l'hanno chiesta: le righe sopra i numeri e «Torna indietro» vengono da qui, non dal modulo. */
-interface Risposta { esito: Calcolato; domanda: Domanda; scelte: Scelte }
+interface Risposta { esito: Calcolato; domanda: Domanda; scelte: Scelte; /** Quante volte erano cambiate le tariffe quando è stata chiesta. */ tariffe: number }
 
 const TIPI = [{ valore: "singola", testo: "Singole" }, { valore: "ricorrente", testo: "Ricorrenti" }];
 const TUTTI: Pannello[] = [...GRUPPI.map((g) => ({ panel: g.gruppo, visible: true })), { panel: "motivi", visible: true }];
@@ -54,7 +54,7 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
   const [erroreStrada, setErroreStrada] = useState<string | undefined>();
   const [report, setReport] = useState(false);
   const [tariffe, setTariffe] = useState(false);
-  const [tariffeCambiate, setTariffeCambiate] = useState(false);
+  const [cambiTariffe, setCambiTariffe] = useState(0);
   const invio = useRef<AbortController | null>(null);
   const viva = useRef(true);
   const titolo = useRef<HTMLHeadingElement>(null);
@@ -88,8 +88,8 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
   const pannelli = disposizione?.panels ?? TUTTI;
   const pronta = registro ? componi(scelte, registro, pannelli, fuso) : null;
 
-  /** Chiede i numeri; ciò che non va torna a chi chiama, che lo scrive accanto al pulsante premuto. */
-  async function chiedi(s: Scelte, domanda: Domanda, prima: Risposta[]): Promise<string | undefined> {
+  /** Chiede i numeri; ciò che non va torna a chi chiama, che lo scrive accanto al pulsante premuto. `smesso`: nessuna risposta, perché non si è voluto aspettare. */
+  async function chiedi(s: Scelte, domanda: Domanda, prima: Risposta[]): Promise<{ sbaglio?: string; smesso?: true }> {
     const c = new AbortController();
     invio.current = c;
     setInCorso(true);
@@ -98,21 +98,20 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
     setAvviso(undefined);
     setFatto(undefined);
     const r = await calcola(client, tenant, domanda, c.signal, () => setInCoda(true)).catch((): { tipo: "rete" } => ({ tipo: "rete" }));
-    if (c.signal.aborted) return undefined;
+    if (c.signal.aborted) return { smesso: true };
     setInCorso(false);
     setInCoda(false);
-    if (r.tipo === "scaduta") { sessioneScaduta(); return undefined; }
-    if (r.tipo !== "ok") return r.tipo === "rete" ? TESTO_RETE("Il calcolo") : testoErroreStatistiche(r.problema);
-    setTariffeCambiate(false);
+    if (r.tipo === "scaduta") { sessioneScaduta(); return {}; }
+    if (r.tipo !== "ok") return { sbaglio: r.tipo === "rete" ? TESTO_RETE("Il calcolo") : testoErroreStatistiche(r.problema) };
     setStrada(prima);
-    setRisposta({ esito: r.dati, domanda, scelte: s });
-    return undefined;
+    setRisposta({ esito: r.dati, domanda, scelte: s, tariffe: cambiTariffe });
+    return {};
   }
   async function invia(e: FormEvent) {
     e.preventDefault();
     if (!registro || inCorso) return;
     const ora = componi(scelte, registro, pannelli, fuso); // rifatta adesso: dopo mezzanotte «mese scorso» può essere un altro
-    setErrore("errore" in ora ? ora.errore : await chiedi(scelte, ora.domanda, []));
+    setErrore("errore" in ora ? ora.errore : (await chiedi(scelte, ora.domanda, [])).sbaglio);
   }
   const smetti = () => { invio.current?.abort(); setInCorso(false); setInCoda(false); };
   async function approfondisci(parte: Partial<Scelte>) {
@@ -124,8 +123,8 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
     if ("errore" in ora) return setErroreStrada(ora.errore);
     const prima = scelte;
     setScelte(s);
-    const sbaglio = await chiedi(s, ora.domanda, [...strada, risposta]);
-    if (!sbaglio) return;
+    const { sbaglio, smesso } = await chiedi(s, ora.domanda, [...strada, risposta]);
+    if (!sbaglio && !smesso) return;
     setScelte(prima);
     setErroreStrada(sbaglio);
   }
@@ -172,7 +171,7 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
       </section>
     );
   }
-  if (tariffe) return <Tariffe client={client} tenantId={tenant} sessioneScaduta={sessioneScaduta} suCambiate={() => setTariffeCambiate(true)} suTorna={() => setTariffe(false)} />;
+  if (tariffe) return <Tariffe client={client} tenantId={tenant} sessioneScaduta={sessioneScaduta} suCambiate={() => setCambiTariffe((n) => n + 1)} suTorna={() => setTariffe(false)} />;
   if (report) {
     return (
       <Report client={client} tenantId={tenant} sessioneScaduta={sessioneScaduta} registro={registro} prestazioni={senzaPrestazioni ? null : prestazioni} pannelli={pannelli} fuso={fuso}
@@ -269,7 +268,7 @@ export default function Statistiche({ client, profilo, sessioneScaduta, fuso = "
         <>
           <h2 className="titolo-statistiche" ref={titolo} tabIndex={-1}>Dal {data(risposta.esito.period_start)} al {data(piuGiorni(risposta.esito.period_end, -1))}</h2>
           {vecchia && <Messaggio testo="Attenzione: hai cambiato le scelte qui sopra. I numeri qui sotto sono ancora quelli di prima: premi Calcola per aggiornarli." />}
-          {tariffeCambiate && !vecchia && <Messaggio testo="Attenzione: hai cambiato le tariffe. Costi e ricavi qui sotto sono ancora quelli di prima: premi Calcola per aggiornarli." />}
+          {risposta.tariffe !== cambiTariffe && !vecchia && <Messaggio testo="Attenzione: hai cambiato le tariffe. Costi e ricavi qui sotto sono ancora quelli di prima: premi Calcola per aggiornarli." />}
           <Messaggio testo={STATO_PERIODO[risposta.esito.period_state]} />
           {strada.length > 0 && <div className="azioni"><button type="button" disabled={inCorso} onClick={indietro}>Torna ai numeri di prima</button></div>}
           <Numeri {...risposta} registro={registro} pannelli={pannelli} prestazioni={prestazioni} fuso={fuso}

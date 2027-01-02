@@ -261,10 +261,10 @@ def programma_azienda(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:
     if ultima is None or adesso - ultima >= RIPUBBLICA_OGNI:  # pubblicazioni perse, worker caduti
         jobs.riconcilia(dsn, tenant, RIPUBBLICA_OGNI.total_seconds())
         _ULTIMA_RIPUBBLICAZIONE[tenant] = adesso
-    asyncio.run(_report(dsn, tenant))
     for lavoro in asyncio.run(_mezzi(dsn, tenant, adesso)):
         nuovi += 1
         previsioni_job.pubblica(tenant, lavoro)
+    asyncio.run(_report(dsn, tenant))  # ultimo: se non riesce, il lavoro delle visite e gia fatto
     if guasto is not None:
         raise guasto  # fatto il resto, l'azienda conta fra gli errori del giro
     return nuovi

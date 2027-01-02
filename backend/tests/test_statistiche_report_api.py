@@ -162,8 +162,20 @@ def test_ogni_risposta_subito_si_scarica_e_restano_solo_le_ultime(
     amb: Amb, m: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(statistiche_report, "TENUTI", 2)
+    nome = prepara(amb, m).json()["query_id"]
+    sql(
+        amb,
+        m,
+        "UPDATE report_run SET created_at = now() - interval '11 hours', expires_at = now() + interval '1 hour'",
+    )
+    assert lavora(amb, m) == ["completato"], "ha aspettato a lungo, ma si fa"
+    assert amb.righe(m.az, "SELECT expires_at BETWEEN now() + interval '59 minutes' AND now() + interval '1 hour' FROM report_run") == [(True,)]  # fmt: skip
     ids = [chiedi(amb, m.az, m.h, period_end=f"2026-10-0{g}").json()["query_id"] for g in (2, 3, 4)]
     assert [prendi(amb, m, "queries", i).status_code for i in ids] == [404, 200, 200]
+    assert prendi(amb, m, "queries", nome).json()["state"] == "pronto", (
+        "un report con un nome resta la sua ora"
+    )
+    sql(amb, m, "DELETE FROM report_run WHERE id = %s", nome)
     assert leggi_csv(prendi(amb, m, "exports", ids[2], "file", format="csv").content)[0]["Ultimo giorno"] == "03/10/2026"  # fmt: skip
     assert prendi(amb, m, "exports", ids[2], "file", format="docx").status_code == 422
     # scaduto: non si apre piu, e il programmatore lo cancella anche se nessuno torna
@@ -335,6 +347,17 @@ def test_due_calcoli_nello_stesso_momento_non_si_ostacolano(amb: Amb, m: SimpleN
     with ThreadPoolExecutor(2) as due:
         assert {r.status_code for r in due.map(lambda _: chiedi(amb, m.az, m.h), range(4))} <= {200, 503}
     assert amb.righe(m.az, "SELECT count(*) FROM report_run WHERE expires_at < now()") == [(0,)]
+
+
+def test_la_pulizia_che_non_riesce_non_toglie_i_numeri_a_chi_li_ha_chiesti(
+    amb: Amb, m: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def cade(*_: Any) -> None:
+        raise OperationalError("x", {}, psycopg.OperationalError("giu"))
+
+    monkeypatch.setattr(statistiche_report, "pulisci", cade)
+    r = chiedi(amb, m.az, m.h)
+    assert r.status_code == 200 and prendi(amb, m, "queries", r.json()["query_id"]).status_code == 200
 
 
 def test_la_domanda_pesante_si_riconosce_dai_giorni_letti_in_tutto(amb: Amb, m: SimpleNamespace) -> None:

@@ -202,6 +202,22 @@ def _nel_tempo(e: RepEsito, parti: Sequence[RepParte]) -> bool:
     return bool(parti) and parti[0].site is None and parti[0].differences is None
 
 
+def _parziali(righe: Sequence[RepMisura], colonne: Sequence[tuple[str, Sequence[RepMisura]]]) -> list[str]:
+    """Dove un numero e calcolato solo su una parte dei fatti: nelle tabelle a piu colonne non c'e posto accanto al numero."""
+    note = []
+    for m in righe:
+        dove = [
+            f"{titolo} ({x.quality.valid_count} su {x.quality.expected_count})"
+            for titolo, misure in colonne
+            for x in misure
+            if _chiave(x) == _chiave(m) and x.quality.status == "partial"
+        ]
+        if dove:
+            altri = f" e altri {len(dove) - 12}" if len(dove) > 12 else ""
+            note.append(f"Dato parziale per «{nome(m)}»: {', '.join(dove[:12])}{altri}.")
+    return note
+
+
 def _tabelle(e: RepEsito) -> list[Tabella]:
     viste = [m for m in e.results if not _manca_sempre(m) and m.quality.reason != "filter_not_supported"]
     parti = e.parts or []
@@ -219,14 +235,24 @@ def _tabelle(e: RepEsito) -> list[Tabella]:
                     [_nome_parte(p) + stato[p.period_state], *(_valore(x.value if (x := sue.get(_chiave(m))) else None, m.unit) for m in righe)]
                 )  # fmt: skip
             corpo.append(["Tutto il periodo", *(_valore(m.value, m.unit) for m in righe)])
-            tabelle.append(Tabella(titolo, ["Periodo", *(nome(m) for m in righe)], corpo))
+            colonne = [*((_nome_parte(p), p.results) for p in parti), ("tutto il periodo", e.results)]
+            tabelle.append(
+                Tabella(titolo, ["Periodo", *(nome(m) for m in righe)], corpo, _parziali(righe, colonne))
+            )
         return tabelle
     intestazioni, celle = _colonne(e)
     tabelle = []
     for g, titolo in GRUPPI.items():
         del_gruppo = [m for m in viste if gruppo(m) == g]
         if del_gruppo and parti:
-            t = Tabella(titolo, ["Indicatore", *intestazioni], [[nome(m), *celle(m)] for m in del_gruppo])
+            tutto = "questo periodo" if parti[0].differences is not None else "tutte insieme"
+            colonne = [*((_nome_parte(p), p.results) for p in parti), (tutto, e.results)]
+            t = Tabella(
+                titolo,
+                ["Indicatore", *intestazioni],
+                [[nome(m), *celle(m)] for m in del_gruppo],
+                _parziali(del_gruppo, colonne),
+            )
         elif del_gruppo:
             t = Tabella(
                 titolo,

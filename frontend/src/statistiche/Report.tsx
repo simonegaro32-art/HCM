@@ -155,7 +155,7 @@ export default function Report({ client, tenantId, sessioneScaduta, registro, pr
                         </>
                       )}
                       {modulo.scelte.periodo !== "date" && <p className="aiuto">Dal {data(giorni.da)} al {data(giorni.a)}.</p>}
-                      {modulo.manca && <Messaggio testo="Attenzione: questo modello ricordava una sede o una prestazione che non c'è più. Il report si prepara senza." />}
+                      {modulo.manca && <Messaggio testo={`Attenzione: questo modello ricordava una sede o una prestazione che non c'è più. ${m.view.site_ids && !modulo.scelte.sedi ? "Delle sue sedi non ne resta nessuna: il report si prepara per tutte le tue sedi." : "Il report si prepara senza."}`} />}
                       <Messaggio testo={errore} />
                       <div className="azioni"><button type="submit" className="primaria" disabled={salvo}>{salvo ? "Invio…" : "Prepara il report"}</button><button type="button" disabled={salvo} onClick={() => apri(null)}>Annulla</button></div>
                     </form>

@@ -23,7 +23,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from hcm_backend import account, contesto, documento, identita, indicatori, jobs, osservabilita, statistiche
@@ -39,11 +39,12 @@ TIPO = "statistiche.calcolo"
 M_CALCOLO = "calcolo_non_disponibile"
 M_MODELLO = "modello_non_disponibile"
 # VALORI PROVVISORI (TBD-STAT-06, TBD-STAT-08)
-DURATA = timedelta(hours=1)
+DURATA = timedelta(hours=1)  # da quando l'esito e pronto
+ATTESA = timedelta(hours=12)  # una domanda in coda: con DURATA fa meno del giorno che la tabella ammette
 GIORNI_SUBITO = 366
 PARTI_SUBITO = 12
 IN_CODA_MASSIMI = 5  # per azienda
-TENUTI = 20  # risultati pronti per persona
+TENUTI = 20  # risposte della pagina per persona; i report con un nome restano tutta la loro ora
 MODELLI_MASSIMI = 20
 
 Stato = Literal["in_attesa", "in_corso", "pronto", "fallito"]
@@ -150,7 +151,7 @@ _METTI = text(
 _SCADUTI = text("DELETE FROM report_run WHERE tenant_id = :t AND expires_at <= clock_timestamp()")
 _VECCHI = text(
     "DELETE FROM report_run WHERE tenant_id = :t AND account_id = :a AND id IN (SELECT id FROM report_run "
-    "WHERE tenant_id = :t AND account_id = :a AND result IS NOT NULL ORDER BY created_at DESC, id OFFSET :n)"
+    "WHERE tenant_id = :t AND account_id = :a AND label IS NULL AND result IS NOT NULL ORDER BY created_at DESC, id OFFSET :n)"
 )
 _FUSO = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = ANY(:sedi) ORDER BY name, id LIMIT 1")
 _MODELLI = text(
@@ -218,7 +219,7 @@ class ServizioReport:
         self, sessione: Sessione, domanda: RepDomanda, label: str | None = None
     ) -> RepCalcolato | RepLavoro:
         azione = statistiche.A_CONSULTA if label is None else A_ESPORTA
-        async with self._transazione(sessione, azione) as (conn, attore, mandato):
+        async with statistiche.attesa(), self._transazione(sessione, azione) as (conn, attore, mandato):
             if label is not None:
                 mandato = statistiche.mandato(attore, CH_ESPORTA)
             p = await statistiche.prepara(conn, attore.tenant_id, mandato, domanda)
@@ -235,11 +236,14 @@ class ServizioReport:
             s = self.s
             e = await statistiche.calcola(conn, attore.tenant_id, p, s.orologio(), s.tempo_massimo_ms, s.tempo_totale_ms)  # fmt: skip
             i, fine = await self._metti(conn, attore, p, None, e)
-        async with contesto.transazione_async(
-            s.engine, sessione
-        ) as conn:  # a parte: toglie cio che un altro calcolo insieme ha gia tolto
-            await pulisci(conn, attore.tenant_id)
-            await conn.execute(_VECCHI, {"t": attore.tenant_id, "a": attore.account_id, "n": TENUTI})
+        try:  # a parte: toglie cio che un altro calcolo insieme ha gia tolto
+            async with contesto.transazione_async(s.engine, sessione) as conn:
+                await pulisci(conn, attore.tenant_id)
+                await conn.execute(_VECCHI, {"t": attore.tenant_id, "a": attore.account_id, "n": TENUTI})
+        except (
+            SQLAlchemyError
+        ) as exc:  # i numeri ci sono: la pulizia la rifanno il prossimo calcolo o il programmatore
+            osservabilita.log().warning("statistiche.non_pulite", errore=exc.__class__.__name__)
         return RepCalcolato(**dict(e), query_id=i, available_until=fine)
 
     @staticmethod
@@ -255,7 +259,7 @@ class ServizioReport:
                 _METTI,
                 {
                     "i": i, "t": attore.tenant_id, "a": attore.account_id, "label": label, "sedi": sedi, "q": q.model_dump_json(),
-                    "v": e and e.metric_version, "letti": e and e.data_as_of, "r": e and e.model_dump_json(), "durata": DURATA,
+                    "v": e and e.metric_version, "letti": e and e.data_as_of, "r": e and e.model_dump_json(), "durata": DURATA if e else ATTESA,
                 },
             )
         ).scalar_one()  # fmt: skip
