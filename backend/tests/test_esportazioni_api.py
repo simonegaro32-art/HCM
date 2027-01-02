@@ -104,7 +104,7 @@ def test_ca_hub_013_visite_filtrate_colonne_scelte_tre_formati_e_registro(
     assert [(e.outcome, e.reason_code) for e in eventi] == [("consentito", x) for x in ("csv", "csv", "xlsx", "pdf")]  # fmt: skip
     assert {
         (e.actor_ref, e.scope_site_id, e.target_type, e.object_code, str(e.target_ref)) for e in eventi
-    } == {(v.d, v.sede, "visite", "operativo.ricerca.esportare", v.visita.ops[0])}
+    } == {(v.d, v.sede, "operator", "operativo.ricerca.esportare", v.visita.ops[0])}
     assert COGNOME not in repr(amb.banco.audit.eventi)
     # ogni filtro restringe davvero
     for solo in ({"priority": "ordinaria"}, {"visit_state": "annullata"}):
@@ -131,6 +131,12 @@ def test_ca_hub_013_fuori_sede_e_negato(amb: Amb, v: SimpleNamespace) -> None:
     assert righe(esporta(amb, v, "veicoli", ["codice"], h, sede=v.az.s2)) == []
     ieri, domani = (str((datetime.now(UTC) + timedelta(days=g)).date()) for g in (-1, 1))
     assert righe(esporta(amb, v, "storico", ["evento"], h, sede=v.az.s2, period_start=ieri, period_end=domani)) == []  # fmt: skip
+    # chi e prestato alla sede ha un nome nei filtri, anche se la sua sede non e fra quelle di chi esporta
+    amb.righe(v.az, "INSERT INTO operator_site_assignment (tenant_id, operator_id, origin_site_id, destination_site_id, period, approved_by) "
+              "VALUES (%s, %s, %s, %s, tstzrange('2030-01-01', '2030-02-01'), %s) RETURNING 1", v.az.id, v.visita.ops[0], v.sede, v.az.s2, v.d)  # fmt: skip
+    r = esporta(amb, v, "visite", VISITE, h, "xlsx", v.az.s2, filters={"operator_id": v.visita.ops[0]}, **PERIODO)  # fmt: skip
+    [filtri] = [x[1] for x in leggi_xlsx(r.content)["Informazioni"] if x[0] == "Filtri"]
+    assert str(filtri).startswith("operatore: ") and "non più" not in str(filtri)
     # la Direzione con due sedi esporta solo quella attiva
     assert codici(esporta(amb, v, "visite", VISITE, sede=v.az.s2, **PERIODO))[0] == 409
     # un'altra azienda non arriva nemmeno alla sede
@@ -363,6 +369,9 @@ def test_troppe_righe_non_si_troncano_e_periodi_sbagliati(
     assert not [e for e in amb.banco.audit.eventi if e.outcome == "consentito"], (
         "niente file, niente concesso"
     )
+    assert esporta(amb, v, "operatori", ["codice"]).status_code == 200, "senza periodo il limite e un altro"
+    monkeypatch.setattr(esportazioni.ServizioEsportazioni, "righe_anagrafica", 1)
+    assert codici(esporta(amb, v, "operatori", ["codice"])) == (422, "troppe_righe")
     monkeypatch.setattr(esportazioni.ServizioEsportazioni, "righe_massime", 2)
     assert len(righe(esporta(amb, v, "visite", VISITE, **PERIODO))) == 2
 
@@ -408,7 +417,7 @@ def test_occupate_lente_e_posto_sempre_liberato(
     assert esporta(amb, v, "visite", VISITE, **PERIODO).status_code == 200
 
 
-def test_sv_28_tre_elenchi_di_persone_in_un_ora_avvisano_la_direzione_senza_bloccare(
+def test_sv_28_molti_elenchi_di_persone_in_un_ora_avvisano_la_direzione_senza_bloccare(
     amb: Amb, v: SimpleNamespace
 ) -> None:
     a, h = amb.utente(v.az, A, [v.sede])
@@ -419,13 +428,19 @@ def test_sv_28_tre_elenchi_di_persone_in_un_ora_avvisano_la_direzione_senza_bloc
 
     for _ in range(4):  # i veicoli non sono persone
         assert esporta(amb, v, "veicoli", ["codice"], h).status_code == 200
-    for _ in range(avvisi.SOGLIA_EXPORT - 1):
+    for _ in range(avvisi.SOGLIA_ESPORTA_PERSONE - 1):
         assert esporta(amb, v, "pazienti", ["cognome"], h).status_code == 200
     assert avvisi_() == []
     assert esporta(amb, v, "visite", VISITE, h, **PERIODO).status_code == 200
     assert avvisi_() == [("media", 1)]
     assert esporta(amb, v, "operatori", ["cognome"], h).status_code == 200
     assert avvisi_() == [("media", 2)]
+    # le esportazioni dei dati di una persona hanno un avviso loro, che queste non coprono
+    for _ in range(avvisi.SOGLIA_EXPORT):
+        corpo = {"account_id": str(a), "purpose_code": "richiesta_interessato"}
+        assert amb.client.post(amb.t(v.az, "privacy", "exports"), headers=v.h, json=corpo).status_code == 200
+    righe_ = amb.righe(v.az, "SELECT count(*) FROM security_alert WHERE rule_code = 'export_anomalo' AND subject_ref = %s", v.d)  # fmt: skip
+    assert righe_ == [(1,)]
 
 
 def test_il_registro_degli_elenchi_e_coerente() -> None:

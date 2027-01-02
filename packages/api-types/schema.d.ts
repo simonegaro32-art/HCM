@@ -7672,8 +7672,6 @@ export interface components {
             max_days: number;
             /** Max Pdf Columns */
             max_pdf_columns: number;
-            /** Max Rows */
-            max_rows: number;
         };
         /**
          * EspElenco
@@ -7691,6 +7689,8 @@ export interface components {
             filters: ("visit_state" | "priority" | "service_id" | "operator_id" | "vehicle_id" | "status" | "qualification_id" | "event_type" | "channel")[];
             /** Label */
             label: string;
+            /** Max Rows */
+            max_rows: number;
             /** Needs Period */
             needs_period: boolean;
             /** Note */

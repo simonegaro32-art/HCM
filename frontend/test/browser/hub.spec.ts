@@ -1133,7 +1133,7 @@ test("esporta: si scelgono elenco, colonne e formato e si scarica solo con la ta
   await page.route("**/export-templates", (r) => r.fulfill({ json: { items: [modello], unusable: [] } }));
   await page.route("**/sites/*/exports", (r) => {
     if (r.request().method() === "POST") { corpi.push(r.request().postDataJSON()); return r.fulfill({ contentType: "text/csv", body: "Inizio\r\n" }); }
-    return r.fulfill({ json: { max_days: 366, max_rows: 5000, max_pdf_columns: 8, items: [{ dataset: "visite", label: "Visite", needs_period: true, note: "", filters: ["visit_state", "priority", "service_id", "operator_id", "vehicle_id"], columns: [
+    return r.fulfill({ json: { max_days: 366, max_pdf_columns: 8, items: [{ dataset: "visite", label: "Visite", needs_period: true, max_rows: 5000, note: "", filters: ["visit_state", "priority", "service_id", "operator_id", "vehicle_id"], columns: [
       col("inizio", "Inizio concordato"), col("durata", "Durata (min)"), col("paziente", "Paziente"), col("indirizzo", "Indirizzo", false), col("telefono", "Telefono", false), col("prestazione", "Prestazione"), col("operatori", "Operatori"), col("veicolo", "Veicolo"), col("stato", "Stato"), col("iniziata", "Inizio effettivo", false),
     ] }] } });
   });

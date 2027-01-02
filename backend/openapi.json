@@ -6825,16 +6825,11 @@
           "max_pdf_columns": {
             "title": "Max Pdf Columns",
             "type": "integer"
-          },
-          "max_rows": {
-            "title": "Max Rows",
-            "type": "integer"
           }
         },
         "required": [
           "items",
           "max_days",
-          "max_rows",
           "max_pdf_columns"
         ],
         "title": "EspElenchi",
@@ -6884,6 +6879,10 @@
             "title": "Label",
             "type": "string"
           },
+          "max_rows": {
+            "title": "Max Rows",
+            "type": "integer"
+          },
           "needs_period": {
             "title": "Needs Period",
             "type": "boolean"
@@ -6899,6 +6898,7 @@
           "columns",
           "filters",
           "needs_period",
+          "max_rows",
           "note"
         ],
         "title": "EspElenco",

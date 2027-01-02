@@ -14,9 +14,9 @@ type S = components["schemas"];
 const SVC = "c0000000-0000-4000-8000-000000000001";
 const M1 = "ef000000-0000-4000-8000-000000000001";
 const col = (key: string, label: string, base = true) => ({ key, label, default: base });
-const VISITE: S["EspElenco"] = { dataset: "visite", label: "Visite", needs_period: true, note: "", filters: ["visit_state", "priority", "service_id", "operator_id", "vehicle_id"],
+const VISITE: S["EspElenco"] = { dataset: "visite", label: "Visite", needs_period: true, max_rows: 5000, note: "", filters: ["visit_state", "priority", "service_id", "operator_id", "vehicle_id"],
   columns: [col("inizio", "Inizio concordato"), col("paziente", "Paziente"), col("telefono", "Telefono", false), col("stato", "Stato")] };
-const PAZIENTI: S["EspElenco"] = { dataset: "pazienti", label: "Pazienti", needs_period: false, note: "I pazienti della sede.", filters: [], columns: [col("cognome", "Cognome"), col("nome", "Nome")] };
+const PAZIENTI: S["EspElenco"] = { dataset: "pazienti", label: "Pazienti", needs_period: false, max_rows: 20000, note: "I pazienti della sede.", filters: [], columns: [col("cognome", "Cognome"), col("nome", "Nome")] };
 const modello = (over: Partial<S["EspModello"]> = {}): S["EspModello"] => ({ id: M1, version: 3, label: "Urgenti di oggi", dataset: "visite", columns: ["inizio", "stato"], format: "csv", filters: { priority: "urgente", service_id: SVC }, period: "prossimi_7", ...over });
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-14T09:00:00Z") }); });
@@ -39,7 +39,7 @@ function monta(opz: Opz = {}) {
       chiamate.push({ che, ...(corpo ? { corpo } : {}), ifMatch: r.headers.get("if-match") });
       const voluta = opz.forza?.[che]?.shift();
       if (voluta) return voluta();
-      if (che === "GET exports") return json(200, { items: opz.elenchi ?? [VISITE, PAZIENTI], max_days: 366, max_rows: 5000, max_pdf_columns: 8 });
+      if (che === "GET exports") return json(200, { items: opz.elenchi ?? [VISITE, PAZIENTI], max_days: 366, max_pdf_columns: 8 });
       if (che === "POST exports") return new Response("byte", { status: 200, headers: { "Content-Type": "application/pdf" } });
       if (che === "GET export-templates") return json(200, { items: [...modelli], unusable: opz.inutili ?? [] });
       if (che === "POST export-templates") { const m = { ...corpo, id: `ef000000-0000-4000-8000-00000000001${modelli.length}`, version: 1 } as S["EspModello"]; modelli.push(m); return json(201, m); }
@@ -72,7 +72,7 @@ test("periodi: giorni compresi, calcolati sul calendario della sede", () => {
 });
 
 test("prima di chiedere: almeno una colonna, al massimo otto in un PDF, date giuste", () => {
-  const limiti = { items: [], max_days: 366, max_rows: 5000, max_pdf_columns: 2 };
+  const limiti = { items: [], max_days: 366, max_pdf_columns: 2 };
   const s = partenza(VISITE);
   expect(manca({ ...s, colonne: [] }, VISITE, limiti, null)).toContain("almeno una colonna");
   expect(manca(s, VISITE, limiti, null)).toContain("al massimo 2 colonne");
@@ -193,6 +193,33 @@ test("GX-HUB-013: si salva un modello senza operatore né veicolo, si riusa, si 
   await screen.findByText("Fatto: modello «Urgenti del mese» eliminato.");
   expect(x.corpi("DELETE export-templates")[0]?.ifMatch).toBe('"2"');
   await screen.findByText(/Non ne hai ancora/);
+});
+
+test("l'ordine delle colonne si cambia, resta aggiungendone una e arriva al server", async () => {
+  const x = monta();
+  await pronta();
+  premi("Sposta su Stato");
+  premi("Sposta su Stato");
+  expect((screen.getByRole("button", { name: "Sposta su Stato" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText("Telefono"));
+  premi("Sposta giù Inizio concordato");
+  premi("Scarica il file");
+  await screen.findByText(/^Fatto/);
+  expect(x.corpi("POST exports")[0]?.corpo?.["columns"]).toEqual(["stato", "paziente", "inizio", "telefono"]);
+});
+
+test("aggiornando un modello le colonne che qui non si vedono restano; un elenco troppo lungo senza filtri non li consiglia", async () => {
+  const x = monta({ modelli: [modello({ columns: ["inizio", "indirizzo", "stato"] })], forza: { "POST exports": [() => json(422, { status: 422, code: "richiesta_non_valida", field_errors: [{ field: "dataset", code: "troppe_righe" }] })] } });
+  fireEvent.click(await screen.findByRole("button", { name: "Usa: Urgenti di oggi" }));
+  fireEvent.click(screen.getByLabelText("Stato"));
+  premi("Aggiorna il modello «Urgenti di oggi»");
+  await screen.findByText(/^Fatto: modello/);
+  expect(x.corpi("PATCH export-templates")[0]?.corpo?.["columns"]).toEqual(["inizio", "indirizzo"]);
+  scegli("Elenco", "pazienti");
+  premi("Scarica il file");
+  const testo = (await screen.findByRole("alert")).textContent;
+  expect(testo).toContain("più di 20.000 righe");
+  expect(testo).not.toContain("filtro");
 });
 
 test("modello con una colonna vietata, un elenco vietato, o da buttare: si dice, e il filtro attivo resta visibile", async () => {

@@ -14,7 +14,7 @@ import { FORMATI, type Formato } from "../statistiche/reportApi";
 import { oggiSede } from "../veicoli/calendario";
 import { useHub, type Fallito } from "./contesto";
 import {
-  cambiaModello, chiediFile, corpoModello, creaModello, giorniScelti, leggiElenchi, leggiModelli, manca, nomeFile, partenza, PERIODI, riassunto, richiesta, scelteDa, testoErroreFile, togliModello,
+  sposta, metti, nonViste, cambiaModello, chiediFile, corpoModello, creaModello, giorniScelti, leggiElenchi, leggiModelli, manca, nomeFile, partenza, PERIODI, riassunto, richiesta, scelteDa, testoErroreFile, togliModello,
   type Elenchi, type Filtro, type Modello, type ModelloInutile, type Periodo, type Scelte,
 } from "./esportaApi";
 import { ESECUZIONE, EVENTI } from "./testi";
@@ -109,7 +109,7 @@ export default function Esporta({ client }: { client: Client }) {
     const r = await chiediFile(ctxRef.current, richiesta(s, elenco, g));
     if (!viva.current) return; // cambiata sede o pagina: quel file non serve piu
     setPreparo(false);
-    if (r.tipo !== "ok") return setErrore(ctxRef.current.fallimento(r, "La preparazione del file", (p) => testoErroreFile(p, elenchi.max_rows)));
+    if (r.tipo !== "ok") return setErrore(ctxRef.current.fallimento(r, "La preparazione del file", (p) => testoErroreFile(p, elenco)));
     salvaFile(r.dati, nomeFile(s, elenco, g));
     setFatto(`Fatto: il file è nei download. Cancellalo quando non ti serve più.`);
   }
@@ -122,7 +122,7 @@ export default function Esporta({ client }: { client: Client }) {
     const { scelte, tolte } = scelteDa(m, e);
     setS(scelte);
     setUsato(m);
-    if (tolte) setNota(tolte === 1 ? "Attenzione: il modello aveva una colonna che non puoi vedere. Il file si prepara senza." : `Attenzione: il modello aveva ${tolte} colonne che non puoi vedere. Il file si prepara senza.`);
+    if (tolte) setNota(tolte === 1 ? "Attenzione: il modello aveva una colonna che non puoi vedere. Il file si prepara senza; nel modello resta." : `Attenzione: il modello aveva ${tolte} colonne che non puoi vedere. Il file si prepara senza; nel modello restano.`);
     scelteRef.current?.focus();
   }
   function nonRiuscito(r: Fallito, azione: string) {
@@ -144,11 +144,11 @@ export default function Esporta({ client }: { client: Client }) {
     if (salvo || !s || !elenco || !elenchi) return;
     const label = (sopra?.label ?? nome ?? "").replace(/\s+/g, " ").trim();
     setFattoModello(undefined);
-    const perche = !label ? "Errore: scrivi un nome per il modello." : manca(s, elenco, elenchi, null);
+    const perche = !label ? "Errore: scrivi un nome per il modello." : manca(sopra ? { ...s, colonne: [...s.colonne, ...nonViste(sopra, elenco)] } : s, elenco, elenchi, null);
     setErrModello(perche);
     if (perche) return;
     setSalvo(true);
-    const corpo = corpoModello(s, elenco, label);
+    const corpo = corpoModello(s, elenco, label, sopra);
     const r = sopra ? await cambiaModello(ctxRef.current, sopra, corpo) : await creaModello(ctxRef.current, corpo);
     if (!viva.current) return;
     setSalvo(false);
@@ -238,9 +238,26 @@ export default function Esporta({ client }: { client: Client }) {
             <fieldset className="colonne">
               <legend>Colonne</legend>
               {elenco.columns.map((c) => (
-                <label key={c.key} className="opzione"><input type="checkbox" checked={s.colonne.includes(c.key)} onChange={(e) => cambia({ colonne: elenco.columns.map((x) => x.key).filter((k) => (k === c.key ? e.target.checked : s.colonne.includes(k))) })} /> {c.label}</label>
+                <label key={c.key} className="opzione"><input type="checkbox" checked={s.colonne.includes(c.key)} onChange={(e) => cambia({ colonne: metti(s.colonne, c.key, e.target.checked, elenco) })} /> {c.label}</label>
               ))}
             </fieldset>
+            {s.colonne.length > 1 && (
+              <details className="ordine">
+                <summary>Cambia l'ordine delle colonne</summary>
+                <ol className="disponi">
+                  {s.colonne.map((k, i) => {
+                    const c = elenco.columns.find((x) => x.key === k)!;
+                    return (
+                      <li key={k}>
+                        <span className="opzione">{c.label}</span>
+                        <button type="button" disabled={i === 0} aria-label={`Sposta su ${c.label}`} onClick={() => cambia({ colonne: sposta(s.colonne, i, -1) })}>Sposta su</button>
+                        <button type="button" disabled={i === s.colonne.length - 1} aria-label={`Sposta giù ${c.label}`} onClick={() => cambia({ colonne: sposta(s.colonne, i, 1) })}>Sposta giù</button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </details>
+            )}
             <Selezione id={`${uid}-fo`} etichetta="Formato" valore={s.formato} suCambio={(v) => cambia({ formato: v as Formato })} opzioni={FORMATI} aiuto={`PDF per leggere e stampare, fino a ${elenchi.max_pdf_columns} colonne. Excel o CSV per lavorarci.`} />
             <Messaggio testo={errore} />
             <Messaggio testo={fatto} tipo="ok" />

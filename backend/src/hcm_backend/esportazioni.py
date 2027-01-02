@@ -4,7 +4,7 @@ HCM-08 `S/exports`, `S/export-templates`; HCM-09 UI-VIS-13; DEC-209…211; DoR M
 - Solo la sede attiva, solo a richiesta, solo cio che l'account vede gia nell'hub: PER-039 piu il permesso di ogni elenco e, dove serve,
   di ogni colonna. Un nome, un indirizzo o un messaggio che non si puo leggere non si puo nemmeno esportare.
 - Il file si scrive subito e si consegna a chi l'ha chiesto: sul server non ne resta una copia, quindi niente da proteggere, da far scadere
-  o da riaprire dopo che un permesso e stato tolto (API-T41). Oltre `RIGHE_MASSIME` non si tronca: si chiede di restringere.
+  o da riaprire dopo che un permesso e stato tolto (API-T41). Oltre il limite di righe non si tronca: si chiede di restringere.
 - Registro di sicurezza: chi, quando, sede, elenco e formato; mai colonne, filtri o righe. Gli elenchi con dati di persone contano per
   l'avviso `export_anomalo`, che non blocca niente.
 - Un modello e personale e ricorda solo le scelte. Vale in ogni sede di chi l'ha salvato: le righe sono sempre della sede attiva
@@ -18,7 +18,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Any, Literal, get_args
 from zoneinfo import ZoneInfo
 
@@ -43,6 +43,7 @@ from hcm_backend import (
     contesto,
     documento,
     identita,
+    messaggi,
     osservabilita,
     permessi,
     sedi,
@@ -62,6 +63,7 @@ M_OCCUPATE = "esportazioni_occupate"
 M_LENTA = "esportazione_troppo_lenta"
 # VALORI PROVVISORI (TBD-22)
 RIGHE_MASSIME = 5000
+RIGHE_ANAGRAFICA = 20_000  # elenchi senza periodo: non si possono accorciare
 GIORNI_MASSIMI = 366
 COLONNE_PDF = 8  # di piu non si leggono su un foglio
 MODELLI_MASSIMI = 20
@@ -189,13 +191,13 @@ class EspElenco(BaseModel):
     columns: list[EspColonna]
     filters: list[Filtro]
     needs_period: bool
+    max_rows: int
     note: str
 
 
 class EspElenchi(BaseModel):
     items: list[EspElenco]
     max_days: int
-    max_rows: int
     max_pdf_columns: int
 
 
@@ -219,8 +221,8 @@ _NOMI = text(
     "SELECT 'service_id', c.name FROM service_catalog c WHERE c.tenant_id = :t AND c.id = CAST(:service_id AS uuid) "
     "UNION ALL SELECT 'qualification_id', k.label FROM qualification k WHERE k.tenant_id = :t AND k.id = CAST(:qualification_id AS uuid) "
     "UNION ALL SELECT 'operator_id', o.last_name || ' ' || o.first_name FROM operator o WHERE o.tenant_id = :t "
-    "AND o.id = CAST(:operator_id AS uuid) AND o.main_site_id = ANY(:sedi) "
-    "UNION ALL SELECT 'vehicle_id', v.code FROM vehicle v WHERE v.tenant_id = :t AND v.id = CAST(:vehicle_id AS uuid) AND v.site_id = ANY(:sedi)"
+    f"AND o.id = CAST(:operator_id AS uuid) AND (o.main_site_id = ANY(:sedi) OR {messaggi.SEDE_ADESSO} = :s) "
+    "UNION ALL SELECT 'vehicle_id', v.code FROM vehicle v WHERE v.tenant_id = :t AND v.id = CAST(:vehicle_id AS uuid) AND v.site_id = ANY(:sedi)"  # noqa: S608
 )
 _MIO = "tenant_id = :t AND account_id = :a AND template_kind = 'operativa'"
 _MODELLI = text(
@@ -251,7 +253,7 @@ assert set(_ETICHETTE) == set(get_args(Filtro)) == set(EspFiltri.model_fields)  
 
 
 class ServizioEsportazioni:
-    righe_massime, attesa_s = RIGHE_MASSIME, ATTESA_S
+    righe_massime, righe_anagrafica, attesa_s = RIGHE_MASSIME, RIGHE_ANAGRAFICA, ATTESA_S
 
     def __init__(
         self, engine: AsyncEngine, registro: audit.RegistroAudit, orologio: account.Orologio
@@ -282,6 +284,9 @@ class ServizioEsportazioni:
         if not si:
             raise account.NonConsentito("permesso_negato", None, {sede.site_id}, chiave)
 
+    def _massimo(self, d: dati_.Definizione) -> int:
+        return self.righe_massime if d.periodo else self.righe_anagrafica
+
     async def elenchi(self, sede: sedi.SedeAttiva) -> EspElenchi:
         async with self._transazione(sede, A_ELENCHI) as (_, _, puo):
             voci = [
@@ -295,14 +300,13 @@ class ServizioEsportazioni:
                     ],
                     filters=list(d.filtri),
                     needs_period=d.periodo,
+                    max_rows=self._massimo(d),
                     note=d.avviso,
                 )
                 for k, d in REGISTRO.items()
                 if dati_.puo_leggere(k, puo)
             ]
-        return EspElenchi(
-            items=voci, max_days=GIORNI_MASSIMI, max_rows=RIGHE_MASSIME, max_pdf_columns=COLONNE_PDF
-        )
+        return EspElenchi(items=voci, max_days=GIORNI_MASSIMI, max_pdf_columns=COLONNE_PDF)
 
     # --- file ---
 
@@ -352,10 +356,10 @@ class ServizioEsportazioni:
                 if (r.period_end - r.period_start).days >= GIORNI_MASSIMI:
                     raise sbagliata("periodo_troppo_ampio", "period_end")
                 valori["da"], valori["a"] = visite.confini(r.period_start, r.period_end, fuso)
-            righe = await dati_.leggi(conn, t, s, r.dataset, r.columns, valori, puo, fuso, self.righe_massime)
-            if len(righe) > self.righe_massime:
-                raise sbagliata("troppe_righe", "period_end" if d.periodo else "filters")
-            filtri = await self._filtri(conn, attore, r.filters)
+            righe = await dati_.leggi(conn, t, s, r.dataset, r.columns, valori, puo, fuso, self._massimo(d))
+            if len(righe) > self._massimo(d):
+                raise sbagliata("troppe_righe", "period_end" if d.periodo else "dataset")
+            filtri = await self._filtri(conn, attore, s, r.filters, adesso)
             await self._registra(conn, attore, s, r)
         return documento.Elenco(
             titolo=f"{d.titolo}: {nome}",
@@ -384,19 +388,23 @@ class ServizioEsportazioni:
         azione = (
             f"{avvisi.PREFISSO_ESPORTA_PERSONE}.{r.dataset}" if REGISTRO[r.dataset].personale else A_ESPORTA
         )
-        # le righe di una persona sola sono una ricerca su di lei: resta il suo id, come nello storico
-        evento = account.evento_audit(attore, azione, "consentito", r.filters.operator_id, {s}, r.format, oggetto=CH_ESPORTA, tipo=r.dataset)  # fmt: skip
+        # le righe di una persona sola sono una ricerca su di lei: si ritrova cercando quell'operatore, come per lo storico
+        operatore = r.filters.operator_id
+        evento = account.evento_audit(attore, azione, "consentito", operatore, {s}, r.format, oggetto=CH_ESPORTA, tipo="operator" if operatore else r.dataset)  # fmt: skip
         if evento is not None:
             await self.registro.registra(evento, conn)
 
     @staticmethod
-    async def _filtri(conn: AsyncConnection, attore: identita.Attore, f: EspFiltri) -> str:
+    async def _filtri(
+        conn: AsyncConnection, attore: identita.Attore, s: uuid.UUID, f: EspFiltri, ora: datetime
+    ) -> str:
         """I filtri in parole. Un id che non si trova fra le proprie sedi non dice di chi e."""
         scelti = {k: v for k, v in f if v is not None}
         if not scelti:
             return ""
         righe = await conn.execute(
-            _NOMI, {"t": attore.tenant_id, "sedi": sorted(attore.site_ids), **f.model_dump()}
+            _NOMI,
+            {"t": attore.tenant_id, "s": s, "ora": ora, "sedi": sorted(attore.site_ids), **f.model_dump()},
         )
         nomi = {r[0]: r[1] for r in righe.all()}
         return "; ".join(

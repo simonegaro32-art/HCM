@@ -49,6 +49,20 @@ export function giorniScelti(s: Scelte, oggi: string): { da: string; a: string }
 }
 export const partenza = (e: Elenco, formato: Formato = "pdf"): Scelte => ({ elenco: e.dataset, periodo: "oggi", da: "", a: "", filtri: {}, colonne: e.columns.filter((c) => c.default).map((c) => c.key), formato });
 
+/** Colonne di un modello che qui non si possono leggere: aggiornandolo restano, perché in un'altra sede possono servire. */
+export const nonViste = (m: Modello, e: Elenco) => m.columns.filter((k) => !e.columns.some((c) => c.key === k));
+/** Mette o toglie una colonna senza cambiare l'ordine delle altre: la nuova va dopo quelle che di solito la precedono. */
+export function metti(colonne: string[], chiave: string, si: boolean, e: Elenco): string[] {
+  if (!si) return colonne.filter((k) => k !== chiave);
+  const posto = (k: string) => e.columns.findIndex((c) => c.key === k);
+  const i = Math.max(0, ...colonne.map((k, n) => (posto(k) < posto(chiave) ? n + 1 : 0)));
+  return [...colonne.slice(0, i), chiave, ...colonne.slice(i)];
+}
+export function sposta(colonne: string[], i: number, di: 1 | -1): string[] {
+  const n = [...colonne];
+  [n[i], n[i + di]] = [n[i + di]!, n[i]!];
+  return n;
+}
 /** Le scelte di un modello; `tolte`: colonne che non si possono più leggere. */
 export function scelteDa(m: Modello, e: Elenco): { scelte: Scelte; tolte: number } {
   const colonne = m.columns.filter((k) => e.columns.some((c) => c.key === k));
@@ -69,9 +83,9 @@ export function richiesta(s: Scelte, e: Elenco, oggi: string): S["EspRichiesta"]
   return { dataset: s.elenco, columns: s.colonne, format: s.formato, filters: pieni(s.filtri) as S["EspFiltri"], ...(e.needs_period ? { period_start: g.da, period_end: g.a } : {}) };
 }
 /** Operatore e veicolo sono di una sede: il modello, che vale in tutte, non li ricorda. */
-export function corpoModello(s: Scelte, e: Elenco, label: string): ScelteModello {
+export function corpoModello(s: Scelte, e: Elenco, label: string, sopra?: Modello): ScelteModello {
   const { operator_id: _o, vehicle_id: _v, ...filtri } = s.filtri;
-  return { label, dataset: s.elenco, columns: s.colonne, format: s.formato, filters: pieni(filtri) as S["EspFiltriModello"], period: e.needs_period && s.periodo !== "date" ? s.periodo : null };
+  return { label, dataset: s.elenco, columns: [...s.colonne, ...(sopra ? nonViste(sopra, e) : [])], format: s.formato, filters: pieni(filtri) as S["EspFiltriModello"], period: e.needs_period && s.periodo !== "date" ? s.periodo : null };
 }
 export const nomeFile = (s: Scelte, e: Elenco, oggi: string) => { const g = giorniScelti(s, oggi); return `${s.elenco}_${e.needs_period ? `${g.da}_${g.a}` : oggi}.${s.formato}`; };
 export function riassunto(m: Modello, e: Elenco): string {
@@ -80,11 +94,12 @@ export function riassunto(m: Modello, e: Elenco): string {
   return `${e.label}; ${periodo}; ${m.columns.length === 1 ? "una colonna" : `${m.columns.length} colonne`}${filtri ? `; ${filtri === 1 ? "un filtro" : `${filtri} filtri`}` : ""}; ${FORMATI.find((f) => f.valore === m.format)!.testo}.`;
 }
 
-export function testoErroreFile(p: Problema, righe: number): string {
+const stringi = (e: Elenco) => (e.needs_period ? "Scegli un periodo più breve o aggiungi un filtro." : e.filters.length ? "Aggiungi un filtro." : "Questo elenco non si può ridurre: avvisa chi gestisce il programma.");
+export function testoErroreFile(p: Problema, e: Elenco): string {
   const codice = p.campi[0]?.codice;
-  if (codice === "troppe_righe") return `Errore: ci sono più di ${righe.toLocaleString("it-IT", { useGrouping: true })} righe e il file sarebbe incompleto, quindi non è stato preparato. Scegli un periodo più breve o aggiungi un filtro.`;
+  if (codice === "troppe_righe") return `Errore: ci sono più di ${e.max_rows.toLocaleString("it-IT", { useGrouping: true })} righe e il file sarebbe incompleto, quindi non è stato preparato. ${stringi(e)}`;
   if (p.code === "esportazioni_occupate") return "Attenzione: si stanno già preparando altri file. Riprova tra qualche secondo.";
-  if (p.code === "esportazione_troppo_lenta") return "Errore: serve troppo tempo. Scegli un periodo più breve o aggiungi un filtro.";
+  if (p.code === "esportazione_troppo_lenta") return `Errore: serve troppo tempo. ${stringi(e)}`;
   if (p.stato === 403) return "Errore: il tuo accesso non consente più di esportare questi dati. Ricarica la pagina per vedere che cosa puoi esportare.";
   return testoErroreHub(p, "La preparazione del file");
 }
