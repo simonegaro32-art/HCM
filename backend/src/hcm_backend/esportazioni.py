@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import re
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, get_args
@@ -254,6 +254,10 @@ _ETICHETTE: dict[str, tuple[str, dict[str, str] | None]] = {
 assert set(_ETICHETTE) == set(get_args(Filtro)) == set(EspFiltri.model_fields)  # noqa: S101
 
 
+# `sedi.verifica_in` passata dalla rotta, come per viste e bozze: chi scrive nell'area di sede lo mostra nel gestore
+Rileggi = Callable[[AsyncConnection], Awaitable[identita.Attore]]
+
+
 class ServizioEsportazioni:
     righe_massime, righe_anagrafica, attesa_s = RIGHE_MASSIME, RIGHE_ANAGRAFICA, ATTESA_S
 
@@ -265,7 +269,7 @@ class ServizioEsportazioni:
 
     @asynccontextmanager
     async def _transazione(
-        self, sede: sedi.SedeAttiva, azione: str
+        self, sede: sedi.SedeAttiva, azione: str, rileggi: Rileggi
     ) -> AsyncIterator[tuple[AsyncConnection, identita.Attore, Callable[[str], bool]]]:
         """Una transazione con ruolo, sede attiva e PER-039 riletti dal database; una negazione si registra con `azione`."""
         sessione = sede.sessione
@@ -273,7 +277,7 @@ class ServizioEsportazioni:
             account.registra_negazioni(self.registro, sessione, azione, "esportazione"),
             contesto.transazione_async(self.engine, sessione) as conn,
         ):
-            attore = await sedi.verifica_in(conn, sede, self.orologio())
+            attore = await rileggi(conn)
 
             def puo(chiave: str) -> bool:
                 return permessi.consentito(attore, chiave, sede.site_id)
@@ -289,8 +293,8 @@ class ServizioEsportazioni:
     def _massimo(self, d: dati_.Definizione) -> int:
         return self.righe_massime if d.periodo else self.righe_anagrafica
 
-    async def elenchi(self, sede: sedi.SedeAttiva) -> EspElenchi:
-        async with self._transazione(sede, A_ELENCHI) as (_, _, puo):
+    async def elenchi(self, sede: sedi.SedeAttiva, rileggi: Rileggi) -> EspElenchi:
+        async with self._transazione(sede, A_ELENCHI, rileggi) as (_, _, puo):
             voci = [
                 EspElenco(
                     dataset=k,
@@ -312,7 +316,7 @@ class ServizioEsportazioni:
 
     # --- file ---
 
-    async def file(self, sede: sedi.SedeAttiva, r: EspRichiesta) -> tuple[bytes, str, str]:
+    async def file(self, sede: sedi.SedeAttiva, r: EspRichiesta, rileggi: Rileggi) -> tuple[bytes, str, str]:
         """Byte, tipo e nome del file. Se non si riesce a scriverlo il registro dice comunque che e stato concesso."""
         try:
             async with asyncio.timeout(self.attesa_s):
@@ -320,7 +324,7 @@ class ServizioEsportazioni:
         except TimeoutError as exc:
             raise EsportazioniOccupate(M_OCCUPATE) from exc
         try:
-            elenco, codice = await self._leggi(sede, r)
+            elenco, codice = await self._leggi(sede, r, rileggi)
             contenuto = await asyncio.to_thread(documento.scrivi_elenco, elenco, r.format)
         except AttesaConnessione as exc:  # nessuna connessione libera: prima viene il lavoro di tutti
             raise EsportazioniOccupate(M_OCCUPATE) from exc
@@ -336,10 +340,12 @@ class ServizioEsportazioni:
         nome = f"{r.dataset}_{re.sub('[^A-Za-z0-9-]', '-', codice)}_{quando}{filtrato}.{r.format}"
         return contenuto, documento.TIPI[r.format], nome
 
-    async def _leggi(self, sede: sedi.SedeAttiva, r: EspRichiesta) -> tuple[documento.Elenco, str]:
+    async def _leggi(
+        self, sede: sedi.SedeAttiva, r: EspRichiesta, rileggi: Rileggi
+    ) -> tuple[documento.Elenco, str]:
         """Le righe e il codice della sede, per il nome del file."""
         t, s, d = sede.sessione.tenant_id, sede.site_id, REGISTRO[r.dataset]
-        async with self._transazione(sede, A_ESPORTA) as (conn, attore, puo):
+        async with self._transazione(sede, A_ESPORTA, rileggi) as (conn, attore, puo):
             self._serve(dati_.puo_leggere(r.dataset, puo), sede, d.permessi[0])
             ramo = dati_.CH_RAMO.get(r.filters.channel or "")
             self._serve(ramo is None or puo(ramo), sede, ramo or "")
@@ -428,8 +434,8 @@ class ServizioEsportazioni:
 
     # --- modelli ---
 
-    async def modelli(self, sede: sedi.SedeAttiva) -> EspModelli:
-        async with self._transazione(sede, A_MODELLI) as (conn, attore, _):
+    async def modelli(self, sede: sedi.SedeAttiva, rileggi: Rileggi) -> EspModelli:
+        async with self._transazione(sede, A_MODELLI, rileggi) as (conn, attore, _):
             righe = (await conn.execute(_MODELLI, {"t": attore.tenant_id, "a": attore.account_id})).all()
         buoni, inutili = [], []
         for r in righe:
@@ -440,22 +446,26 @@ class ServizioEsportazioni:
                 osservabilita.log().warning("esportazioni.modello_non_valido", modello=str(r.id), errori=[x["type"] for x in exc.errors()])  # fmt: skip
         return EspModelli(items=buoni, unusable=inutili)
 
-    async def crea_modello(self, sede: sedi.SedeAttiva, dati: EspModelloScelte) -> EspModello:
+    async def crea_modello(
+        self, sede: sedi.SedeAttiva, dati: EspModelloScelte, rileggi: Rileggi
+    ) -> EspModello:
         i = uuid.uuid4()
-        async with self._transazione(sede, A_MODELLI) as (conn, attore, _):
+        async with self._transazione(sede, A_MODELLI, rileggi) as (conn, attore, _):
             if len(await self._miei(conn, attore)) >= MODELLI_MASSIMI:
                 raise TroppiModelli(M_TROPPI, i)
             versione = await self._scrivi(conn, _CREA, attore, i, dati)
         return EspModello(**dict(dati), id=i, version=versione)
 
-    async def cambia_modello(self, sede: sedi.SedeAttiva, i: uuid.UUID, versione: int, dati: EspModelloScelte) -> EspModello:  # fmt: skip
-        async with self._transazione(sede, A_MODELLI) as (conn, attore, _):
+    async def cambia_modello(self, sede: sedi.SedeAttiva, i: uuid.UUID, versione: int, dati: EspModelloScelte, rileggi: Rileggi) -> EspModello:  # fmt: skip
+        async with self._transazione(sede, A_MODELLI, rileggi) as (conn, attore, _):
             self._attuale(await self._miei(conn, attore), i, versione)
             nuova = await self._scrivi(conn, _CAMBIA, attore, i, dati)
         return EspModello(**dict(dati), id=i, version=nuova)
 
-    async def togli_modello(self, sede: sedi.SedeAttiva, i: uuid.UUID, versione: int) -> None:
-        async with self._transazione(sede, A_MODELLI) as (conn, attore, _):
+    async def togli_modello(
+        self, sede: sedi.SedeAttiva, i: uuid.UUID, versione: int, rileggi: Rileggi
+    ) -> None:
+        async with self._transazione(sede, A_MODELLI, rileggi) as (conn, attore, _):
             self._attuale(await self._miei(conn, attore), i, versione)
             await conn.execute(_TOGLI, {"t": attore.tenant_id, "a": attore.account_id, "i": i})
 

@@ -3943,7 +3943,7 @@ def create_app(
     )
     async def esportazioni_elenchi(sede: sedi.SedeAttiva = guardia_sede) -> esportazioni.EspElenchi:
         """Che cosa si puo esportare da questa sede, con quali colonne e filtri."""
-        return await esportazioni_o_503().elenchi(sede)
+        return await esportazioni_o_503().elenchi(sede, lambda conn: sedi.verifica_in(conn, sede, orologio()))
 
     @app.post(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/exports",
@@ -3963,7 +3963,9 @@ def create_app(
     ) -> Response:
         """Prepara e consegna subito un elenco della sede attiva: PDF, Excel o CSV. Sul server non resta
         copia; il registro di sicurezza dice chi, che elenco e in che formato. Nessun invio."""
-        contenuto, tipo, nome = await esportazioni_o_503().file(sede, dati)
+        contenuto, tipo, nome = await esportazioni_o_503().file(
+            sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
         return Response(
             contenuto,
             media_type=tipo,
@@ -3983,7 +3985,7 @@ def create_app(
     )
     async def esportazioni_modelli(sede: sedi.SedeAttiva = guardia_sede) -> esportazioni.EspModelli:
         """I propri modelli di esportazione, uguali in ogni propria sede, in ordine di nome."""
-        return await esportazioni_o_503().modelli(sede)
+        return await esportazioni_o_503().modelli(sede, lambda conn: sedi.verifica_in(conn, sede, orologio()))
 
     @app.post(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/export-templates",
@@ -3997,7 +3999,9 @@ def create_app(
         dati: esportazioni.EspModelloScelte, sede: sedi.SedeAttiva = guardia_sede
     ) -> esportazioni.EspModello:
         """Salva un modello personale: solo le scelte. Non prepara nessun file."""
-        return await esportazioni_o_503().crea_modello(sede, dati)
+        return await esportazioni_o_503().crea_modello(
+            sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
 
     @app.patch(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/export-templates/{template_id}",
@@ -4014,7 +4018,9 @@ def create_app(
     ) -> esportazioni.EspModello:
         """Sostituisce un proprio modello (`If-Match` = versione)."""
         versione = account.versione_da_if_match(if_match)
-        return await esportazioni_o_503().cambia_modello(sede, template_id, versione, dati)
+        return await esportazioni_o_503().cambia_modello(
+            sede, template_id, versione, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
 
     @app.delete(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/export-templates/{template_id}",
@@ -4030,7 +4036,9 @@ def create_app(
     ) -> None:
         """Elimina un proprio modello (`If-Match` = versione)."""
         versione = account.versione_da_if_match(if_match)
-        await esportazioni_o_503().togli_modello(sede, template_id, versione)
+        await esportazioni_o_503().togli_modello(
+            sede, template_id, versione, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/dashboard-preference",

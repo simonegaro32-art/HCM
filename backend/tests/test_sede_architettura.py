@@ -146,6 +146,10 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/assignment-notices/{notice_id}/verify-communication",
     # M08 ondata 5: centro avvisi
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/notifications/{notification_id}/resolve",
+    # M10 ondata 6: esportazioni operative
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/exports",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/export-templates",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/export-templates/{template_id}",
 )
 
 
@@ -359,6 +363,12 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/visits/{{visit_id}}/reopen", "POST"),
         (f"{base}/planning/assignment-notices/{{notice_id}}", "GET"),
         (f"{base}/planning/assignment-notices/{{notice_id}}/verify-communication", "POST"),
+        (f"{base}/exports", "GET"),  # M10 ondata 6
+        (f"{base}/exports", "POST"),
+        (f"{base}/export-templates", "GET"),
+        (f"{base}/export-templates", "POST"),
+        (f"{base}/export-templates/{{template_id}}", "PATCH"),
+        (f"{base}/export-templates/{{template_id}}", "DELETE"),
     }
     assert difetti(app) == []
 
